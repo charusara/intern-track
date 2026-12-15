@@ -1,0 +1,221 @@
+from datetime import date, datetime
+from typing import Literal
+
+from pydantic import BaseModel, Field
+
+RoleType = Literal[
+    "head",
+    "manager",
+    "mentor",
+    "intern",
+]
+InternStatusType = Literal[
+    "upcoming",
+    "active",
+    "on_hold",
+    "completed",
+    "withdrawn",
+    "terminated",
+]
+AllocatedDepartmentType = Literal["Data Engineering", "Power BI", "Data Science"]
+
+
+class BatchCreate(BaseModel):
+    name: str = Field(..., min_length=2, max_length=128)
+    programme_year: int = Field(default=2026, ge=2024, le=2035)
+    start_date: date
+    end_date: date | None = None
+
+
+class BatchUpdate(BaseModel):
+    name: str | None = Field(default=None, min_length=2, max_length=128)
+    programme_year: int | None = Field(default=None, ge=2024, le=2035)
+    start_date: date | None = None
+    end_date: date | None = None
+    is_active: bool | None = None
+
+
+class BatchResponse(BaseModel):
+    id: int
+    name: str
+    programme_year: int
+    start_date: date
+    end_date: date | None
+    is_active: bool
+    created_at: datetime
+
+    model_config = {"from_attributes": True}
+
+
+class UserCreate(BaseModel):
+    email: str = Field(..., min_length=3, max_length=255)
+    name: str = Field(..., min_length=1, max_length=255)
+    role: RoleType = "mentor"
+
+
+class UserUpdate(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=255)
+    role: RoleType | None = None
+    is_active: bool | None = None
+
+
+class UserResponse(BaseModel):
+    id: int
+    email: str
+    name: str
+    role: str
+    is_active: bool
+    created_at: datetime
+
+    model_config = {"from_attributes": True}
+
+
+class InternCreate(BaseModel):
+    name: str = Field(..., min_length=1, max_length=255)
+    email: str = Field(..., min_length=3, max_length=255)
+    start_date: date
+    end_date: date | None = None
+    intern_code: str | None = Field(default=None, max_length=32)
+    internship_title: str = Field(default="Data & Analytics Intern", min_length=2, max_length=255)
+    status: InternStatusType = "active"
+    batch_id: int | None = None
+    department_allocation: AllocatedDepartmentType | None = None
+    mentor_id: int | None = None
+    second_mentor_id: int | None = None
+    notes: str = ""
+
+
+class InternUpdate(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=255)
+    email: str | None = Field(default=None, min_length=3, max_length=255)
+    start_date: date | None = None
+    end_date: date | None = None
+    intern_code: str | None = Field(default=None, max_length=32)
+    internship_title: str | None = Field(default=None, min_length=2, max_length=255)
+    batch_id: int | None = None
+    department_allocation: AllocatedDepartmentType | None = None
+    mentor_id: int | None = None
+    second_mentor_id: int | None = None
+    notes: str | None = None
+    is_active: bool | None = None
+
+
+class InternStatusUpdateRequest(BaseModel):
+    status: InternStatusType
+    reason: str = ""
+    end_date: date | None = None
+
+
+class DepartmentAllocationRequest(BaseModel):
+    department_allocation: AllocatedDepartmentType | None = None
+
+
+class InternResponse(BaseModel):
+    id: int
+    intern_code: str | None = None
+    name: str
+    email: str
+    internship_title: str = "Data & Analytics Intern"
+    status: str = "active"
+    batch_id: int | None = None
+    batch_name: str | None = None
+    department_allocation: str | None = None
+    mentor_id: int | None = None
+    mentor_name: str | None = None
+    second_mentor_id: int | None = None
+    second_mentor_name: str | None = None
+    start_date: date
+    end_date: date | None
+    notes: str = ""
+    is_active: bool
+    created_at: datetime
+
+
+class PaginatedInternsResponse(BaseModel):
+    items: list[InternResponse]
+    total: int
+    page: int
+    page_size: int
+    pages: int
+
+
+class StatusHistoryItem(BaseModel):
+    id: int
+    from_status: str | None
+    to_status: str
+    reason: str
+    changed_by_name: str
+    changed_at: datetime
+
+
+class ActivityItem(BaseModel):
+    id: int
+    intern_id: int | None
+    action: str
+    summary: str
+    actor_name: str
+    created_at: datetime
+
+
+class AttendanceCreateRequest(BaseModel):
+    date: date
+    status: Literal["present", "absent", "half_day", "leave"] = "present"
+    notes: str = ""
+
+
+class AttendanceRecordOut(BaseModel):
+    id: int
+    intern_id: int
+    date: date
+    status: str
+    notes: str
+    recorded_by_name: str
+    created_at: datetime
+
+
+class AttendanceSummaryOut(BaseModel):
+    total_working_days: int
+    days_present: int
+    days_absent: int
+    half_days: int
+    attendance_percentage: float | None
+    records: list[AttendanceRecordOut]
+
+
+class InternNoteCreateRequest(BaseModel):
+    content: str = Field(..., min_length=1, max_length=2000)
+
+
+class InternNoteOut(BaseModel):
+    id: int
+    intern_id: int
+    author_name: str
+    content: str
+    created_at: datetime
+
+
+class MentorHistoryItem(BaseModel):
+    batch_id: int
+    cohort_batch_name: str | None
+    phase: int
+    mentor_id: int
+    mentor_name: str
+    mentor_role: str = "primary"
+    source: str
+    period_start: date
+    period_end: date
+    confirmed_by_name: str | None = None
+    confirmed_at: datetime | None = None
+
+
+class InternDetailResponse(BaseModel):
+    intern: InternResponse
+    status_history: list[StatusHistoryItem]
+    mentor_history: list[MentorHistoryItem]
+    activities: list[ActivityItem]
+    attendance: AttendanceSummaryOut
+    leave_summary: dict
+    leave_records: list[dict]
+    notes_list: list[InternNoteOut]
+    overall_score_average: float | None
+    subtopic_score_average: float | None

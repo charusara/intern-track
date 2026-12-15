@@ -1,0 +1,17 @@
+name: Daily Leave Sync
+
+on:
+  schedule:
+    # 13:30 UTC = 19:00 IST daily
+    - cron: "30 13 * * *"
+  workflow_dispatch:
+
+jobs:
+  leave-sync:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Trigger backend leave sync
+        run: |
+          curl --fail-with-body -X POST "${{ secrets.BACKEND_URL }}/jobs/leave-sync" \
+            -H "X-Job-Token: ${{ secrets.JOB_TOKEN }}" \
+            -H "Content-Type: application/json"

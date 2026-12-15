@@ -1,0 +1,67 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    color-scheme: light;
+  }
+
+  html,
+  body {
+    @apply bg-page text-ink font-sans antialiased overflow-x-hidden;
+  }
+
+  * {
+    @apply accent-primary;
+  }
+
+  *:focus-visible {
+    @apply outline-none ring-2 ring-primary ring-offset-1;
+  }
+}
+
+@layer components {
+  .btn-primary-gradient {
+    @apply inline-flex items-center justify-center gap-1.5 rounded-lg bg-gradient-to-r from-primary to-primary-hover px-3.5 py-2 text-sm font-medium text-white shadow-sm transition hover:from-primary-hover hover:to-primary-pressed active:bg-primary-pressed disabled:cursor-not-allowed disabled:opacity-50;
+  }
+
+  .btn-secondary {
+    @apply inline-flex items-center justify-center gap-1.5 rounded-lg border border-border-strong bg-surface px-3.5 py-2 text-sm font-medium text-ink transition hover:border-primary hover:bg-primary-soft hover:text-primary-pressed disabled:cursor-not-allowed disabled:opacity-50;
+  }
+
+  .btn-soft {
+    @apply inline-flex items-center justify-center gap-1.5 rounded-lg border border-primary-border bg-primary-soft px-3 py-1.5 text-sm font-medium text-primary-pressed transition hover:bg-primary-border/40 disabled:cursor-not-allowed disabled:opacity-50;
+  }
+
+  .btn-danger {
+    @apply inline-flex items-center justify-center gap-1.5 rounded-lg border border-danger-border bg-danger-soft px-3 py-1.5 text-sm font-medium text-danger-ink transition hover:bg-danger-border/50 disabled:cursor-not-allowed disabled:opacity-50;
+  }
+
+  .field-input {
+    @apply w-full rounded-lg border border-border-strong bg-surface px-3 py-2 text-sm text-ink placeholder:text-ink-muted/70 transition focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/25 disabled:bg-surface-subtle disabled:opacity-65;
+  }
+
+  .surface-card {
+    @apply rounded-xl border border-border-subtle bg-surface p-4 shadow-card;
+  }
+
+  .react-flow {
+    color-scheme: light !important;
+    --xy-background-color-default: transparent;
+    @apply !bg-page;
+  }
+
+  .react-flow__controls-button {
+    @apply !bg-surface !text-ink !border-border-subtle hover:!bg-primary-soft;
+  }
+}
+
+.react-flow,
+.react-flow__renderer,
+.react-flow__background {
+  color-scheme: light !important;
+  --xy-background-color: theme("colors.page") !important;
+  --xy-background-color-default: theme("colors.page") !important;
+  background-color: theme("colors.page") !important;
+}

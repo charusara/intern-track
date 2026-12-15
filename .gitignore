@@ -1,4 +1,30 @@
-.venv/
-__pycache__/
+# Environment variables
 .env
+.env.*
+!.env.example
+**/.env
+**/.env.*
+!**/.env.example
+
+# Secrets & credentials
+*service-account*.json
+credentials*.json
+token*.json
+
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.venv/
+**/.venv/
+
+# Node / Frontend
 node_modules/
+**/node_modules/
+frontend/dist/
+
+# Logs & OS
+*.log
+.DS_Store
+Thumbs.db

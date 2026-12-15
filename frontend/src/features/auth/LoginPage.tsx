@@ -1,0 +1,212 @@
+import { AlertCircle, Info, KeyRound } from "lucide-react";
+import React, { useEffect, useRef, useState } from "react";
+import { FormField } from "../../components/FormField";
+import { formatRoleLabel } from "../../components/StatusBadge";
+import { ApiError } from "../../lib/api";
+import { useAuth } from "../../lib/auth";
+
+declare global {
+  interface Window {
+    google?: {
+      accounts: {
+        id: {
+          initialize: (cfg: {
+            client_id: string;
+            callback: (resp: { credential: string }) => void;
+          }) => void;
+          renderButton: (el: HTMLElement, opts: Record<string, unknown>) => void;
+        };
+      };
+    };
+  }
+}
+
+const FALLBACK_DEV_PRESETS = [
+  { label: "Intern Head", email: "admin.dev@example.com", role: "head" },
+  { label: "Manager", email: "manager.dev@example.com", role: "manager" },
+  { label: "Mentor", email: "rohan.mentor@example.com", role: "mentor" },
+  { label: "Intern", email: "aarav.sharma@example.com", role: "intern" },
+];
+
+export function LoginPage() {
+  const { authConfig, loginWithGoogleToken, loginDev } = useAuth();
+  const [devEmail, setDevEmail] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+  const googleBtnRef = useRef<HTMLDivElement | null>(null);
+  const prefilledRef = useRef(false);
+
+  const presets =
+    authConfig?.dev_presets && authConfig.dev_presets.length > 0
+      ? authConfig.dev_presets
+      : FALLBACK_DEV_PRESETS;
+
+  useEffect(() => {
+    if (prefilledRef.current) return;
+    if (authConfig?.dev_hint_email) {
+      prefilledRef.current = true;
+      setDevEmail(authConfig.dev_hint_email);
+    } else if (authConfig?.dev_presets && authConfig.dev_presets.length > 0) {
+      prefilledRef.current = true;
+      setDevEmail(authConfig.dev_presets[0].email);
+    } else if (authConfig?.dev_login_enabled) {
+      prefilledRef.current = true;
+      setDevEmail("admin.dev@example.com");
+    }
+  }, [authConfig]);
+
+  useEffect(() => {
+    const clientId = authConfig?.google_client_id;
+    if (!clientId || !googleBtnRef.current) return;
+
+    function renderGoogleButton() {
+      if (!window.google || !googleBtnRef.current || !clientId) return;
+      window.google.accounts.id.initialize({
+        client_id: clientId,
+        callback: async (response) => {
+          setError(null);
+          setSubmitting(true);
+          try {
+            await loginWithGoogleToken(response.credential);
+          } catch (err) {
+            setError(err instanceof ApiError ? err.message : "Google sign-in failed.");
+          } finally {
+            setSubmitting(false);
+          }
+        },
+      });
+      googleBtnRef.current.innerHTML = "";
+      window.google.accounts.id.renderButton(googleBtnRef.current, {
+        theme: "outline",
+        size: "large",
+        width: 360,
+      });
+    }
+
+    if (window.google) {
+      renderGoogleButton();
+      return;
+    }
+
+    const script = document.createElement("script");
+    script.src = "https://accounts.google.com/gsi/client";
+    script.async = true;
+    script.defer = true;
+    script.onload = renderGoogleButton;
+    document.head.appendChild(script);
+  }, [authConfig?.google_client_id, loginWithGoogleToken]);
+
+  async function handleDevSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    setError(null);
+    if (!devEmail.trim()) {
+      setError("Please enter an authorized email address.");
+      return;
+    }
+    setSubmitting(true);
+    try {
+      await loginDev(devEmail.trim());
+    } catch (err) {
+      if (err instanceof ApiError) {
+        setError(err.message);
+      } else {
+        setError(
+          "Could not reach the InternTrack backend. Ensure FastAPI is running on port 8000 and PostgreSQL is up."
+        );
+      }
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  return (
+    <div className="flex min-h-screen items-center justify-center bg-page p-4 sm:p-6">
+      <div className="w-full max-w-md rounded-2xl border border-border-subtle border-t-4 border-t-primary bg-surface p-6 sm:p-7 shadow-modal">
+        <div className="mb-2 flex items-center gap-2.5">
+          <span className="inline-flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-sidebar-from to-primary text-sm font-bold text-white shadow-sm">
+            IT
+          </span>
+          <div>
+            <h1 className="text-xl font-bold tracking-tight text-ink">InternTrack</h1>
+            <p className="text-xs text-ink-muted">Internship Lifecycle Platform</p>
+          </div>
+        </div>
+
+        <p className="mb-5 text-xs text-ink-muted">
+          Sign in with an authorized account from the allow-list.
+        </p>
+
+        {error && (
+          <div
+            role="alert"
+            className="mb-4 flex items-start gap-2 rounded-lg border border-danger-border border-l-4 border-l-danger bg-danger-soft px-3 py-2.5 text-xs text-danger-ink"
+          >
+            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+            <span>{error}</span>
+          </div>
+        )}
+
+        {authConfig?.google_client_id ? (
+          <div className="mb-4 flex justify-center">
+            <div ref={googleBtnRef} />
+          </div>
+        ) : (
+          <div className="mb-4 flex items-start gap-2 rounded-lg border border-primary-border bg-primary-soft px-3 py-2.5 text-xs text-primary-pressed">
+            <Info className="mt-0.5 h-4 w-4 shrink-0" />
+            <span>
+              Google Sign-In is waiting for <code>GOOGLE_CLIENT_ID</code> in <code>.env</code>.
+            </span>
+          </div>
+        )}
+
+        {authConfig?.dev_login_enabled && (
+          <form
+            onSubmit={handleDevSubmit}
+            className="mt-4 space-y-3 border-t border-border-subtle pt-4"
+          >
+            <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-primary-pressed">
+              <KeyRound className="h-3.5 w-3.5" />
+              <span>Local Development Sign-In</span>
+            </div>
+
+            <FormField label="Authorized Email" htmlFor="dev-email" required>
+              <input
+                id="dev-email"
+                type="email"
+                className="field-input"
+                value={devEmail}
+                onChange={(e) => setDevEmail(e.target.value)}
+                placeholder="email@example.com"
+                required
+              />
+            </FormField>
+
+            <div className="flex flex-wrap gap-1.5">
+              {presets.map((preset) => (
+                <button
+                  key={preset.email}
+                  type="button"
+                  onClick={() => {
+                    setDevEmail(preset.email);
+                    setError(null);
+                  }}
+                  className="rounded-md border border-border-strong bg-surface px-2.5 py-1 text-[11px] font-medium text-primary-pressed transition hover:border-primary hover:bg-primary-soft"
+                >
+                  {formatRoleLabel(preset.role)}
+                </button>
+              ))}
+            </div>
+
+            <button
+              type="submit"
+              className="btn-primary-gradient w-full"
+              disabled={submitting}
+            >
+              {submitting ? "Signing in..." : "Sign in (Dev Mode)"}
+            </button>
+          </form>
+        )}
+      </div>
+    </div>
+  );
+}
