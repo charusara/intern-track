@@ -1,99 +1,73 @@
 # InternTrack
 
-InternTrack is a full-stack internship programme management platform with an integrated Gemini AI assistant. It replaces manual spreadsheets and ad-hoc emails with a single database-backed system for mentor rotations, weekly learning-plan emails, daily leave syncing, topic-wise/overall scoring, cohort ranking, and manager-ready AI reports.
+A web application that runs an internship programme in one place. It replaces Excel sheets and manual emails with a single system for mentor rotation, weekly learning-plan emails, leave tracking, scoring and AI-assisted reporting.
 
-## Key Features
+All data in the project is synthetic. No real intern, mentor or company data is stored.
 
-- **Google Sign-In + Allow-List RBAC**: Server-verified Google ID tokens + HS256 JWTs. Only emails in the `users` table (plus `INITIAL_HEAD_EMAIL` on first login) can access the system. Every request reloads user status from PostgreSQL so deactivation takes effect immediately.
-- **Dynamic Cohort Sizing**: Zero hardcoded counts anywhere. Works for any number of interns and mentors (1, 7, 10, more mentors than interns) and supports mid-programme start/end dates.
-- **Mentor Rotation (Preview & Approve)**: Two 3-month phases per intern where Phase 2 excludes Phase 1 mentors and keeps mentor loads balanced (`max - min <= 1`). Head previews, optionally hand-edits, and approves atomically (with non-blocking warnings if hand edits repeat a mentor or unbalance loads).
-- **Learning Plan & Holidays**: Weekly templates, holiday calendar (`shift` or `skip` rule), IST schedule preview, Gmail API test & automated Monday 09:00 IST emails with idempotent `email_log`.
-- **Daily Leave Sync**: Syncs from a Leave Tracker Google Sheet (Full Day = `1.0`, Half Day = `0.5`; Sick, Casual, Bereavement, Menstrual, Optional) using idempotent upserts by `(intern_id, date)`.
-- **Two-View Scoring & Ranking**:
-  - **Topic-wise view**: 0–5 scores across Excel, SQL, and Python subtopics (catalog editable by Head without code changes), displaying topic and subject averages.
-  - **Overall view**: 0–5 overall subject ratings alongside subtopic averages and full timestamped score history.
-  - **Ranking**: Head-only ranking by overall average, breaking ties with subtopic average.
-- **Gemini AI Assistant (Head-only)**:
-  - Fixed read-only tool functions (never free-form SQL, never leaks email addresses, treats mentor comments strictly as untrusted data).
-  - Generates manager-ready Cohort Reports, Individual Intern Progress Reports, Early-Warning Flags, and answers plain-English questions.
-  - Exports reports as **PDF** or **Word (.docx)**.
+## Who uses it
 
-## Architecture & Folder Structure
+| Role | Access |
+|---|---|
+| Manager / Intern Head | Full access, including scores, ranking and the AI assistant |
+| Mentor | Own interns only; enters scores; never sees ranking |
+| Intern | No login at present; receives emails only |
+
+## What it does
+
+- **Sign-in:** Google Sign-In with an approved-email list. Deactivating a user takes effect immediately.
+- **Mentor rotation:** two 3-month phases per intern; no intern keeps the same mentor; mentor loads stay balanced. The head previews, edits and approves.
+- **Learning plan:** weekly templates and a holiday calendar; automatic Monday 09:00 IST email, never sent twice.
+- **Leave:** daily sync from a Google Sheet, with full and half days and several leave types.
+- **Scoring:** 0 to 5 scores per topic with averages, full history, and head-only ranking.
+- **AI assistant (head only):** answers questions and produces cohort and intern reports (PDF or Word) using read-only, permission-checked functions. It cannot change data or score anyone.
+- Works for any cohort size; nothing is hard-coded.
+
+## Technology
+
+React, TypeScript, Vite, Tailwind · Python, FastAPI, SQLAlchemy, Alembic · PostgreSQL · Google Sign-In, Gmail and Sheets APIs, Gemini API · GitHub Actions · Render
+
+## Structure
 
 ```text
-intern-track/
-├── .github/workflows/        # CI, daily leave-sync cron, weekly email cron
-├── backend/
-│   ├── alembic/              # Database migrations
-│   ├── app/
-│   │   ├── api/              # FastAPI routers & auth/role dependencies
-│   │   ├── services/         # Application workflows
-│   │   ├── domain/           # Pure business rules (no DB/network)
-│   │   ├── repositories/     # SQLAlchemy 2 queries
-│   │   ├── models/           # ORM tables
-│   │   ├── schemas/          # Explicit Pydantic I/O schemas
-│   │   └── adapters/         # Google Auth, Gmail, Google Sheets, Gemini
-│   └── tests/                # Unit + FastAPI TestClient suites
-├── frontend/
-│   └── src/
-│       ├── components/       # Reusable UI primitives
-│       ├── features/         # Feature pages (people, rotation, scoring, assistant...)
-│       └── lib/              # Typed API client, auth context, shared types
-├── docs/                     # Architecture, API reference, deployment guide
-├── docker-compose.yml        # Local PostgreSQL 16
-└── render.yaml               # Render backend blueprint
+backend/    api (routes and roles) → services → domain (business rules) → repositories (database), adapters (Google, Gemini)
+frontend/   components, features, lib
+docs/       architecture and guides
 ```
 
-## Quick Start (Local Development)
+Business rules are plain functions with no database access, so they are easy to test. Scheduled jobs are idempotent.
 
-### 1. Start PostgreSQL
+## Run locally
 
 ```bash
-cp .env.example .env
-# Edit root .env and set POSTGRES_USER, POSTGRES_PASSWORD, POSTGRES_DB, INITIAL_HEAD_EMAIL
+cp .env.example .env              # fill in values; never commit .env
 docker compose up -d db
-```
 
-### 2. Run the Backend
-
-```bash
 cd backend
 python -m venv .venv
-.venv\Scripts\activate          # macOS/Linux: source .venv/bin/activate
+.venv\Scripts\activate
 pip install -r requirements-dev.txt
 alembic upgrade head
-python -m app.seed_demo         # Seeds 5 depts, 8 teams, role users & 25 synthetic interns
-python -m uvicorn app.main:app --reload
-```
-
-Backend API & Swagger Docs: `http://localhost:8000/docs`
-
-### 3. Run the Frontend
-
-```bash
-cd frontend
-cp .env.example .env
-npm install
-npm run dev
-```
-
-Frontend App: `http://localhost:5173`
-
-In `APP_ENV=development`, the login page offers both Google Sign-In (when `GOOGLE_CLIENT_ID` is set) and a local development sign-in form that still enforces the `users` allow-list and `INITIAL_HEAD_EMAIL`.
-
-## Running Tests & Quality Checks
-
-```bash
-cd backend
-ruff check .
-pytest -v
+python -m app.seed_demo
+python -m uvicorn app.main:app --reload     # http://localhost:8000/docs
 
 cd ../frontend
-npm run build
+cp .env.example .env
+npm install
+npm run dev                                 # http://localhost:5173
 ```
 
-## Documentation
+## Quality
 
-- [Complete Beginner Setup and User Guide](docs/GETTING_STARTED.md)
-- [Complete Project Implementation and Technical History](docs/PROJECT_IMPLEMENTATION_HISTORY.md)
-- [Complete Functional and Technical Reference](docs/FUNCTIONAL_AND_TECHNICAL_GUIDE.md)
+Ruff, pytest and a frontend build run in CI on every change. Role permissions and business rules have the most test coverage.
+
+## Security
+
+Server-side role checks on every request, no stored passwords, secrets kept outside the code, validated inputs, and read-only AI tools.
+
+## Next steps
+
+Batch-based structure, a simpler dashboard without charts, one outbox for all emails with scheduling and Excel attachments, a dedicated scoring page, and confirmation dialogs for every important action.
+
+## Limitations
+
+Free hosting sleeps when idle, so this setup is for demonstration. Company Gmail and Sheets access needs IT approval. Only synthetic data is used with the Gemini free tier.
