@@ -1,11 +1,10 @@
 export type UserRole = "head" | "manager" | "mentor" | "intern";
 
 export type InternStatus =
-  | "upcoming"
+  | "selected"
   | "active"
-  | "on_hold"
   | "completed"
-  | "withdrawn"
+  | "resigned"
   | "terminated";
 
 export type AllocatedDepartment = "Data Engineering" | "Power BI" | "Data Science";
@@ -15,9 +14,10 @@ export interface User {
   email: string;
   name: string;
   role: UserRole;
-  department_id: number | null;
-  team_id: number | null;
   is_active: boolean;
+  deactivated_at?: string | null;
+  deactivation_note?: string | null;
+  batch_ids?: number[];
   created_at?: string;
 }
 
@@ -28,6 +28,8 @@ export interface Batch {
   start_date: string;
   end_date: string | null;
   is_active: boolean;
+  is_current?: boolean;
+  mentor_ids?: number[];
   created_at: string;
 }
 
@@ -58,6 +60,8 @@ export interface Intern {
   second_mentor_name: string | null;
   start_date: string;
   end_date: string | null;
+  exit_date?: string | null;
+  exit_note?: string;
   notes: string;
   is_active: boolean;
   created_at: string;
@@ -157,20 +161,38 @@ export interface InternDetail {
   subtopic_score_average: number | null;
 }
 
+export interface WeekScheduleItem {
+  week_number: number;
+  title: string;
+  date_range: string;
+  start_date: string | null;
+  end_date: string | null;
+  status: string;
+  has_content: boolean;
+  topics_count: number;
+}
+
 export interface DashboardSummary {
+  batch_id: number | null;
+  batch_name: string | null;
   total_interns: number;
-  active_interns: number;
-  upcoming_interns: number;
-  completed_interns: number;
-  on_hold_interns: number;
-  withdrawn_interns: number;
-  terminated_interns: number;
-  assigned_mentors: number;
   total_mentors: number;
-  overall_performance_score: number | null;
-  score_change_vs_last_month?: number | null;
-  attendance_rate?: number | null;
-  at_risk_count?: number;
+  selected_interns: number;
+  active_interns: number;
+  completed_interns: number;
+  resigned_interns: number;
+  terminated_interns: number;
+  program_progress: {
+    current_week_number: number | null;
+    total_weeks: number;
+    this_week_range: string;
+    this_week_topics: string[];
+    completed_weeks: WeekScheduleItem[];
+    next_email_date: string | null;
+    today_on_leave: number;
+    today_wfh: number;
+    weeks_schedule: WeekScheduleItem[];
+  };
   top_performers: {
     rank: number | null;
     intern_id: number;
@@ -179,37 +201,23 @@ export interface DashboardSummary {
     overall_average: number | null;
     subtopic_average: number | null;
   }[];
-  subject_highlights: {
-    subject: string;
-    average_score: number | null;
-    assessed_count: number;
-  }[];
-  performance_trends: {
-    label: string;
-    average_score: number;
-    entries_count: number;
-  }[];
-  mentor_insights: {
+  mentors_summary: {
     mentor_id: number;
     mentor_name: string;
-    assigned_interns_count: number;
-    assessed_interns_count: number;
-    average_intern_score: number | null;
+    current_interns_count: number;
+    scores_pending: number;
   }[];
-  score_distribution?: { band: string; count: number }[];
-  lowest_attendance?: {
-    intern_id: number;
-    intern_name: string;
-    attendance_percentage: number;
-  }[];
-  leave_by_type?: { type: string; key: string; days: number }[];
-  department_split?: { department: string; count: number }[];
-  upcoming_completions?: {
+  top_leave_takers: {
     intern_id: number;
     intern_code: string | null;
     intern_name: string;
-    end_date: string;
-    days_left: number;
+    days: number;
+  }[];
+  top_wfh_takers: {
+    intern_id: number;
+    intern_code: string | null;
+    intern_name: string;
+    days: number;
   }[];
   unread_notifications_count: number;
   generated_at: string;
@@ -256,6 +264,9 @@ export interface PreviewAssignment {
   intern_code: string | null;
   mentor_id: number;
   mentor_name: string;
+  previous_mentor_id?: number | null;
+  previous_mentor_name?: string | null;
+  no_repeated_mentor?: boolean;
   source: "shuffled" | "edited";
   prior_mentor_ids: number[];
 }
@@ -265,9 +276,17 @@ export interface RotationPreview {
   cohort_batch_id: number | null;
   period_start: string;
   period_end: string;
+  shuffle_seed?: number | null;
   assignments: PreviewAssignment[];
   mentor_loads: { mentor_id: number; mentor_name: string; intern_count: number }[];
   warnings: string[];
+}
+
+export interface UnassignedShuffleStatus {
+  batch_id: number | null;
+  has_existing_shuffle: boolean;
+  unassigned_count: number;
+  unassigned_interns: { id: number; intern_code: string | null; name: string }[];
 }
 
 export interface BatchHierarchy {
@@ -375,6 +394,7 @@ export interface EmailRecipient {
 
 export interface UseCaseItem {
   id: number;
+  seq?: number;
   batch_id: number | null;
   technology: "Excel" | "SQL" | "Python";
   code: string;
@@ -390,6 +410,11 @@ export interface WorkbookFileInfo {
   filename: string;
   file_size: number;
   updated_at: string;
+  external_source_status?: {
+    configured: boolean;
+    available: boolean;
+    status_message: string;
+  };
 }
 
 export interface UseCaseAssignmentItem {
@@ -401,11 +426,115 @@ export interface UseCaseAssignmentItem {
   intern_name: string;
   intern_email: string;
   use_case_id: number;
+  use_case_seq?: number | null;
   use_case_code: string;
   use_case_title: string;
   assignment_date: string;
   source: string;
   confirmed_at: string;
+}
+
+export interface AttendanceSummaryRow {
+  intern_id: number;
+  intern_code: string | null;
+  intern_name: string;
+  batch_id: number | null;
+  batch_name: string | null;
+  status: string;
+  start_date: string;
+  working_days_elapsed: number;
+  leave_days: number;
+  wfh_days: number;
+  leave_pct: number;
+  wfh_pct: number;
+  leave_by_type: Record<string, number>;
+  summary_text: string;
+}
+
+export interface AttendanceSummaryPageResponse {
+  batch_id: number | null;
+  batch_name: string;
+  as_of_date: string;
+  on_leave_today: {
+    count: number;
+    items: {
+      intern_id: number;
+      intern_code: string | null;
+      intern_name: string;
+      leave_type: string;
+      half_day: boolean;
+      days: number;
+    }[];
+  };
+  wfh_today: {
+    count: number;
+    items: {
+      intern_id: number;
+      intern_code: string | null;
+      intern_name: string;
+      notes: string;
+    }[];
+  };
+  rows: AttendanceSummaryRow[];
+}
+
+export interface ScoringInternListItem {
+  intern_id: number;
+  intern_code: string | null;
+  intern_name: string;
+  batch_id: number | null;
+  batch_name: string | null;
+  status: string;
+  is_scored: boolean;
+  last_scored_at: string | null;
+}
+
+export interface ScorecardRow {
+  rank: number | null;
+  intern_id: number;
+  intern_code: string | null;
+  intern_name: string;
+  batch_name: string | null;
+  status: string;
+  excel: number | null;
+  sql: number | null;
+  python: number | null;
+  overall_average: number | null;
+  weighted_total: number | null;
+  role_fit: RoleSuitability;
+}
+
+export interface ScorecardResponse {
+  batch_id: number | null;
+  batch_name: string;
+  weights: Record<string, number>;
+  subject_averages: {
+    subject: string;
+    average_score: number | null;
+    assessed_count: number;
+  }[];
+  cohort_weighted_average: number | null;
+  rows: ScorecardRow[];
+}
+
+export interface PastePeoplePreviewResponse {
+  total_rows: number;
+  valid_rows: {
+    row_number: number;
+    name: string;
+    email: string;
+    role: string;
+    batch_id: number | null;
+    batch_name: string;
+  }[];
+  error_rows: {
+    row_number: number;
+    name: string;
+    email: string;
+    role: string;
+    batch: string;
+    error: string;
+  }[];
 }
 
 export interface Subtopic {

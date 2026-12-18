@@ -1,11 +1,14 @@
-import { Plus, UserCheck, UserX } from "lucide-react";
-import React, { useEffect, useState } from "react";
+import { FileSpreadsheet, Plus, UserCheck, UserX } from "lucide-react";
+import { useEffect, useState } from "react";
+import { useConfirm } from "../../components/ConfirmDialog";
 import { DataTable } from "../../components/DataTable";
-import { FormField } from "../../components/FormField";
 import { StatusBadge, formatRoleLabel } from "../../components/StatusBadge";
 import { TealSelect } from "../../components/TealSelect";
 import { ApiError, api } from "../../lib/api";
+import { useBatch } from "../../lib/batch";
 import type { User, UserRole } from "../../lib/types";
+import { AddPersonModal } from "../people/AddPersonModal";
+import { PastePeopleModal } from "../people/PastePeopleModal";
 
 const ROLE_OPTIONS: { value: UserRole; label: string }[] = [
   { value: "head", label: "Intern Head" },
@@ -15,15 +18,14 @@ const ROLE_OPTIONS: { value: UserRole; label: string }[] = [
 ];
 
 export function UsersPage() {
+  const { batches } = useBatch();
+  const confirm = useConfirm();
+
   const [users, setUsers] = useState<User[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
-
-  const [fullName, setFullName] = useState("");
-  const [email, setEmail] = useState("");
-  const [role, setRole] = useState<UserRole>("mentor");
-  const [saving, setSaving] = useState(false);
+  const [addOpen, setAddOpen] = useState(false);
+  const [pasteOpen, setPasteOpen] = useState(false);
 
   async function loadUsers() {
     setLoading(true);
@@ -42,89 +44,89 @@ export function UsersPage() {
     loadUsers();
   }, []);
 
-  async function handleAddUser(e: React.FormEvent) {
-    e.preventDefault();
-    setError(null);
-    setNotice(null);
-    setSaving(true);
-    try {
-      await api.post("/people/users", {
-        name: fullName.trim(),
-        email: email.trim(),
-        role,
+  const batchNameById = Object.fromEntries(batches.map((b) => [b.id, b.name]));
+
+  async function handleRoleChange(u: User, newRole: string) {
+    if (newRole === u.role) return;
+    await confirm({
+      title: `Change role for ${u.name}?`,
+      description: `Update ${u.name} from ${formatRoleLabel(u.role)} to ${formatRoleLabel(newRole)}.`,
+      confirmLabel: "Change role",
+      successMessage: `Updated role for ${u.name}.`,
+      onConfirm: async () => {
+        await api.patch(`/people/users/${u.id}`, { role: newRole });
+        await loadUsers();
+      },
+    });
+  }
+
+  async function handleToggleActive(u: User) {
+    if (u.is_active) {
+      await confirm({
+        title: `Deactivate ${u.name}?`,
+        description: `${u.name} will lose portal access immediately until reactivated.`,
+        confirmLabel: "Deactivate user",
+        destructive: true,
+        requireNote: true,
+        noteLabel: "Reason for deactivation",
+        notePlaceholder: "Required note...",
+        successMessage: `${u.name} deactivated.`,
+        onConfirm: async ({ note }) => {
+          await api.patch(`/people/users/${u.id}`, { is_active: false, note });
+          await loadUsers();
+        },
       });
-      setFullName("");
-      setEmail("");
-      setNotice("User added to allow-list.");
-      await loadUsers();
-    } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Failed to add user.");
-    } finally {
-      setSaving(false);
+    } else {
+      await confirm({
+        title: `Reactivate ${u.name}?`,
+        description: `Restore portal access for ${u.name}.`,
+        confirmLabel: "Reactivate user",
+        successMessage: `${u.name} reactivated.`,
+        onConfirm: async () => {
+          await api.patch(`/people/users/${u.id}`, { is_active: true });
+          await loadUsers();
+        },
+      });
     }
   }
 
   return (
     <div className="space-y-4">
-      <div>
-        <h1 className="text-xl font-bold tracking-tight text-ink sm:text-2xl">Users</h1>
-        <p className="mt-0.5 text-xs text-ink-muted sm:text-sm">
-          Manage allow-listed accounts and role permissions.
-        </p>
+      <div className="flex flex-wrap items-center justify-between gap-2.5">
+        <div>
+          <h1 className="text-xl font-bold tracking-tight text-ink">Users</h1>
+          <p className="text-xs text-ink-muted">
+            Allow-listed staff accounts, role permissions, and mentor batch links
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            className="btn-secondary px-3 py-1.5 text-xs"
+            onClick={() => setPasteOpen(true)}
+          >
+            <FileSpreadsheet className="h-3.5 w-3.5" />
+            Paste from Excel
+          </button>
+          <button
+            type="button"
+            className="btn-primary-gradient px-3.5 py-1.5 text-xs"
+            onClick={() => setAddOpen(true)}
+          >
+            <Plus className="h-3.5 w-3.5" />
+            Add Person
+          </button>
+        </div>
       </div>
 
       {error && (
         <div
           role="alert"
-          className="rounded-xl border border-danger-border border-l-4 border-l-danger bg-danger-soft px-4 py-2.5 text-xs text-danger-ink"
+          className="rounded-xl border border-danger-border bg-danger-soft px-4 py-2.5 text-xs text-danger-ink"
         >
           {error}
         </div>
       )}
-      {notice && (
-        <div className="rounded-xl border border-primary-border bg-primary-soft px-4 py-2.5 text-xs text-primary-pressed">
-          {notice}
-        </div>
-      )}
-
-      <div className="surface-card">
-        <form
-          onSubmit={handleAddUser}
-          className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4 items-end"
-        >
-          <FormField label="Full Name" required>
-            <input
-              className="field-input"
-              value={fullName}
-              onChange={(e) => setFullName(e.target.value)}
-              placeholder="Full name"
-              required
-            />
-          </FormField>
-          <FormField label="Email" required>
-            <input
-              type="email"
-              className="field-input"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              placeholder="user@example.com"
-              required
-            />
-          </FormField>
-          <FormField label="Role" required>
-            <TealSelect
-              ariaLabel="Role"
-              value={role}
-              onChange={(val) => setRole(val as UserRole)}
-              options={ROLE_OPTIONS}
-            />
-          </FormField>
-          <button type="submit" className="btn-primary-gradient h-[38px]" disabled={saving}>
-            <Plus className="h-4 w-4" />
-            {saving ? "Adding..." : "Add User"}
-          </button>
-        </form>
-      </div>
 
       <div className="surface-card">
         <DataTable
@@ -157,18 +159,25 @@ export function UsersPage() {
               filterOptions: ROLE_OPTIONS,
               filterMatch: (u, val) => u.role === val,
               render: (u) => (
-                <StatusBadge
-                  label={formatRoleLabel(u.role)}
-                  variant={
-                    u.role === "head"
-                      ? "active"
-                      : u.role === "manager"
-                      ? "info"
-                      : u.role === "mentor"
-                      ? "cyan"
-                      : "neutral"
-                  }
-                />
+                <div className="space-y-0.5">
+                  <StatusBadge
+                    label={formatRoleLabel(u.role)}
+                    variant={
+                      u.role === "head"
+                        ? "active"
+                        : u.role === "manager"
+                        ? "info"
+                        : u.role === "mentor"
+                        ? "cyan"
+                        : "neutral"
+                    }
+                  />
+                  {u.role === "mentor" && (u.batch_ids?.length ?? 0) > 0 && (
+                    <div className="text-[11px] text-ink-muted">
+                      {u.batch_ids?.map((id) => batchNameById[id] || `Batch ${id}`).join(", ")}
+                    </div>
+                  )}
+                </div>
               ),
             },
             {
@@ -181,10 +190,17 @@ export function UsersPage() {
               ],
               filterMatch: (u, val) => (u.is_active ? "active" : "inactive") === val,
               render: (u) => (
-                <StatusBadge
-                  label={u.is_active ? "Active" : "Inactive"}
-                  variant={u.is_active ? "active" : "danger"}
-                />
+                <div>
+                  <StatusBadge
+                    label={u.is_active ? "Active" : "Inactive"}
+                    variant={u.is_active ? "active" : "danger"}
+                  />
+                  {!u.is_active && u.deactivation_note && (
+                    <div className="mt-0.5 max-w-[180px] truncate text-[11px] text-ink-muted">
+                      {u.deactivation_note}
+                    </div>
+                  )}
+                </div>
               ),
             },
             {
@@ -198,31 +214,17 @@ export function UsersPage() {
                       ariaLabel={`Change role for ${u.name}`}
                       compact
                       value={u.role}
-                      onChange={async (val) => {
-                        setError(null);
-                        try {
-                          await api.patch(`/people/users/${u.id}`, { role: val });
-                          await loadUsers();
-                        } catch (err) {
-                          setError(err instanceof ApiError ? err.message : "Failed to update role.");
-                        }
-                      }}
+                      onChange={(val) => handleRoleChange(u, val)}
                       options={ROLE_OPTIONS}
                     />
                   </div>
                   <button
                     type="button"
                     title={u.is_active ? "Deactivate" : "Reactivate"}
-                    className={u.is_active ? "btn-danger px-2.5 py-1 text-xs" : "btn-soft px-2.5 py-1 text-xs"}
-                    onClick={async () => {
-                      setError(null);
-                      try {
-                        await api.patch(`/people/users/${u.id}`, { is_active: !u.is_active });
-                        await loadUsers();
-                      } catch (err) {
-                        setError(err instanceof ApiError ? err.message : "Failed to update status.");
-                      }
-                    }}
+                    className={
+                      u.is_active ? "btn-danger px-2.5 py-1 text-xs" : "btn-soft px-2.5 py-1 text-xs"
+                    }
+                    onClick={() => handleToggleActive(u)}
                   >
                     {u.is_active ? (
                       <>
@@ -242,6 +244,18 @@ export function UsersPage() {
           ]}
         />
       </div>
+
+      <AddPersonModal
+        open={addOpen}
+        defaultRole="mentor"
+        onClose={() => setAddOpen(false)}
+        onCreated={loadUsers}
+      />
+      <PastePeopleModal
+        open={pasteOpen}
+        onClose={() => setPasteOpen(false)}
+        onImported={loadUsers}
+      />
     </div>
   );
 }

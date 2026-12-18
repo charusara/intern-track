@@ -94,6 +94,9 @@ def _resolve_or_bootstrap_user(db: Session, *, email: str, name: str) -> User:
     if not user.is_active:
         raise AuthorizationError("Your InternTrack account is deactivated.")
 
+    if user.role == "intern":
+        raise AuthorizationError("Intern accounts do not have portal login access.")
+
     return user
 
 

@@ -6,54 +6,63 @@ from pydantic import BaseModel, Field
 class TopPerformerOut(BaseModel):
     rank: int | None
     intern_id: int
-    intern_code: str | None
+    intern_code: str | None = None
     intern_name: str
-    overall_average: float | None
-    subtopic_average: float | None
+    overall_average: float | None = None
+    subtopic_average: float | None = None
 
 
-class SubjectHighlightOut(BaseModel):
-    subject: str
-    average_score: float | None
-    assessed_count: int
-
-
-class MentorInsightOut(BaseModel):
+class MentorSummaryOut(BaseModel):
     mentor_id: int
     mentor_name: str
-    assigned_interns_count: int
-    assessed_interns_count: int
-    average_intern_score: float | None
+    current_interns_count: int
+    scores_pending: int
 
 
-class PerformanceTrendPoint(BaseModel):
-    label: str
-    average_score: float
-    entries_count: int
+class AttendanceLeaderOut(BaseModel):
+    intern_id: int
+    intern_code: str | None = None
+    intern_name: str
+    days: float
+
+
+class WeekScheduleItemOut(BaseModel):
+    week_number: int
+    title: str
+    date_range: str
+    start_date: str | None = None
+    end_date: str | None = None
+    status: str  # Completed | This week | Upcoming | No content
+    has_content: bool = True
+    topics_count: int = 0
+
+
+class ProgramProgressOut(BaseModel):
+    current_week_number: int | None = None
+    total_weeks: int = 26
+    this_week_range: str = ""
+    this_week_topics: list[str] = Field(default_factory=list)
+    completed_weeks: list[WeekScheduleItemOut] = Field(default_factory=list)
+    next_email_date: str | None = None
+    today_on_leave: int = 0
+    today_wfh: int = 0
+    weeks_schedule: list[WeekScheduleItemOut] = Field(default_factory=list)
 
 
 class DashboardSummaryResponse(BaseModel):
+    batch_id: int | None = None
+    batch_name: str | None = None
     total_interns: int
-    active_interns: int
-    upcoming_interns: int
-    completed_interns: int
-    on_hold_interns: int
-    withdrawn_interns: int
-    terminated_interns: int
-    assigned_mentors: int
     total_mentors: int
-    overall_performance_score: float | None
-    score_change_vs_last_month: float | None = None
-    attendance_rate: float | None = None
-    at_risk_count: int = 0
-    top_performers: list[TopPerformerOut]
-    subject_highlights: list[SubjectHighlightOut]
-    performance_trends: list[PerformanceTrendPoint]
-    mentor_insights: list[MentorInsightOut]
-    score_distribution: list[dict] = Field(default_factory=list)
-    lowest_attendance: list[dict] = Field(default_factory=list)
-    leave_by_type: list[dict] = Field(default_factory=list)
-    department_split: list[dict] = Field(default_factory=list)
-    upcoming_completions: list[dict] = Field(default_factory=list)
-    unread_notifications_count: int
+    selected_interns: int = 0
+    active_interns: int = 0
+    completed_interns: int = 0
+    resigned_interns: int = 0
+    terminated_interns: int = 0
+    program_progress: ProgramProgressOut = Field(default_factory=ProgramProgressOut)
+    top_performers: list[TopPerformerOut] = Field(default_factory=list)
+    mentors_summary: list[MentorSummaryOut] = Field(default_factory=list)
+    top_leave_takers: list[AttendanceLeaderOut] = Field(default_factory=list)
+    top_wfh_takers: list[AttendanceLeaderOut] = Field(default_factory=list)
+    unread_notifications_count: int = 0
     generated_at: datetime

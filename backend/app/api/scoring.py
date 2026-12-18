@@ -102,11 +102,78 @@ def get_intern_scores(
     )
 
 
+@router.get("/interns")
+def list_scoring_interns(
+    batch_id: int | None = Query(default=None),
+    pending_only: bool = Query(default=False),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    return scoring_service.get_batch_scoring_interns(
+        db,
+        requesting_user=current_user,
+        batch_id=batch_id,
+        pending_only=pending_only,
+    )
+
+
+@router.get("/scorecard")
+def get_scorecard(
+    batch_id: int | None = Query(default=None),
+    phase: int | None = Query(default=None, ge=1, le=2),
+    current_user: User = Depends(require_head),
+    db: Session = Depends(get_db),
+):
+    return scoring_service.get_scorecard(
+        db,
+        requesting_user=current_user,
+        batch_id=batch_id,
+        phase=phase,
+    )
+
+
+@router.put("/weights")
+def update_score_weights(
+    weights: dict[str, float],
+    actor: User = Depends(require_head),
+    db: Session = Depends(get_db),
+):
+    return scoring_service.update_score_weights(db, actor=actor, weights=weights)
+
+
+@router.get("/role-fit-weights")
+def get_role_fit_weights(
+    _: User = Depends(require_head),
+    db: Session = Depends(get_db),
+):
+    return scoring_service.get_role_fit_weights(db)
+
+
+@router.put("/role-fit-weights")
+def update_role_fit_weights(
+    role_weights: dict[str, dict[str, float]],
+    actor: User = Depends(require_head),
+    db: Session = Depends(get_db),
+):
+    return scoring_service.update_role_fit_weights(db, actor=actor, role_weights=role_weights)
+
+
+@router.get("/interns/{intern_id}/suitability")
+def get_intern_suitability(
+    intern_id: int,
+    current_user: User = Depends(require_head),
+    db: Session = Depends(get_db),
+):
+    return scoring_service.get_intern_suitability(
+        db, requesting_user=current_user, intern_id=intern_id
+    )
+
+
 @router.get("/ranking", response_model=list[RankingRow])
 def get_ranking(
     on_date: date | None = Query(default=None),
     phase: int | None = Query(default=None, ge=1, le=2),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_head),
     db: Session = Depends(get_db),
 ):
     return scoring_service.get_ranking(

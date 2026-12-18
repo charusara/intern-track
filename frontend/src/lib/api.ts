@@ -10,14 +10,27 @@ export class ApiError extends Error {
 }
 
 export function getStoredToken(): string | null {
-  return localStorage.getItem(TOKEN_KEY);
+  try {
+    if (typeof window !== "undefined" && typeof window.localStorage?.getItem === "function") {
+      return window.localStorage.getItem(TOKEN_KEY);
+    }
+  } catch {
+    // Ignore storage access errors in headless test envs
+  }
+  return null;
 }
 
 export function setStoredToken(token: string | null): void {
-  if (token) {
-    localStorage.setItem(TOKEN_KEY, token);
-  } else {
-    localStorage.removeItem(TOKEN_KEY);
+  try {
+    if (typeof window !== "undefined" && typeof window.localStorage?.setItem === "function") {
+      if (token) {
+        window.localStorage.setItem(TOKEN_KEY, token);
+      } else {
+        window.localStorage.removeItem(TOKEN_KEY);
+      }
+    }
+  } catch {
+    // Ignore
   }
 }
 
@@ -88,24 +101,6 @@ export function downloadReport(
   });
 }
 
-export function downloadInternsCsv(batchId?: number | null, status?: string): Promise<void> {
-  const params = new URLSearchParams();
-  if (batchId) params.set("batch_id", String(batchId));
-  if (status) params.set("status", status);
-  const query = params.toString() ? `?${params.toString()}` : "";
-  return triggerBlobDownload(`${API_BASE}/people/interns/export${query}`, "interntrack-interns.csv");
-}
-
-export function downloadWeekMaterial(
-  weekNumber: number,
-  format: "pdf" | "docx" | "md"
-): Promise<void> {
-  return triggerBlobDownload(
-    `${API_BASE}/learning-plan/weeks/${weekNumber}/download?format=${format}`,
-    `week-${weekNumber}-learning-material.${format}`
-  );
-}
-
 export function downloadUseCasesCsv(
   batchId: number | null,
   technology: "Excel" | "SQL" | "Python" | "ALL"
@@ -118,7 +113,7 @@ export function downloadUseCasesCsv(
   );
 }
 
-export function downloadWorkbookFile(filename = "Training Material.xlsx"): Promise<void> {
+export function downloadWorkbookFile(filename = "InternTrack_Workbook.xlsx"): Promise<void> {
   return triggerBlobDownload(`${API_BASE}/learning-plan/workbook/download`, filename);
 }
 

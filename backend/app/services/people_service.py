@@ -1,12 +1,15 @@
 import csv
-from datetime import date
+from datetime import date, datetime, timezone
 from io import StringIO
 import math
+import re
 
 from sqlalchemy.orm import Session
 
 from app.domain.leave import compute_intern_attendance_stats
 from app.domain.lifecycle import (
+    EXIT_INTERN_STATUSES,
+    MANDATORY_NOTE_EXIT_STATUSES,
     validate_department_allocation,
     validate_intern_dates_and_status,
     validate_status,
@@ -30,8 +33,16 @@ from app.services.scoring_service import get_intern_score_summary
 
 
 # --- Users ---
+def _attach_user_batches(db: Session, users: list[User]) -> list[User]:
+    bmap = InternRepository(db).list_mentor_batches_map()
+    for u in users:
+        setattr(u, "batch_ids", bmap.get(u.id, []))
+    return users
+
+
 def list_users(db: Session, *, include_inactive: bool = True, role: str | None = None) -> list[User]:
-    return UserRepository(db).list_users(include_inactive=include_inactive, role=role)
+    users = UserRepository(db).list_users(include_inactive=include_inactive, role=role)
+    return _attach_user_batches(db, users)
 
 
 def list_mentors_with_interns(db: Session, *, requesting_user: User) -> list[dict]:
@@ -66,12 +77,17 @@ def create_user(
     email: str,
     name: str,
     role: str,
+    batch_ids: list[int] | None = None,
     actor: User | None = None,
 ) -> User:
     repo = UserRepository(db)
-    if repo.get_by_email(email) is not None:
-        raise ConflictError(f"A user with email {email.strip().lower()} already exists.")
-    user = repo.create(email=email, name=name, role=role)
+    intern_repo = InternRepository(db)
+    norm_email = email.strip().lower()
+    if repo.get_by_email(norm_email) is not None or intern_repo.get_by_email(norm_email) is not None:
+        raise ConflictError(f"A person with email {norm_email} already exists.")
+    user = repo.create(email=norm_email, name=name, role=role)
+    if role == "mentor" and batch_ids:
+        intern_repo.set_mentor_batches(user.id, batch_ids)
     if actor is not None:
         LifecycleRepository(db).add_audit_log(
             actor_id=actor.id,
@@ -81,7 +97,7 @@ def create_user(
             action="created",
             details=f"Added user {user.email} with role '{user.role}'",
         )
-    return user
+    return _attach_user_batches(db, [user])[0]
 
 
 def update_user(
@@ -91,12 +107,30 @@ def update_user(
     name: str | None = None,
     role: str | None = None,
     is_active: bool | None = None,
+    batch_ids: list[int] | None = None,
+    note: str = "",
     actor: User | None = None,
 ) -> User:
     repo = UserRepository(db)
     user = repo.get_by_id(user_id)
     if user is None:
         raise NotFoundError(f"User {user_id} not found.")
+
+    if actor is not None and user.id == actor.id:
+        if is_active is False:
+            raise ConflictError("You cannot deactivate your own account.")
+        if role is not None and role != user.role:
+            raise ConflictError("You cannot demote or change your own role.")
+
+    is_admin_now = user.role in {"head", "manager"}
+    if is_admin_now and ((is_active is False) or (role is not None and role not in {"head", "manager"})):
+        active_admins = [
+            u
+            for u in repo.list_users(include_inactive=False)
+            if u.role in {"head", "manager"} and u.id != user.id
+        ]
+        if not active_admins:
+            raise ConflictError("Cannot deactivate or demote the last active Manager / Intern Head.")
 
     if user.role == "head" and ((is_active is False) or (role is not None and role != "head")):
         active_heads = [
@@ -105,22 +139,70 @@ def update_user(
         if not active_heads:
             raise ConflictError("Cannot deactivate or demote the last active Intern Head.")
 
-    updated = repo.update(user, name=name, role=role, is_active=is_active)
+    if user.role == "manager" and ((is_active is False) or (role is not None and role != "manager")):
+        active_managers = [
+            u for u in repo.list_users(include_inactive=False, role="manager") if u.id != user.id
+        ]
+        other_heads = [
+            u for u in repo.list_users(include_inactive=False, role="head") if u.id != user.id
+        ]
+        if not active_managers and not other_heads:
+            raise ConflictError("Cannot deactivate or demote the last active Manager / Intern Head.")
+
+    update_fields: dict = {}
+    if name is not None:
+        update_fields["name"] = name
+    if role is not None:
+        update_fields["role"] = role
+    if is_active is not None:
+        update_fields["is_active"] = is_active
+        if is_active is False and user.is_active:
+            cleaned_note = note.strip()
+            if not cleaned_note:
+                raise ValueError("A mandatory note is required when deactivating a user.")
+            update_fields["deactivated_at"] = datetime.now(timezone.utc)
+            update_fields["deactivation_note"] = cleaned_note
+        elif is_active is True and not user.is_active:
+            update_fields["deactivated_at"] = None
+
+    prev_role = user.role
+    prev_active = user.is_active
+    updated = repo.update(user, **update_fields)
+    if batch_ids is not None:
+        InternRepository(db).set_mentor_batches(updated.id, batch_ids)
+
     if actor is not None:
+        if prev_active and updated.is_active is False:
+            action = "deactivated"
+        elif not prev_active and updated.is_active is True:
+            action = "reactivated"
+        elif prev_role != updated.role:
+            action = "role_changed"
+        else:
+            action = "updated"
         LifecycleRepository(db).add_audit_log(
             actor_id=actor.id,
             actor_email=actor.email,
             entity_type="user",
             entity_id=str(user.id),
-            action="updated",
-            details=f"Updated user {updated.email} (role={updated.role}, active={updated.is_active})",
+            action=action,
+            details=f"User {updated.email} (role={updated.role}, active={updated.is_active})"
+            + (f"; note={note.strip()}" if note.strip() else ""),
         )
-    return updated
+    return _attach_user_batches(db, [updated])[0]
 
 
 # --- Batches ---
+def _attach_batch_mentors(db: Session, batches: list):
+    mmap = InternRepository(db).list_batch_mentors_map()
+    for b in batches:
+        setattr(b, "mentor_ids", mmap.get(b.id, []))
+    return batches
+
+
 def list_batches(db: Session, *, include_inactive: bool = True):
-    return InternRepository(db).list_batches(include_inactive=include_inactive)
+    batches = InternRepository(db).list_batches(include_inactive=include_inactive)
+    return _attach_batch_mentors(db, batches)
 
 
 def create_batch(
@@ -130,6 +212,8 @@ def create_batch(
     programme_year: int,
     start_date: date,
     end_date: date | None = None,
+    is_current: bool = False,
+    mentor_ids: list[int] | None = None,
     actor: User | None = None,
 ):
     repo = InternRepository(db)
@@ -142,6 +226,8 @@ def create_batch(
         programme_year=programme_year,
         start_date=start_date,
         end_date=end_date,
+        is_current=is_current,
+        mentor_ids=mentor_ids,
     )
     if actor:
         LifecycleRepository(db).add_audit_log(
@@ -152,7 +238,7 @@ def create_batch(
             action="created",
             details=f"Created batch {batch.name}",
         )
-    return batch
+    return _attach_batch_mentors(db, [batch])[0]
 
 
 def update_batch(db: Session, *, batch_id: int, actor: User | None = None, **fields):
@@ -172,9 +258,222 @@ def update_batch(db: Session, *, batch_id: int, actor: User | None = None, **fie
             entity_type="batch",
             entity_id=str(batch.id),
             action="updated",
-            details=f"Updated batch {updated.name}",
+            details=f"Updated batch {updated.name} (start={updated.start_date}, current={updated.is_current})",
         )
-    return updated
+    return _attach_batch_mentors(db, [updated])[0]
+
+
+def create_person(
+    db: Session,
+    *,
+    role: str,
+    name: str,
+    email: str,
+    batch_id: int | None = None,
+    batch_ids: list[int] | None = None,
+    start_date: date | None = None,
+    end_date: date | None = None,
+    status: str = "selected",
+    internship_title: str = "Data & Analytics Intern",
+    actor: User,
+) -> dict:
+    """Unified Add Person workflow across Intern, Mentor, Manager, and Intern Head roles."""
+    if not is_head_or_manager(actor):
+        raise AuthorizationError("Only the Intern Head or Manager can add people.")
+    if role == "intern":
+        if batch_id is None:
+            current_b = next(
+                (b for b in InternRepository(db).list_batches(include_inactive=False) if b.is_current),
+                None,
+            )
+            batch_id = current_b.id if current_b else None
+        if batch_id is None:
+            raise ValueError("A batch is required when creating an intern.")
+        batch = InternRepository(db).get_batch_by_id(batch_id)
+        if batch is None:
+            raise NotFoundError(f"Batch {batch_id} not found.")
+        eff_start = start_date or batch.start_date
+        eff_end = end_date or batch.end_date or date(eff_start.year, 8, 31)
+        intern = create_intern(
+            db,
+            name=name,
+            email=email,
+            start_date=eff_start,
+            end_date=eff_end,
+            internship_title=internship_title,
+            status=status,
+            batch_id=batch.id,
+            actor=actor,
+        )
+        return {"kind": "intern", "record": intern}
+
+    user = create_user(
+        db,
+        email=email,
+        name=name,
+        role=role,
+        batch_ids=batch_ids if role == "mentor" else None,
+        actor=actor,
+    )
+    return {
+        "kind": "user",
+        "record": {
+            "id": user.id,
+            "name": user.name,
+            "email": user.email,
+            "role": user.role,
+            "is_active": user.is_active,
+            "batch_ids": getattr(user, "batch_ids", []),
+        },
+    }
+
+
+_EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+
+
+def _parse_paste_rows(raw_text: str | None, rows: list[dict] | None) -> list[dict]:
+    if rows is not None:
+        return [
+            {
+                "name": str(r.get("name", "")).strip(),
+                "email": str(r.get("email", "")).strip(),
+                "role": str(r.get("role", "")).strip(),
+                "batch": str(r.get("batch", "")).strip(),
+            }
+            for r in rows
+        ]
+    parsed: list[dict] = []
+    for raw_line in (raw_text or "").splitlines():
+        line = raw_line.strip()
+        if not line:
+            continue
+        sep = "\t" if "\t" in line else ","
+        parts = [p.strip() for p in line.split(sep)]
+        if len(parts) >= 2 and parts[0].lower() in {"name", "full name"} and parts[1].lower() == "email":
+            continue
+        parsed.append(
+            {
+                "name": parts[0] if len(parts) > 0 else "",
+                "email": parts[1] if len(parts) > 1 else "",
+                "role": parts[2] if len(parts) > 2 else "intern",
+                "batch": parts[3] if len(parts) > 3 else "",
+            }
+        )
+    return parsed
+
+
+def preview_paste_people(
+    db: Session,
+    *,
+    raw_text: str | None = None,
+    rows: list[dict] | None = None,
+    default_batch_id: int | None = None,
+) -> dict:
+    raw_rows = _parse_paste_rows(raw_text, rows)
+    intern_repo = InternRepository(db)
+    user_repo = UserRepository(db)
+    batches = intern_repo.list_batches(include_inactive=True)
+    batch_by_lower = {b.name.strip().lower(): b for b in batches}
+    default_batch = (
+        intern_repo.get_batch_by_id(default_batch_id)
+        if default_batch_id
+        else next((b for b in batches if getattr(b, "is_current", False)), None)
+    )
+
+    existing_emails = {
+        u.email.strip().lower() for u in user_repo.list_users(include_inactive=True)
+    } | {i.email.strip().lower() for i in intern_repo.list_interns(include_inactive=True)}
+
+    seen_in_paste: set[str] = set()
+    valid_rows: list[dict] = []
+    error_rows: list[dict] = []
+
+    for idx, item in enumerate(raw_rows, start=1):
+        name = item["name"].strip()
+        email = item["email"].strip().lower()
+        role_raw = (item["role"] or "intern").strip().lower().replace("intern head", "head")
+        batch_raw = item["batch"].strip()
+
+        err: str | None = None
+        if not name:
+            err = "Name is required."
+        elif not email or not _EMAIL_RE.match(email):
+            err = "Invalid or missing email address."
+        elif email in existing_emails:
+            err = f"Email '{email}' already exists."
+        elif email in seen_in_paste:
+            err = f"Duplicate email '{email}' in pasted rows."
+        elif role_raw not in {"intern", "mentor", "manager", "head"}:
+            err = f"Invalid role '{item['role']}'. Use intern, mentor, manager, or head."
+
+        resolved_batch = default_batch
+        if not err and batch_raw:
+            resolved_batch = batch_by_lower.get(batch_raw.lower())
+            if resolved_batch is None:
+                err = f"Batch '{batch_raw}' not found."
+        elif not err and role_raw in {"intern", "mentor"} and resolved_batch is None:
+            err = "Batch is required for intern or mentor."
+
+        if err:
+            error_rows.append({"row_number": idx, **item, "error": err})
+        else:
+            seen_in_paste.add(email)
+            valid_rows.append(
+                {
+                    "row_number": idx,
+                    "name": name,
+                    "email": email,
+                    "role": role_raw,
+                    "batch_id": resolved_batch.id if resolved_batch else None,
+                    "batch_name": resolved_batch.name if resolved_batch else "",
+                }
+            )
+
+    return {
+        "total_rows": len(raw_rows),
+        "valid_rows": valid_rows,
+        "error_rows": error_rows,
+    }
+
+
+def import_paste_people(
+    db: Session,
+    *,
+    rows: list[dict],
+    default_batch_id: int | None = None,
+    actor: User,
+) -> dict:
+    if not is_head_or_manager(actor):
+        raise AuthorizationError("Only the Intern Head or Manager can bulk import people.")
+    preview = preview_paste_people(db, rows=rows, default_batch_id=default_batch_id)
+    created_items: list[dict] = []
+    for vr in preview["valid_rows"]:
+        res = create_person(
+            db,
+            role=vr["role"],
+            name=vr["name"],
+            email=vr["email"],
+            batch_id=vr["batch_id"],
+            batch_ids=[vr["batch_id"]] if vr["role"] == "mentor" and vr["batch_id"] else [],
+            status="selected",
+            actor=actor,
+        )
+        created_items.append({"name": vr["name"], "email": vr["email"], "role": vr["role"], "kind": res["kind"]})
+
+    LifecycleRepository(db).add_audit_log(
+        actor_id=actor.id,
+        actor_email=actor.email,
+        entity_type="people_import",
+        entity_id="paste_excel",
+        action="imported",
+        details=f"Imported {len(created_items)} valid row(s); {len(preview['error_rows'])} error row(s) skipped",
+    )
+    return {
+        "imported_count": len(created_items),
+        "skipped_count": len(preview["error_rows"]),
+        "created_items": created_items,
+        "errors": preview["error_rows"],
+    }
 
 
 def _validate_links(
@@ -234,6 +533,8 @@ def _enrich_interns(
                 "second_mentor_name": users.get(effective_second_id) if effective_second_id else None,
                 "start_date": i.start_date,
                 "end_date": i.end_date,
+                "exit_date": getattr(i, "exit_date", None),
+                "exit_note": getattr(i, "exit_note", ""),
                 "notes": i.notes,
                 "is_active": i.is_active,
                 "created_at": i.created_at,
@@ -302,12 +603,14 @@ def create_intern(
     end_date: date | None = None,
     intern_code: str | None = None,
     internship_title: str = "Data & Analytics Intern",
-    status: str = "active",
+    status: str = "selected",
     batch_id: int | None = None,
     department_allocation: str | None = None,
     mentor_id: int | None = None,
     second_mentor_id: int | None = None,
     notes: str = "",
+    exit_date: date | None = None,
+    exit_note: str = "",
     actor: User | None = None,
 ) -> dict:
     cleaned_status = validate_status(status)
@@ -319,8 +622,12 @@ def create_intern(
         raise AuthorizationError("Only the Intern Head or Manager can set department allocation.")
 
     repo = InternRepository(db)
-    if repo.get_by_email(email) is not None:
-        raise ConflictError(f"An intern with email {email.strip().lower()} already exists.")
+    norm_email = email.strip().lower()
+    if repo.get_by_email(norm_email) is not None:
+        raise ConflictError(f"An intern with email {norm_email} already exists.")
+    existing_user = UserRepository(db).get_by_email(norm_email)
+    if existing_user is not None and existing_user.role != "intern":
+        raise ConflictError(f"Email {norm_email} already belongs to another user.")
     if intern_code and repo.get_by_code(intern_code) is not None:
         raise ConflictError(f"Intern code '{intern_code.strip().upper()}' already exists.")
 
@@ -344,7 +651,9 @@ def create_intern(
         mentor_id=mentor_id,
         second_mentor_id=second_mentor_id,
         notes=notes,
-        is_active=cleaned_status not in {"withdrawn", "terminated"},
+        is_active=cleaned_status in {"selected", "active"},
+        exit_date=exit_date,
+        exit_note=exit_note,
     )
 
     lc = LifecycleRepository(db)
@@ -384,6 +693,7 @@ def update_intern(
     clear_end_date: bool = False,
     intern_code: str | None = None,
     internship_title: str | None = None,
+    status: str | None = None,
     batch_id: int | None = None,
     clear_batch_id: bool = False,
     department_allocation: str | None = None,
@@ -394,6 +704,9 @@ def update_intern(
     clear_second_mentor_id: bool = False,
     notes: str | None = None,
     is_active: bool | None = None,
+    exit_date: date | None = None,
+    exit_note: str | None = None,
+    reason: str | None = None,
     actor: User | None = None,
 ) -> dict:
     repo = InternRepository(db)
@@ -416,10 +729,26 @@ def update_intern(
         if existing_code is not None and existing_code.id != intern.id:
             raise ConflictError(f"Intern code '{intern_code.strip().upper()}' already exists.")
 
+    prev_status = intern.status
+    target_status = validate_status(status) if status is not None else intern.status
+    if target_status != prev_status:
+        validate_status_transition(prev_status, target_status)
+
+    effective_exit_date = exit_date
+    effective_exit_note = (exit_note if exit_note is not None else reason) or ""
+    if target_status in EXIT_INTERN_STATUSES and target_status != prev_status:
+        effective_exit_date = effective_exit_date or end_date
+        if effective_exit_date is None:
+            raise ValueError(
+                "An exit date is required when changing intern status to Completed, Resigned, or Terminated."
+            )
+        if target_status in MANDATORY_NOTE_EXIT_STATUSES and not effective_exit_note.strip():
+            raise ValueError("A mandatory note is required for Resigned or Terminated status.")
+
     effective_start = start_date if start_date is not None else intern.start_date
     effective_end = None if clear_end_date else (end_date if end_date is not None else intern.end_date)
     validate_intern_dates_and_status(
-        start_date=effective_start, end_date=effective_end, status=intern.status
+        start_date=effective_start, end_date=effective_end, status=target_status
     )
 
     eff_batch = None if clear_batch_id else (batch_id if batch_id is not None else intern.batch_id)
@@ -445,6 +774,9 @@ def update_intern(
         second_mentor_id=eff_second,
     )
 
+    eff_active = is_active if is_active is not None else (
+        target_status in {"selected", "active"} if target_status != prev_status else intern.is_active
+    )
     updated = repo.update(
         intern,
         name=name,
@@ -453,15 +785,26 @@ def update_intern(
         end_date=effective_end,
         intern_code=intern_code if intern_code else None,
         internship_title=internship_title,
+        status=target_status if target_status != prev_status else None,
+        exit_date=effective_exit_date if effective_exit_date is not None else intern.exit_date,
+        exit_note=effective_exit_note.strip() if effective_exit_note.strip() else None,
         batch_id=eff_batch,
         department_allocation=eff_alloc,
         mentor_id=eff_mentor,
         second_mentor_id=eff_second,
         notes=notes,
-        is_active=is_active,
+        is_active=eff_active,
     )
 
     lc = LifecycleRepository(db)
+    if target_status != prev_status:
+        lc.add_status_history(
+            intern_id=updated.id,
+            from_status=prev_status,
+            to_status=target_status,
+            reason=effective_exit_note.strip(),
+            changed_by=actor.id if actor else None,
+        )
     lc.add_activity(
         intern_id=updated.id,
         actor_id=actor.id if actor else None,
@@ -520,6 +863,8 @@ def transition_intern_status(
     new_status: str,
     reason: str = "",
     end_date: date | None = None,
+    exit_date: date | None = None,
+    exit_note: str = "",
     actor: User,
 ) -> dict:
     if not is_head_or_manager(actor):
@@ -532,19 +877,30 @@ def transition_intern_status(
     target_status = validate_status(new_status)
     validate_status_transition(intern.status, target_status)
 
+    effective_note = (exit_note or reason).strip()
+    effective_exit = exit_date or end_date
+    if target_status in EXIT_INTERN_STATUSES and effective_exit is None:
+        raise ValueError(
+            "An exit date is required when setting status to Completed, Resigned, or Terminated."
+        )
+    if target_status in MANDATORY_NOTE_EXIT_STATUSES and not effective_note:
+        raise ValueError("A mandatory note is required for Resigned or Terminated status.")
+
     effective_end = end_date if end_date is not None else intern.end_date
-    if target_status in {"completed", "withdrawn", "terminated"} and effective_end is None:
-        effective_end = date.today()
+    if target_status == "completed" and effective_end is None:
+        effective_end = effective_exit
     validate_intern_dates_and_status(
         start_date=intern.start_date, end_date=effective_end, status=target_status
     )
 
     prev_status = intern.status
-    new_active = False if target_status in {"withdrawn", "terminated"} else True
+    new_active = target_status in {"selected", "active"}
     updated = repo.update(
         intern,
         status=target_status,
         end_date=effective_end,
+        exit_date=effective_exit if target_status in EXIT_INTERN_STATUSES else None,
+        exit_note=effective_note if target_status in EXIT_INTERN_STATUSES else "",
         is_active=new_active,
     )
 
@@ -553,7 +909,7 @@ def transition_intern_status(
         intern_id=intern.id,
         from_status=prev_status,
         to_status=target_status,
-        reason=reason,
+        reason=effective_note,
         changed_by=actor.id,
     )
     lc.add_activity(
@@ -561,7 +917,7 @@ def transition_intern_status(
         actor_id=actor.id,
         action="status_changed",
         summary=f"Changed {intern.name} status from '{prev_status}' to '{target_status}'"
-        + (f" ({reason})" if reason else "."),
+        + (f" ({effective_note})" if effective_note else "."),
     )
     lc.add_audit_log(
         actor_id=actor.id,
@@ -569,7 +925,7 @@ def transition_intern_status(
         entity_type="intern",
         entity_id=str(intern.id),
         action="status_changed",
-        details=f"{prev_status} -> {target_status}; reason={reason}",
+        details=f"{prev_status} -> {target_status}; exit_date={effective_exit}; reason={effective_note}",
     )
     return _enrich_interns(db, [updated], requesting_user=actor)[0]
 

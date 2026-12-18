@@ -25,7 +25,6 @@ const FALLBACK_DEV_PRESETS = [
   { label: "Intern Head", email: "admin.dev@example.com", role: "head" },
   { label: "Manager", email: "manager.dev@example.com", role: "manager" },
   { label: "Mentor", email: "rohan.mentor@example.com", role: "mentor" },
-  { label: "Intern", email: "aarav.sharma@example.com", role: "intern" },
 ];
 
 export function LoginPage() {

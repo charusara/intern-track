@@ -1,5 +1,6 @@
 from datetime import date
 import os
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
@@ -7,11 +8,15 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
+_FIXTURE_WORKBOOK = Path(__file__).resolve().parent / "fixtures" / "sample_curriculum.xlsx"
+
 os.environ["APP_ENV"] = "development"
+os.environ["DATABASE_URL"] = "sqlite://"
 os.environ["SECRET_KEY"] = "test-secret-key-for-unit-tests-only-12345"
 os.environ["GOOGLE_CLIENT_ID"] = "test-google-client-id"
 os.environ["INITIAL_HEAD_EMAIL"] = "head@example.com"
 os.environ["JOB_TOKEN"] = "test-job-token"
+os.environ["TRAINING_MATERIAL_PATH"] = str(_FIXTURE_WORKBOOK)
 
 from app.adapters.exceptions import AuthenticationError  # noqa: E402
 from app.adapters.google_auth import GoogleUserInfo  # noqa: E402

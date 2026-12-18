@@ -105,10 +105,11 @@ def test_leave_sync_upsert_and_scoring_authorization(client, fakes):
     )
     assert forbidden_other.status_code == 403
 
-    # Mentor sees ONLY their assigned interns in ranking (never other mentors' students)
+    # Mentor cannot view cohort ranking (403) and sees only assigned interns on /scoring/interns
     m1_ranking = client.get("/scoring/ranking", headers=auth_headers(m1_jwt))
-    assert m1_ranking.status_code == 200
-    assert [r["intern_name"] for r in m1_ranking.json()] == ["Kiran"]
+    assert m1_ranking.status_code == 403
+    m1_list = client.get("/scoring/interns", headers=auth_headers(m1_jwt)).json()
+    assert [x["intern_name"] for x in m1_list["items"]] == ["Kiran"]
 
     # Head sees global ranking
     ranking = client.get("/scoring/ranking", headers=auth_headers(head_jwt))

@@ -1,5 +1,6 @@
 from collections import Counter
 from datetime import date, timedelta
+import random
 
 from sqlalchemy.orm import Session
 
@@ -15,6 +16,7 @@ from app.repositories.intern_repo import InternRepository
 from app.repositories.lifecycle_repo import LifecycleRepository
 from app.repositories.rotation_repo import RotationRepository
 from app.repositories.user_repo import UserRepository
+from app.services.access_control import is_head_or_manager
 from app.services.exceptions import AuthorizationError, NotFoundError
 
 
@@ -43,6 +45,23 @@ def _resolve_period(
     return start, end
 
 
+def _mentors_for_rotation(
+    db: Session,
+    *,
+    cohort_batch_id: int | None,
+    eligible_mentor_ids: list[int] | None,
+) -> list:
+    mentors = UserRepository(db).list_active_mentors()
+    if eligible_mentor_ids is not None:
+        allowed_set = set(eligible_mentor_ids)
+        return [m for m in mentors if m.id in allowed_set]
+    if cohort_batch_id is not None:
+        linked_ids = set(InternRepository(db).get_batch_mentor_ids(cohort_batch_id))
+        if linked_ids:
+            return [m for m in mentors if m.id in linked_ids]
+    return mentors
+
+
 def preview_rotation(
     db: Session,
     *,
@@ -51,6 +70,7 @@ def preview_rotation(
     period_start: date | None = None,
     period_end: date | None = None,
     eligible_mentor_ids: list[int] | None = None,
+    shuffle_seed: int | None = None,
 ) -> dict:
     p_start, p_end = _resolve_period(
         db,
@@ -62,35 +82,42 @@ def preview_rotation(
     interns = InternRepository(db).list_active_in_period(
         p_start, p_end, batch_id=cohort_batch_id
     )
-    mentors = UserRepository(db).list_active_mentors()
-    if eligible_mentor_ids is not None:
-        allowed_set = set(eligible_mentor_ids)
-        mentors = [m for m in mentors if m.id in allowed_set]
-
+    mentors = _mentors_for_rotation(
+        db, cohort_batch_id=cohort_batch_id, eligible_mentor_ids=eligible_mentor_ids
+    )
     prior_map = RotationRepository(db).get_prior_mentor_map(exclude_phase=phase)
+    all_users = {u.id: u.name for u in UserRepository(db).list_users(include_inactive=True)}
 
     intern_by_id = {i.id: i for i in interns}
     mentor_by_id = {m.id: m for m in mentors}
 
+    seed = shuffle_seed if shuffle_seed is not None else random.SystemRandom().randint(1, 2_147_483_647)
     pairs = compute_balanced_rotation(
         intern_ids=[i.id for i in interns],
         mentor_ids=[m.id for m in mentors],
         excluded_mentor_by_intern=prior_map,
+        rng=random.Random(seed),
     )
 
     loads = Counter(mid for _, mid in pairs)
-    preview_items = [
-        {
-            "intern_id": iid,
-            "intern_name": intern_by_id[iid].name,
-            "intern_code": intern_by_id[iid].intern_code,
-            "mentor_id": mid,
-            "mentor_name": mentor_by_id[mid].name,
-            "source": "shuffled",
-            "prior_mentor_ids": sorted(prior_map.get(iid, set())),
-        }
-        for iid, mid in pairs
-    ]
+    preview_items = []
+    for iid, mid in pairs:
+        prior_ids = sorted(prior_map.get(iid, set()))
+        prev_mid = intern_by_id[iid].mentor_id or (prior_ids[-1] if prior_ids else None)
+        preview_items.append(
+            {
+                "intern_id": iid,
+                "intern_name": intern_by_id[iid].name,
+                "intern_code": intern_by_id[iid].intern_code,
+                "mentor_id": mid,
+                "mentor_name": mentor_by_id[mid].name,
+                "previous_mentor_id": prev_mid,
+                "previous_mentor_name": all_users.get(prev_mid) if prev_mid else None,
+                "no_repeated_mentor": (mid not in prior_map.get(iid, set())) and (mid != intern_by_id[iid].mentor_id or phase == 1),
+                "source": "shuffled",
+                "prior_mentor_ids": prior_ids,
+            }
+        )
     mentor_loads = [
         {
             "mentor_id": m.id,
@@ -105,6 +132,7 @@ def preview_rotation(
         "cohort_batch_id": cohort_batch_id,
         "period_start": p_start,
         "period_end": p_end,
+        "shuffle_seed": seed,
         "assignments": preview_items,
         "mentor_loads": mentor_loads,
         "warnings": [],
@@ -120,6 +148,7 @@ def approve_rotation(
     period_start: date | None = None,
     period_end: date | None = None,
     assignments: list[dict],
+    shuffle_seed: int | None = None,
 ) -> dict:
     p_start, p_end = _resolve_period(
         db,
@@ -154,6 +183,7 @@ def approve_rotation(
         created_by=created_by,
         confirmed_by=created_by,
         assignments=assignments,
+        shuffle_seed=shuffle_seed,
         commit=False,
     )
     for item in assignments:
@@ -177,7 +207,7 @@ def approve_rotation(
         entity_type="rotation_batch",
         entity_id=str(batch.id),
         action="confirmed",
-        details=f"Phase {phase}, cohort_batch_id={cohort_batch_id}, count={len(assignments)}",
+        details=f"Phase {phase}, cohort_batch_id={cohort_batch_id}, count={len(assignments)}, seed={shuffle_seed}",
     )
     return _format_batch(db, batch, warnings=warnings)
 
@@ -192,8 +222,8 @@ def assign_intern_mentors(
     actor: User,
 ) -> dict:
     """Directly allocate or update primary and optional second mentor for a single intern."""
-    if actor.role != "head":
-        raise AuthorizationError("Only the Intern Head can allocate mentors.")
+    if not is_head_or_manager(actor):
+        raise AuthorizationError("Only the Intern Head or Manager can allocate mentors.")
     intern_repo = InternRepository(db)
     intern = intern_repo.get_by_id(intern_id)
     if intern is None:
@@ -344,6 +374,28 @@ def get_batch_hierarchy(db: Session) -> list[dict]:
     return trees
 
 
+def get_unassigned_status(db: Session, *, batch_id: int | None = None) -> dict:
+    intern_repo = InternRepository(db)
+    rot_repo = RotationRepository(db)
+    rot_batches = rot_repo.list_batches(cohort_batch_id=batch_id)
+    interns = [
+        i
+        for i in intern_repo.list_interns(include_inactive=False)
+        if i.status in {"selected", "active"} and (batch_id is None or i.batch_id == batch_id)
+    ]
+    unassigned = [
+        {"id": i.id, "intern_code": i.intern_code, "name": i.name}
+        for i in interns
+        if i.mentor_id is None
+    ]
+    return {
+        "batch_id": batch_id,
+        "has_existing_shuffle": len(rot_batches) > 0,
+        "unassigned_count": len(unassigned),
+        "unassigned_interns": unassigned,
+    }
+
+
 def _format_batch(db: Session, batch, *, warnings: list[str]) -> dict:
     intern_repo = InternRepository(db)
     interns = {i.id: i for i in intern_repo.list_interns(include_inactive=True)}
@@ -359,6 +411,7 @@ def _format_batch(db: Session, batch, *, warnings: list[str]) -> dict:
         "created_by": batch.created_by,
         "confirmed_by_name": users.get(batch.confirmed_by) if batch.confirmed_by else None,
         "confirmed_at": batch.confirmed_at,
+        "shuffle_seed": getattr(batch, "shuffle_seed", None),
         "created_at": batch.created_at,
         "assignments": [
             {
@@ -382,6 +435,7 @@ __all__ = [
     "approve_rotation",
     "assign_intern_mentors",
     "get_batch_hierarchy",
+    "get_unassigned_status",
     "list_batches",
     "preview_rotation",
 ]

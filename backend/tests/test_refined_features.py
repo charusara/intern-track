@@ -123,12 +123,10 @@ def test_batch_level_mentor_isolation_dept_allocation_and_intern_role(client):
     )
     assert note.status_code == 201
 
-    # Intern Priya logs in: can view ONLY her own profile & scores, never Riya's
-    priya_jwt = client.post("/auth/dev-login", json={"email": "priya@example.com"}).json()["access_token"]
-    p_list = client.get("/people/interns", headers=auth_headers(priya_jwt)).json()
-    assert [i["name"] for i in p_list] == ["Priya"]
-    assert client.get(f"/people/interns/{riya['id']}", headers=auth_headers(priya_jwt)).status_code == 403
-    assert client.get("/scoring/ranking", headers=auth_headers(priya_jwt)).status_code == 403
+    # Intern accounts cannot sign in to the portal (403)
+    priya_login = client.post("/auth/dev-login", json={"email": "priya@example.com"})
+    assert priya_login.status_code == 403
+    assert client.get("/scoring/ranking", headers=auth_headers(m1_jwt)).status_code == 403
 
 
 def test_curriculum_use_cases_and_scheduled_emails_pipeline(client, fakes):

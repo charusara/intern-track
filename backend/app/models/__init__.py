@@ -1,10 +1,11 @@
 from app.models.assistant import AssistantLog
-from app.models.batch import AttendanceRecord, Batch, InternNote
+from app.models.batch import AttendanceRecord, Batch, BatchMentor, InternNote
 from app.models.curriculum import LearningResource, LearningTopic, LearningWeek, LearningWorkbook
 from app.models.email_schedule import EmailDeliveryLog, EmailRecipient, EmailSchedule
 from app.models.intern import Intern
 from app.models.leave import LeaveRecord, WfhRecord
 from app.models.lifecycle import (
+    AppSetting,
     AuditLog,
     InternshipActivity,
     InternshipStatusHistory,
@@ -16,10 +17,12 @@ from app.models.use_case import UseCase, UseCaseAssignment
 from app.models.user import User
 
 __all__ = [
+    "AppSetting",
     "AssistantLog",
     "AttendanceRecord",
     "AuditLog",
     "Batch",
+    "BatchMentor",
     "EmailDeliveryLog",
     "EmailRecipient",
     "EmailSchedule",
@@ -41,4 +44,5 @@ __all__ = [
     "UseCase",
     "UseCaseAssignment",
     "User",
+    "WfhRecord",
 ]

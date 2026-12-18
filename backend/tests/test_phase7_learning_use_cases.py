@@ -1,5 +1,3 @@
-from datetime import date, datetime, timezone
-
 from tests.conftest import auth_headers, login_head
 
 

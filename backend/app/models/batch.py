@@ -20,16 +20,37 @@ class Batch(Base):
     programme_year: Mapped[int] = mapped_column(Integer, nullable=False, default=2026)
     start_date: Mapped[date] = mapped_column(Date, nullable=False)
     end_date: Mapped[date] = mapped_column(Date, nullable=True)
+    is_current: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, nullable=False
     )
 
     interns = relationship("Intern", back_populates="batch")
+    mentor_links = relationship("BatchMentor", back_populates="batch", cascade="all, delete-orphan")
     rotation_batches = relationship("RotationBatch", back_populates="cohort_batch")
     use_cases = relationship("UseCase", back_populates="batch")
     use_case_assignments = relationship("UseCaseAssignment", back_populates="batch")
     email_schedules = relationship("EmailSchedule", back_populates="batch")
+
+
+class BatchMentor(Base):
+    """Many-to-many link associating mentors with one or more cohort batches."""
+
+    __tablename__ = "batch_mentors"
+
+    batch_id: Mapped[int] = mapped_column(
+        ForeignKey("batches.id", ondelete="CASCADE"), primary_key=True
+    )
+    mentor_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    assigned_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, nullable=False
+    )
+
+    batch = relationship("Batch", back_populates="mentor_links")
+    mentor = relationship("User", back_populates="batch_links")
 
 
 class AttendanceRecord(Base):

@@ -2,28 +2,41 @@ from collections import defaultdict
 from datetime import date
 
 VALID_INTERN_STATUSES = (
-    "upcoming",
+    "selected",
     "active",
-    "on_hold",
     "completed",
-    "withdrawn",
+    "resigned",
     "terminated",
 )
+
+EXIT_INTERN_STATUSES = {"completed", "resigned", "terminated"}
+MANDATORY_NOTE_EXIT_STATUSES = {"resigned", "terminated"}
+
+STATUS_ALIASES = {
+    "upcoming": "selected",
+    "on_hold": "active",
+    "on hold": "active",
+    "on progress": "active",
+    "on_progress": "active",
+    "withdrawn": "resigned",
+    "left on their own": "resigned",
+    "left_on_their_own": "resigned",
+}
 
 VALID_ALLOCATED_DEPARTMENTS = ("Data Engineering", "Power BI", "Data Science")
 
 ALLOWED_STATUS_TRANSITIONS: dict[str, set[str]] = {
-    "upcoming": {"active", "on_hold", "withdrawn", "terminated"},
-    "active": {"on_hold", "completed", "withdrawn", "terminated"},
-    "on_hold": {"active", "completed", "withdrawn", "terminated"},
+    "selected": {"active", "completed", "resigned", "terminated"},
+    "active": {"selected", "completed", "resigned", "terminated"},
     "completed": {"active"},
-    "withdrawn": {"active"},
+    "resigned": {"active"},
     "terminated": {"active"},
 }
 
 
 def validate_status(status: str) -> str:
-    cleaned = status.strip().lower()
+    raw = status.strip().lower()
+    cleaned = STATUS_ALIASES.get(raw, raw)
     if cleaned not in VALID_INTERN_STATUSES:
         raise ValueError(
             f"Invalid internship status {status!r}. Allowed: {', '.join(VALID_INTERN_STATUSES)}"
@@ -60,7 +73,7 @@ def validate_intern_dates_and_status(
     end_date: date | None,
     status: str,
 ) -> None:
-    if end_date is not None and end_date < start_date:
+    if end_date is not None and end_date < start_date and status not in {"resigned", "terminated"}:
         raise ValueError("End date cannot be earlier than start date.")
     if status == "completed" and end_date is None:
         raise ValueError("Completed internships must have an end date.")
@@ -94,7 +107,7 @@ def detect_data_quality_issues(
                 }
             )
 
-        if status in {"upcoming", "active"} and not intern.get("mentor_id"):
+        if status in {"selected", "active"} and not intern.get("mentor_id"):
             issues.append(
                 {
                     "severity": "high",
@@ -116,14 +129,14 @@ def detect_data_quality_issues(
                 }
             )
 
-        if status == "upcoming" and start_date <= today:
+        if status == "selected" and start_date <= today:
             issues.append(
                 {
                     "severity": "medium",
                     "category": "should_be_active",
                     "intern_id": iid,
                     "intern_name": name,
-                    "message": f"Status is 'upcoming' even though start date ({start_date}) has arrived.",
+                    "message": f"Status is 'selected' even though start date ({start_date}) has arrived.",
                 }
             )
 

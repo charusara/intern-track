@@ -93,6 +93,7 @@ class RotationRepository:
         created_by: int,
         confirmed_by: int | None,
         assignments: list[dict],
+        shuffle_seed: int | None = None,
         commit: bool = True,
     ) -> RotationBatch:
         now = datetime.now(timezone.utc)
@@ -104,6 +105,7 @@ class RotationRepository:
             created_by=created_by,
             confirmed_by=confirmed_by or created_by,
             confirmed_at=now,
+            shuffle_seed=shuffle_seed,
         )
         self.db.add(batch)
         self.db.flush()

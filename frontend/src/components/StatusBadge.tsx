@@ -63,16 +63,17 @@ export function StatusBadge({
 
 export function formatInternStatusLabel(status: string): string {
   switch (status) {
+    case "selected":
     case "upcoming":
-      return "Upcoming";
+      return "Selected";
     case "active":
-      return "Active";
     case "on_hold":
-      return "On Hold";
+      return "Active";
     case "completed":
       return "Completed";
+    case "resigned":
     case "withdrawn":
-      return "Withdrawn";
+      return "Resigned";
     case "terminated":
       return "Terminated";
     default:
@@ -84,12 +85,14 @@ export function internStatusVariant(status: string): BadgeVariant {
   switch (status) {
     case "active":
       return "active";
+    case "selected":
     case "upcoming":
       return "upcoming";
     case "on_hold":
       return "on_hold";
     case "completed":
       return "completed";
+    case "resigned":
     case "withdrawn":
     case "terminated":
       return "danger";

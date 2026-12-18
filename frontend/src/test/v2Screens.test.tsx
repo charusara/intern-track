@@ -1,0 +1,187 @@
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { ConfirmProvider } from "../components/ConfirmDialog";
+import { InternScoringPanel } from "../components/InternScoringPanel";
+import { AttendancePage } from "../features/attendance/AttendancePage";
+import { DashboardPage } from "../features/dashboard/DashboardPage";
+import * as apiModule from "../lib/api";
+
+let mockRole: "head" | "manager" | "mentor" = "manager";
+
+vi.mock("../lib/auth", () => ({
+  useAuth: () => ({
+    user: { id: 1, name: "Test User", email: "test@example.com", role: mockRole, is_active: true },
+    loading: false,
+    authConfig: null,
+    loginWithGoogleToken: vi.fn(),
+    loginDev: vi.fn(),
+    logout: vi.fn(),
+  }),
+  isHeadOrManager: (r: string | null | undefined) => r === "head" || r === "manager",
+}));
+
+vi.mock("../lib/batch", () => ({
+  useBatch: () => ({
+    batches: [
+      { id: 1, name: "2026 Batch", programme_year: 2026, start_date: "2026-10-05", end_date: "2027-04-05", is_active: true, is_current: true, created_at: "2026-10-01T00:00:00Z" },
+    ],
+    selectedBatchId: 1,
+    selectedBatch: { id: 1, name: "2026 Batch", programme_year: 2026, start_date: "2026-10-05", end_date: "2027-04-05", is_active: true, is_current: true, created_at: "2026-10-01T00:00:00Z" },
+    setSelectedBatchId: vi.fn(),
+    refreshBatches: vi.fn(),
+    loading: false,
+  }),
+}));
+
+describe("InternTrack v2 screens", () => {
+  beforeEach(() => {
+    vi.restoreAllMocks();
+    mockRole = "manager";
+  });
+
+  it("Dashboard shows Top 3 scores to Manager and strictly hides them from Mentor", async () => {
+    const dashPayload = {
+      batch_id: 1,
+      batch_name: "2026 Batch",
+      total_interns: 7,
+      total_mentors: 3,
+      selected_interns: 1,
+      active_interns: 5,
+      completed_interns: 1,
+      resigned_interns: 0,
+      terminated_interns: 0,
+      program_progress: {
+        current_week_number: 9,
+        total_weeks: 26,
+        this_week_range: "30 Nov–04 Dec",
+        this_week_topics: ["Joins & Aggregations"],
+        completed_weeks: [],
+        next_email_date: "07 Dec 2026, 09:30 AM IST",
+        today_on_leave: 1,
+        today_wfh: 2,
+        weeks_schedule: [],
+      },
+      top_performers: [
+        { rank: 1, intern_id: 10, intern_code: "INT-001", intern_name: "Aarav Sharma", overall_average: 4.8, subtopic_average: 4.8 },
+      ],
+      mentors_summary: [{ mentor_id: 2, mentor_name: "Rohan Verma", current_interns_count: 3, scores_pending: 1 }],
+      top_leave_takers: [{ intern_id: 10, intern_code: "INT-001", intern_name: "Aarav Sharma", days: 2 }],
+      top_wfh_takers: [],
+      unread_notifications_count: 0,
+      generated_at: "2026-12-01T10:00:00Z",
+    };
+
+    vi.spyOn(apiModule.api, "get").mockResolvedValue(dashPayload as never);
+
+    const { rerender } = render(
+      <MemoryRouter>
+        <DashboardPage />
+      </MemoryRouter>
+    );
+
+    expect(await screen.findByText("Week 9 of 26")).toBeInTheDocument();
+    expect(screen.getByText("Top 3 by Average Score")).toBeInTheDocument();
+    expect(screen.getByText("Rohan Verma")).toBeInTheDocument();
+
+    mockRole = "mentor";
+    vi.spyOn(apiModule.api, "get").mockResolvedValue({ ...dashPayload, top_performers: [] } as never);
+    rerender(
+      <MemoryRouter>
+        <DashboardPage />
+      </MemoryRouter>
+    );
+    await waitFor(() => {
+      expect(screen.queryByText("Top 3 by Average Score")).not.toBeInTheDocument();
+    });
+  });
+
+  it("AttendancePage renders per-intern leave/WFH percentages and today cards", async () => {
+    vi.spyOn(apiModule.api, "get").mockImplementation(async (path: string) => {
+      if (path.startsWith("/attendance/summary")) {
+        return {
+          batch_id: 1,
+          batch_name: "2026 Batch",
+          as_of_date: "2026-12-18",
+          on_leave_today: { count: 1, items: [{ intern_id: 1, intern_code: "INT-001", intern_name: "Aarav Sharma", leave_type: "sick", half_day: false, days: 1 }] },
+          wfh_today: { count: 0, items: [] },
+          rows: [
+            {
+              intern_id: 1,
+              intern_code: "INT-001",
+              intern_name: "Aarav Sharma",
+              batch_id: 1,
+              batch_name: "2026 Batch",
+              status: "active",
+              start_date: "2026-10-05",
+              working_days_elapsed: 50,
+              leave_days: 2,
+              wfh_days: 3,
+              leave_pct: 4.0,
+              wfh_pct: 6.0,
+              leave_by_type: { sick: 2 },
+              summary_text: "2 Sick · 3 WFH",
+            },
+          ],
+        } as never;
+      }
+      return [] as never;
+    });
+
+    render(
+      <MemoryRouter>
+        <ConfirmProvider>
+          <AttendancePage />
+        </ConfirmProvider>
+      </MemoryRouter>
+    );
+
+    expect(await screen.findByText("2 Sick · 3 WFH")).toBeInTheDocument();
+    expect(screen.getByText("(4%)")).toBeInTheDocument();
+    expect(screen.getByText("(6%)")).toBeInTheDocument();
+  });
+
+  it("InternScoringPanel prompts ConfirmDialog with intern & subject summary before submitting", async () => {
+    mockRole = "mentor";
+    const postSpy = vi.spyOn(apiModule.api, "post").mockResolvedValue({ saved: 1 } as never);
+    vi.spyOn(apiModule.api, "get").mockResolvedValue({
+      intern_id: 10,
+      intern_name: "Aarav Sharma",
+      overall_average: null,
+      subtopic_average: null,
+      rated_subjects_count: 0,
+      scored_subtopics_count: 0,
+      subject_summaries: [
+        { subject: "Excel", subtopic_average: null, scored_subtopics: 0, overall_rating: null, effective_score: null, comment: "" },
+        { subject: "SQL", subtopic_average: null, scored_subtopics: 0, overall_rating: null, effective_score: null, comment: "" },
+        { subject: "Python", subtopic_average: null, scored_subtopics: 0, overall_rating: null, effective_score: null, comment: "" },
+      ],
+      topic_averages: [],
+      subtopic_scores: [],
+      history: [],
+    } as never);
+
+    render(
+      <ConfirmProvider>
+        <InternScoringPanel internId={10} internName="Aarav Sharma" />
+      </ConfirmProvider>
+    );
+
+    const sqlGroup = await screen.findByRole("group", { name: "SQL rating" });
+    fireEvent.click(sqlGroup.querySelectorAll("button")[3]); // score 4
+    expect(postSpy).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: "Submit score" }));
+    expect(await screen.findByText(/Aarav Sharma: SQL = 4/)).toBeInTheDocument();
+    expect(postSpy).not.toHaveBeenCalled();
+
+    const dialog = screen.getByRole("alertdialog");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Submit score" }));
+    await waitFor(() => {
+      expect(postSpy).toHaveBeenCalledWith(
+        "/scoring/subject-scores",
+        expect.objectContaining({ intern_id: 10 })
+      );
+    });
+  });
+});

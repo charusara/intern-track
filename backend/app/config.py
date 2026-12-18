@@ -56,6 +56,14 @@ class Settings(BaseSettings):
     job_token: str = ""
     enable_email_scheduler: bool = True
 
+    # External training workbook path (kept outside repo; empty by default)
+    training_material_path: str = ""
+
+    # Configurable scorecard & role-fit subject weights (sum normalized at compute time)
+    score_weight_excel: float = 0.25
+    score_weight_sql: float = 0.40
+    score_weight_python: float = 0.35
+
     @model_validator(mode="after")
     def validate_settings(self) -> "Settings":
         # Validate timezone string early so invalid config fails at startup.

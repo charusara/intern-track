@@ -1,4 +1,4 @@
-"""Pure-Python OOXML (.xlsx) workbook generator for the Training Material workbook."""
+"""Pure-Python OOXML (.xlsx) workbook generator for curriculum workbooks."""
 
 from io import BytesIO
 from xml.sax.saxutils import escape

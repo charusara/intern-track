@@ -1,16 +1,14 @@
 from collections import Counter, defaultdict
-from datetime import datetime, timezone
-from statistics import mean
+from datetime import datetime, timedelta, timezone
 
-from sqlalchemy.orm import Session
+from sqlalchemy import select
+from sqlalchemy.orm import Session, selectinload
 
 from app.config import settings
-from app.domain.dates import today_in_tz
-from app.domain.leave import (
-    VALID_LEAVE_TYPES,
-    compute_intern_attendance_stats,
-    normalize_leave_type,
-)
+from app.domain.dates import compute_week_working_dates, today_in_tz
+from app.domain.lifecycle import validate_status
+from app.models.curriculum import LearningWeek
+from app.models.email_schedule import EmailSchedule
 from app.models.user import User
 from app.repositories.intern_repo import InternRepository
 from app.repositories.leave_repo import LeaveRepository, WfhRepository
@@ -19,20 +17,50 @@ from app.repositories.rotation_repo import RotationRepository
 from app.repositories.scoring_repo import ScoringRepository
 from app.repositories.user_repo import UserRepository
 from app.services.access_control import (
-    get_assigned_intern_ids_for_mentor,
     get_permitted_intern_ids,
     is_head_or_manager,
 )
 from app.services.scoring_service import compute_cohort_score_aggregates
 
 
-def get_dashboard_summary(db: Session, *, user: User) -> dict:
+def _format_range(start_d, end_d) -> str:
+    if start_d.month == end_d.month:
+        return f"{start_d.strftime('%d')}–{end_d.strftime('%d %b')}"
+    return f"{start_d.strftime('%d %b')}–{end_d.strftime('%d %b')}"
+
+
+def _top_3_with_ties(rows: list[dict]) -> list[dict]:
+    """Return top 3 interns by non-zero days, including anyone tied at the 3rd-place value."""
+    non_zero = [r for r in rows if r["days"] > 0]
+    if not non_zero:
+        return []
+    non_zero.sort(key=lambda r: (-r["days"], r["intern_name"].lower()))
+    cutoff = non_zero[min(2, len(non_zero) - 1)]["days"]
+    return [r for r in non_zero if r["days"] >= cutoff]
+
+
+def get_dashboard_summary(
+    db: Session,
+    *,
+    user: User,
+    batch_id: int | None = None,
+) -> dict:
     intern_repo = InternRepository(db)
     user_repo = UserRepository(db)
     lc_repo = LifecycleRepository(db)
     scoring_repo = ScoringRepository(db)
     leave_repo = LeaveRepository(db)
     wfh_repo = WfhRepository(db)
+
+    today = today_in_tz(settings.app_timezone)
+    batches = intern_repo.list_batches(include_inactive=True)
+    selected_batch = None
+    if batch_id is not None and batch_id > 0:
+        selected_batch = intern_repo.get_batch_by_id(batch_id)
+    elif batch_id is None and batches:
+        selected_batch = next((b for b in batches if getattr(b, "is_current", False)), None) or next(
+            (b for b in batches if b.is_active), batches[-1]
+        )
 
     all_interns = intern_repo.list_interns(include_inactive=True)
     permitted_ids = get_permitted_intern_ids(db, user)
@@ -41,35 +69,45 @@ def get_dashboard_summary(db: Session, *, user: User) -> dict:
         if permitted_ids is not None
         else all_interns
     )
+    if selected_batch is not None:
+        scoped_interns = [i for i in scoped_interns if i.batch_id == selected_batch.id]
 
-    status_counts = Counter(i.status for i in scoped_interns)
+    status_counts: Counter[str] = Counter()
+    for i in scoped_interns:
+        try:
+            canon = validate_status(i.status)
+        except ValueError:
+            canon = i.status
+        status_counts[canon] += 1
 
     users = user_repo.list_users(include_inactive=True)
     active_mentors = [u for u in users if u.role == "mentor" and u.is_active]
-    active_mentor_ids = {m.id for m in active_mentors}
 
-    assigned_mentor_set: set[int] = set()
-    for i in all_interns:
-        if i.mentor_id in active_mentor_ids:
-            assigned_mentor_set.add(i.mentor_id)
-        if i.second_mentor_id in active_mentor_ids:
-            assigned_mentor_set.add(i.second_mentor_id)
+    if selected_batch is not None:
+        batch_mentor_ids = set(intern_repo.get_batch_mentor_ids(selected_batch.id))
+        if batch_mentor_ids:
+            batch_mentors = [m for m in active_mentors if m.id in batch_mentor_ids]
+        else:
+            assigned_ids = {
+                mid
+                for i in scoped_interns
+                for mid in (i.mentor_id, i.second_mentor_id)
+                if mid is not None
+            }
+            batch_mentors = (
+                [m for m in active_mentors if m.id in assigned_ids]
+                if assigned_ids
+                else active_mentors
+            )
+    else:
+        batch_mentors = active_mentors
 
-    # ONE shared aggregation pipeline for dashboard, ranking, intern detail & mentor insights
-    scoreable_interns = [i for i in scoped_interns if i.status != "upcoming"]
-    agg = compute_cohort_score_aggregates(
-        db, interns=scoreable_interns, requesting_user=user
-    )
-    summaries_by_intern = agg["summaries_by_intern"]
-    overall_performance_score = agg["overall_performance_score"]
-    subject_highlights = agg["subject_highlights"]
-    mentor_filter = agg["mentor_filter"]
-
-    intern_code_map = {i.id: i.intern_code for i in scoped_interns}
-
+    # Top 3 by average score: strictly visible to Head & Manager only
     top_performers: list[dict] = []
-    if user.role != "intern":
-        for r in agg["ranked"][:5]:
+    intern_code_map = {i.id: i.intern_code for i in scoped_interns}
+    if is_head_or_manager(user):
+        agg = compute_cohort_score_aggregates(db, interns=scoped_interns, requesting_user=user)
+        for r in agg["ranked"][:3]:
             if r["overall_average"] is None and r["subtopic_average"] is None:
                 continue
             top_performers.append(
@@ -83,219 +121,187 @@ def get_dashboard_summary(db: Session, *, user: User) -> dict:
                 }
             )
 
-    # Score Distribution histogram (<2, 2-3, 3-4, 4-5)
-    bands = {"<2": 0, "2-3": 0, "3-4": 0, "4-5": 0}
-    for s in summaries_by_intern.values():
-        avg = s["overall_average"]
-        if avg is None:
-            continue
-        if avg < 2:
-            bands["<2"] += 1
-        elif avg < 3:
-            bands["2-3"] += 1
-        elif avg < 4:
-            bands["3-4"] += 1
-        else:
-            bands["4-5"] += 1
-    score_distribution = [{"band": k, "count": v} for k, v in bands.items()]
+    # Mentors summary table: mentor name, current interns, scores pending
+    all_subj_scores = scoring_repo.list_subject_scores()
+    all_subtopic_scores = scoring_repo.list_subtopic_scores()
+    scored_pairs: set[tuple[int, int]] = {
+        (r.mentor_id, r.intern_id) for r in all_subj_scores
+    } | {(r.mentor_id, r.intern_id) for r in all_subtopic_scores}
 
-    # Performance trends grouped by MONTH (YYYY-MM -> e.g. "Dec 2026")
-    scoped_id_set = {i.id for i in scoped_interns}
-    trend_buckets: dict[str, list[float]] = defaultdict(list)
-    for row in scoring_repo.list_subject_scores(mentor_id=mentor_filter):
-        if row.intern_id not in scoped_id_set:
-            continue
-        max_s = row.max_score or 5
-        if max_s <= 0:
-            continue
-        dt = row.assessment_date if row.assessment_date else row.scored_at.date()
-        month_key = dt.strftime("%Y-%m")
-        trend_buckets[month_key].append((row.score / max_s) * 5.0)
-    for row in scoring_repo.list_subtopic_scores(mentor_id=mentor_filter):
-        if row.intern_id not in scoped_id_set:
-            continue
-        max_s = row.max_score or 5
-        if max_s <= 0:
-            continue
-        dt = row.assessment_date if row.assessment_date else row.scored_at.date()
-        month_key = dt.strftime("%Y-%m")
-        trend_buckets[month_key].append((row.score / max_s) * 5.0)
-
-    performance_trends = []
-    for month_key, vals in sorted(trend_buckets.items())[-12:]:
-        dt_label = datetime.strptime(month_key + "-01", "%Y-%m-%d").strftime("%b %Y")
-        performance_trends.append(
-            {
-                "label": dt_label,
-                "average_score": round(mean(vals), 2),
-                "entries_count": len(vals),
-            }
-        )
-
-    score_change_vs_last_month = None
-    if len(performance_trends) >= 2:
-        score_change_vs_last_month = round(
-            performance_trends[-1]["average_score"] - performance_trends[-2]["average_score"],
-            2,
-        )
-
-    # Attendance rate %, Lowest-10 attendance, Leave days by type, At-Risk count
-    all_att = intern_repo.list_attendance()
-    all_leave = leave_repo.list_records()
-    all_wfh = wfh_repo.list_records()
-
-    att_by_intern = defaultdict(list)
-    for r in all_att:
-        att_by_intern[r.intern_id].append(r)
-    leave_by_intern = defaultdict(list)
-    for r in all_leave:
-        leave_by_intern[r.intern_id].append(r)
-    wfh_by_intern = defaultdict(list)
-    for r in all_wfh:
-        wfh_by_intern[r.intern_id].append(r)
-
-    att_rows: list[dict] = []
-    att_pcts: list[float] = []
-    att_by_id: dict[int, float | None] = {}
-    for intern in scoped_interns:
-        stats = compute_intern_attendance_stats(
-            att_by_intern[intern.id],
-            leave_by_intern[intern.id],
-            wfh_by_intern[intern.id],
-        )
-        pct = stats["attendance_percentage"]
-        att_by_id[intern.id] = pct
-        if pct is not None:
-            att_pcts.append(pct)
-            att_rows.append(
-                {
-                    "intern_id": intern.id,
-                    "intern_name": intern.name,
-                    "attendance_percentage": pct,
-                }
-            )
-
-    attendance_rate = round(mean(att_pcts), 1) if att_pcts else None
-    att_rows.sort(key=lambda x: (x["attendance_percentage"], x["intern_name"].lower()))
-    lowest_attendance = att_rows[:10]
-
-    leave_type_totals: dict[str, float] = {
-        lt: 0.0 for lt in ("sick", "casual", "planned", "college", "other")
-    }
-    for lr in all_leave:
-        if lr.intern_id not in scoped_id_set:
-            continue
-        lt = lr.leave_type if lr.leave_type in VALID_LEAVE_TYPES else normalize_leave_type(lr.category)
-        leave_type_totals[lt] = round(leave_type_totals[lt] + float(lr.days), 2)
-    leave_by_type = [
-        {"type": k.title(), "key": k, "days": v}
-        for k, v in leave_type_totals.items()
-        if v > 0
-    ]
-
-    at_risk_count = 0
-    for intern in scoped_interns:
-        if intern.status in {"withdrawn", "terminated", "completed"}:
-            continue
-        is_on_hold = intern.status == "on_hold"
-        avg_score = summaries_by_intern.get(intern.id, {}).get("overall_average")
-        low_score = avg_score is not None and avg_score < 2.5
-        att_pct = att_by_id.get(intern.id)
-        low_att = att_pct is not None and att_pct < 75.0
-        if is_on_hold or low_score or low_att:
-            at_risk_count += 1
-
-    # Department split (after 3 months)
-    dept_counts = Counter(
-        i.department_allocation for i in scoped_interns if i.department_allocation
+    target_mentors = (
+        [m for m in batch_mentors if m.id == user.id]
+        if user.role == "mentor"
+        else batch_mentors
     )
-    department_split = [
-        {"department": dept, "count": cnt}
-        for dept, cnt in dept_counts.items()
-    ]
-
-    # Upcoming completions
-    today = today_in_tz(settings.app_timezone)
-    upcoming_completions = []
-    for intern in scoped_interns:
-        if intern.status != "active" or intern.end_date is None:
-            continue
-        days_left = (intern.end_date - today).days
-        if days_left >= -7:
-            upcoming_completions.append(
-                {
-                    "intern_id": intern.id,
-                    "intern_code": intern.intern_code,
-                    "intern_name": intern.name,
-                    "end_date": intern.end_date.isoformat(),
-                    "days_left": days_left,
-                }
-            )
-    upcoming_completions.sort(key=lambda x: (x["days_left"], x["intern_name"].lower()))
-    upcoming_completions = upcoming_completions[:6]
-
-    # Mentor insights using the exact same summaries_by_intern
-    mentor_insights: list[dict] = []
-    if is_head_or_manager(user):
-        target_mentors = active_mentors
-    elif user.role == "mentor":
-        target_mentors = [m for m in active_mentors if m.id == user.id]
-    else:
-        target_mentors = []
-
+    mentors_summary: list[dict] = []
     for m in target_mentors:
-        m_intern_ids = get_assigned_intern_ids_for_mentor(db, m.id)
-        if permitted_ids is not None:
-            m_intern_ids = m_intern_ids & permitted_ids
-        m_scores = [
-            summaries_by_intern[iid]["overall_average"]
-            for iid in m_intern_ids
-            if iid in summaries_by_intern
-            and summaries_by_intern[iid]["overall_average"] is not None
+        current_mentees = [
+            i
+            for i in scoped_interns
+            if i.status in {"selected", "active"}
+            and (i.mentor_id == m.id or i.second_mentor_id == m.id)
         ]
-        mentor_insights.append(
+        pending = sum(1 for i in current_mentees if (m.id, i.id) not in scored_pairs)
+        mentors_summary.append(
             {
                 "mentor_id": m.id,
                 "mentor_name": m.name,
-                "assigned_interns_count": len(m_intern_ids),
-                "assessed_interns_count": len(m_scores),
-                "average_intern_score": round(mean(m_scores), 2) if m_scores else None,
+                "current_interns_count": len(current_mentees),
+                "scores_pending": pending,
             }
         )
-    mentor_insights.sort(
-        key=lambda x: (x["average_intern_score"] is not None, x["average_intern_score"] or -1.0),
-        reverse=True,
+    mentors_summary.sort(key=lambda r: r["mentor_name"].lower())
+
+    # Attendance counts today & Top 3 Leave / Top 3 WFH (handles ties; empty if all 0)
+    scoped_ids = {i.id for i in scoped_interns}
+    all_leave = [r for r in leave_repo.list_records() if r.intern_id in scoped_ids]
+    all_wfh = [r for r in wfh_repo.list_records() if r.intern_id in scoped_ids]
+
+    today_leave_interns = {r.intern_id for r in all_leave if r.date == today}
+    today_wfh_interns = {r.intern_id for r in all_wfh if r.date == today}
+
+    leave_days_by_intern: dict[int, float] = defaultdict(float)
+    for lr in all_leave:
+        leave_days_by_intern[lr.intern_id] = round(leave_days_by_intern[lr.intern_id] + float(lr.days), 2)
+
+    wfh_days_by_intern: dict[int, float] = defaultdict(float)
+    for wr in all_wfh:
+        wfh_days_by_intern[wr.intern_id] = round(wfh_days_by_intern[wr.intern_id] + 1.0, 2)
+
+    leave_rows = [
+        {
+            "intern_id": i.id,
+            "intern_code": i.intern_code,
+            "intern_name": i.name,
+            "days": leave_days_by_intern.get(i.id, 0.0),
+        }
+        for i in scoped_interns
+    ]
+    wfh_rows = [
+        {
+            "intern_id": i.id,
+            "intern_code": i.intern_code,
+            "intern_name": i.name,
+            "days": wfh_days_by_intern.get(i.id, 0.0),
+        }
+        for i in scoped_interns
+    ]
+
+    # Program progress: 26-week schedule anchored on selected batch start date
+    learning_weeks = {
+        w.week_number: w
+        for w in db.scalars(
+            select(LearningWeek)
+            .options(selectinload(LearningWeek.topics))
+            .order_by(LearningWeek.week_number.asc())
+        ).all()
+    }
+    anchor_date = selected_batch.start_date if selected_batch is not None else today
+    total_weeks = 26
+    weeks_schedule: list[dict] = []
+    completed_weeks: list[dict] = []
+    current_week_num: int | None = None
+    this_week_range = ""
+    this_week_topics: list[str] = []
+
+    for wk_no in range(1, total_weeks + 1):
+        cal = compute_week_working_dates(anchor_date, wk_no)
+        wk_start = cal["week_start_date"]
+        wk_end = cal["week_end_date"]
+        date_range = _format_range(wk_start, wk_end)
+        lw = learning_weeks.get(wk_no)
+        has_content = lw is not None and len(lw.topics) > 0
+        title = lw.title if lw is not None else "No content"
+
+        if wk_end < today:
+            wk_status = "Completed"
+        elif wk_start <= today <= wk_end:
+            wk_status = "This week"
+        else:
+            wk_status = "Upcoming"
+
+        item = {
+            "week_number": wk_no,
+            "title": title,
+            "date_range": date_range,
+            "start_date": wk_start.isoformat(),
+            "end_date": wk_end.isoformat(),
+            "status": wk_status,
+            "has_content": has_content,
+            "topics_count": len(lw.topics) if lw is not None else 0,
+        }
+        weeks_schedule.append(item)
+        if wk_status == "Completed":
+            completed_weeks.append(item)
+        elif wk_status == "This week":
+            current_week_num = wk_no
+            this_week_range = date_range
+            if lw is not None:
+                this_week_topics = [t.topic_name for t in lw.topics]
+
+    if current_week_num is None and weeks_schedule:
+        # Before batch start -> point to Week 1; after completion -> point to Week 26
+        first_wk = weeks_schedule[0]
+        last_wk = weeks_schedule[-1]
+        if today < anchor_date:
+            current_week_num = 1
+            this_week_range = first_wk["date_range"]
+            lw1 = learning_weeks.get(1)
+            this_week_topics = [t.topic_name for t in lw1.topics] if lw1 else []
+        else:
+            current_week_num = total_weeks
+            this_week_range = last_wk["date_range"]
+
+    now_utc = datetime.now(timezone.utc)
+    sched_stmt = (
+        select(EmailSchedule)
+        .where(EmailSchedule.status == "scheduled", EmailSchedule.scheduled_for >= now_utc)
+        .order_by(EmailSchedule.scheduled_for.asc())
     )
+    if selected_batch is not None:
+        sched_stmt = sched_stmt.where(
+            (EmailSchedule.batch_id == selected_batch.id) | (EmailSchedule.batch_id.is_(None))
+        )
+    next_sched = db.scalar(sched_stmt)
+    if next_sched is not None and next_sched.scheduled_for is not None:
+        next_email_date = next_sched.scheduled_for.astimezone(timezone(timedelta(hours=5, minutes=30))).strftime(
+            "%d %b %Y, %I:%M %p IST"
+        )
+    else:
+        upcoming_wk = next((w for w in weeks_schedule if w["status"] in {"This week", "Upcoming"}), None)
+        next_email_date = upcoming_wk["start_date"] if upcoming_wk else None
 
     unread_notifications = len(
         lc_repo.list_notifications(user_id=user.id, unread_only=True, limit=100)
     )
 
     return {
+        "batch_id": selected_batch.id if selected_batch else None,
+        "batch_name": selected_batch.name if selected_batch else "All Batches",
         "total_interns": len(scoped_interns),
+        "total_mentors": len(batch_mentors),
+        "selected_interns": status_counts.get("selected", 0),
         "active_interns": status_counts.get("active", 0),
-        "upcoming_interns": status_counts.get("upcoming", 0),
         "completed_interns": status_counts.get("completed", 0),
-        "on_hold_interns": status_counts.get("on_hold", 0),
-        "withdrawn_interns": status_counts.get("withdrawn", 0),
+        "resigned_interns": status_counts.get("resigned", 0),
         "terminated_interns": status_counts.get("terminated", 0),
-        "assigned_mentors": len(assigned_mentor_set),
-        "total_mentors": len(active_mentors),
-        "overall_performance_score": overall_performance_score,
-        "score_change_vs_last_month": score_change_vs_last_month,
-        "attendance_rate": attendance_rate,
-        "at_risk_count": at_risk_count,
+        "program_progress": {
+            "current_week_number": current_week_num,
+            "total_weeks": total_weeks,
+            "this_week_range": this_week_range,
+            "this_week_topics": this_week_topics,
+            "completed_weeks": completed_weeks,
+            "next_email_date": next_email_date,
+            "today_on_leave": len(today_leave_interns),
+            "today_wfh": len(today_wfh_interns),
+            "weeks_schedule": weeks_schedule,
+        },
         "top_performers": top_performers,
-        "subject_highlights": subject_highlights,
-        "performance_trends": performance_trends,
-        "mentor_insights": mentor_insights,
-        "score_distribution": score_distribution,
-        "lowest_attendance": lowest_attendance,
-        "leave_by_type": leave_by_type,
-        "department_split": department_split,
-        "upcoming_completions": upcoming_completions,
+        "mentors_summary": mentors_summary,
+        "top_leave_takers": _top_3_with_ties(leave_rows),
+        "top_wfh_takers": _top_3_with_ties(wfh_rows),
         "unread_notifications_count": unread_notifications,
-        "generated_at": datetime.now(timezone.utc),
+        "generated_at": now_utc,
     }
 
 
@@ -318,10 +324,9 @@ def get_programme_structure(db: Session, *, user: User, phase: int = 1) -> dict:
     if permitted is not None:
         all_interns = [i for i in all_interns if i.id in permitted]
 
-    # Resolve phase assignments from latest confirmed rotation batch per cohort for that phase
     phase_batches = [b for b in rot_repo.list_batches() if b.phase == phase]
     phase_assign_by_intern: dict[int, int] = {}
-    for b in reversed(phase_batches):  # oldest -> newest so latest wins
+    for b in reversed(phase_batches):
         for a in b.assignments:
             phase_assign_by_intern[a.intern_id] = a.mentor_id
 

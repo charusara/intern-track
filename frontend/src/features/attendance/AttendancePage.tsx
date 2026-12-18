@@ -1,323 +1,200 @@
 import {
-  Briefcase,
   Calendar,
   CalendarOff,
-  ChevronRight,
-  GraduationCap,
-  HeartPulse,
-  Laptop,
-  Palmtree,
+  Home,
   Plus,
   RefreshCw,
   Search,
-  Sparkles,
   Trash2,
-  Trophy,
   X,
 } from "lucide-react";
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
+import { useConfirm } from "../../components/ConfirmDialog";
 import { DataTable } from "../../components/DataTable";
 import { FormField } from "../../components/FormField";
 import { Modal } from "../../components/Modal";
-import { StatusBadge } from "../../components/StatusBadge";
+import { StatusBadge, formatInternStatusLabel, internStatusVariant } from "../../components/StatusBadge";
 import { TealSelect } from "../../components/TealSelect";
 import { ApiError, api } from "../../lib/api";
 import { isHeadOrManager, useAuth } from "../../lib/auth";
-import type { Batch, Intern } from "../../lib/types";
+import { useBatch } from "../../lib/batch";
+import type { AttendanceSummaryPageResponse, AttendanceSummaryRow, Intern } from "../../lib/types";
 
-type SheetKind = "leave" | "wfh";
-type PeriodKind = "this_month" | "last_month" | "programme_to_date" | "custom";
-type LeaveType = "sick" | "casual" | "planned" | "college" | "other";
+type LeaveType = "sick" | "casual" | "optional" | "planned" | "college" | "other";
 
-interface LeaderboardItem {
-  rank: number;
-  intern_id: number;
-  intern_code: string | null;
-  intern_name: string;
-  batch_name: string | null;
-  total_days: number;
-  by_type: Record<string, number>;
-  attendance_percentage: number | null;
-}
+const LEAVE_TYPE_OPTIONS: { value: LeaveType; label: string }[] = [
+  { value: "sick", label: "Sick Leave" },
+  { value: "casual", label: "Casual Leave" },
+  { value: "optional", label: "Optional Leave" },
+  { value: "planned", label: "Planned Leave" },
+  { value: "college", label: "College Leave" },
+  { value: "other", label: "Other Leave" },
+];
 
-interface SheetDay {
-  date: string;
-  day: number;
-  weekday: string;
-  is_weekend: boolean;
-  is_holiday: boolean;
-  holiday_name: string | null;
-}
+const STATUS_FILTER_OPTIONS = [
+  { value: "", label: "All statuses" },
+  { value: "selected", label: "Selected" },
+  { value: "active", label: "Active" },
+  { value: "completed", label: "Completed" },
+  { value: "resigned", label: "Resigned" },
+  { value: "terminated", label: "Terminated" },
+];
 
-interface SheetCell {
-  id: number;
-  code: string;
-  type: string;
-  half_day: boolean;
-  days: number;
-  reason: string;
-}
-
-interface SheetRow {
-  intern_id: number;
-  intern_code: string | null;
-  intern_name: string;
-  batch_name: string | null;
-  total_days: number;
-  cells: Record<string, SheetCell>;
-}
-
-interface InternAttendanceDetail {
+interface InternAttendanceDrawerData {
   intern: { id: number; intern_code: string | null; name: string; email: string };
-  sheet: SheetKind;
-  period_start: string;
-  period_end: string;
-  attendance: {
-    total_working_days: number;
-    days_present: number;
-    days_absent: number;
-    half_days: number;
-    attendance_percentage: number | null;
-  };
   totals_by_type: Record<string, number>;
-  entries: {
-    id: number;
-    date: string;
-    type: string;
-    code: string;
-    half_day: boolean;
-    days: number;
-    reason: string;
-    approver: string;
+  monthly_groups: {
+    month_key: string;
+    month_label: string;
+    entries: {
+      id: number;
+      kind: "leave" | "wfh";
+      date: string;
+      type: string;
+      code: string;
+      half_day: boolean;
+      days: number;
+      reason: string;
+    }[];
   }[];
-}
-
-const LEAVE_TYPE_META: Record<
-  LeaveType,
-  {
-    label: string;
-    code: string;
-    barClass: string;
-    cellClass: string;
-    badgeClass: string;
-    icon: React.ComponentType<{ className?: string }>;
-  }
-> = {
-  sick: {
-    label: "Sick",
-    code: "S",
-    barClass: "bg-rose",
-    cellClass: "bg-rose-soft text-rose-ink border-rose-border",
-    badgeClass: "bg-rose-soft text-rose-ink border-rose-border",
-    icon: HeartPulse,
-  },
-  casual: {
-    label: "Casual",
-    code: "C",
-    barClass: "bg-amber",
-    cellClass: "bg-amber-soft text-amber-ink border-amber-border",
-    badgeClass: "bg-amber-soft text-amber-ink border-amber-border",
-    icon: Briefcase,
-  },
-  planned: {
-    label: "Planned",
-    code: "P",
-    barClass: "bg-secondary",
-    cellClass: "bg-secondary-soft text-secondary-ink border-secondary-border",
-    badgeClass: "bg-secondary-soft text-secondary-ink border-secondary-border",
-    icon: Palmtree,
-  },
-  college: {
-    label: "College",
-    code: "CL",
-    barClass: "bg-cyan-brand",
-    cellClass: "bg-cyan-soft text-cyan-ink border-cyan-border",
-    badgeClass: "bg-cyan-soft text-cyan-ink border-cyan-border",
-    icon: GraduationCap,
-  },
-  other: {
-    label: "Other",
-    code: "O",
-    barClass: "bg-slate-ink",
-    cellClass: "bg-slate-soft text-slate-ink border-slate-border",
-    badgeClass: "bg-slate-soft text-slate-ink border-slate-border",
-    icon: Sparkles,
-  },
-};
-
-function currentMonthIso(): string {
-  const now = new Date();
-  const y = now.getFullYear();
-  const m = String(now.getMonth() + 1).padStart(2, "0");
-  return `${y}-${m}`;
-}
-
-function prevMonthIso(): string {
-  const now = new Date();
-  const d = new Date(now.getFullYear(), now.getMonth() - 1, 1);
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
 }
 
 export function AttendancePage() {
   const { user } = useAuth();
+  const { selectedBatchId, selectedBatch } = useBatch();
   const adminAccess = isHeadOrManager(user?.role);
+  const confirm = useConfirm();
 
-  const [sheet, setSheet] = useState<SheetKind>("leave");
-  const [period, setPeriod] = useState<PeriodKind>("this_month");
-  const [customStart, setCustomStart] = useState("");
-  const [customEnd, setCustomEnd] = useState("");
-  const [month, setMonth] = useState(currentMonthIso());
-  const [batchId, setBatchId] = useState("");
+  const [data, setData] = useState<AttendanceSummaryPageResponse | null>(null);
+  const [internOptions, setInternOptions] = useState<Intern[]>([]);
   const [search, setSearch] = useState("");
-
-  const [batches, setBatches] = useState<Batch[]>([]);
-  const [interns, setInterns] = useState<Intern[]>([]);
-  const [leaderboard, setLeaderboard] = useState<LeaderboardItem[]>([]);
-  const [sheetDays, setSheetDays] = useState<SheetDay[]>([]);
-  const [sheetRows, setSheetRows] = useState<SheetRow[]>([]);
+  const [statusFilter, setStatusFilter] = useState("");
   const [loading, setLoading] = useState(true);
+  const [syncing, setSyncing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
-  const [viewAllOpen, setViewAllOpen] = useState(false);
+  // Detail Drawer
   const [drawerInternId, setDrawerInternId] = useState<number | null>(null);
-  const [drawerDetail, setDrawerDetail] = useState<InternAttendanceDetail | null>(null);
-  const [drawerTypeFilter, setDrawerTypeFilter] = useState("");
+  const [drawerData, setDrawerData] = useState<InternAttendanceDrawerData | null>(null);
   const [drawerLoading, setDrawerLoading] = useState(false);
+  const [drawerTypeFilter, setDrawerTypeFilter] = useState("");
 
-  // Add Entry Modal
-  const [addModalOpen, setAddModalOpen] = useState(false);
-  const [entryInternId, setEntryInternId] = useState("");
-  const [entryDate, setEntryDate] = useState(new Date().toISOString().slice(0, 10));
-  const [entryLeaveType, setEntryLeaveType] = useState<LeaveType>("casual");
-  const [entryHalfDay, setEntryHalfDay] = useState(false);
-  const [entryReason, setEntryReason] = useState("");
+  // Add Leave / Add WFH modal
+  const [addKind, setAddKind] = useState<"leave" | "wfh" | null>(null);
+  const [formInternId, setFormInternId] = useState("");
+  const [formDate, setFormDate] = useState(new Date().toISOString().slice(0, 10));
+  const [formLeaveType, setFormLeaveType] = useState<LeaveType>("casual");
+  const [formHalfDay, setFormHalfDay] = useState(false);
+  const [formNotes, setFormNotes] = useState("");
   const [savingEntry, setSavingEntry] = useState(false);
 
-  async function loadMaster() {
-    const [bList, iList] = await Promise.all([
-      api.get<Batch[]>("/people/batches?include_inactive=true"),
-      api.get<Intern[]>("/people/interns?include_inactive=false"),
-    ]);
-    setBatches(bList);
-    setInterns(iList);
-  }
-
-  async function loadAttendanceData() {
+  const loadSummary = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
-      const lbParams = new URLSearchParams({ sheet, period });
-      if (period === "custom" && customStart && customEnd) {
-        lbParams.set("start_date", customStart);
-        lbParams.set("end_date", customEnd);
-      }
-      if (batchId) lbParams.set("batch_id", batchId);
-      if (search.trim()) lbParams.set("search", search.trim());
-
-      const shParams = new URLSearchParams({ sheet, month });
-      if (batchId) shParams.set("batch_id", batchId);
-      if (search.trim()) shParams.set("search", search.trim());
-
-      const [lbRes, shRes] = await Promise.all([
-        api.get<{ items: LeaderboardItem[] }>(`/attendance/leaderboard?${lbParams.toString()}`),
-        api.get<{ month: string; days: SheetDay[]; rows: SheetRow[] }>(
-          `/attendance/sheet?${shParams.toString()}`
-        ),
-      ]);
-      setLeaderboard(lbRes.items);
-      setSheetDays(shRes.days);
-      setSheetRows(shRes.rows);
+      const params = new URLSearchParams();
+      if (selectedBatchId !== null) params.set("batch_id", String(selectedBatchId));
+      if (search.trim()) params.set("search", search.trim());
+      if (statusFilter) params.set("status", statusFilter);
+      const res = await api.get<AttendanceSummaryPageResponse>(
+        `/attendance/summary?${params.toString()}`
+      );
+      setData(res);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Failed to load attendance data.");
+      setError(err instanceof ApiError ? err.message : "Failed to load attendance summary.");
     } finally {
       setLoading(false);
     }
-  }
+  }, [selectedBatchId, search, statusFilter]);
 
-  async function loadDrawer(internId: number, typeFilter = drawerTypeFilter) {
-    setDrawerLoading(true);
-    try {
-      const params = new URLSearchParams({ sheet, period });
-      if (period === "custom" && customStart && customEnd) {
-        params.set("start_date", customStart);
-        params.set("end_date", customEnd);
+  useEffect(() => {
+    loadSummary();
+  }, [loadSummary]);
+
+  useEffect(() => {
+    if (!adminAccess) return;
+    api
+      .get<Intern[]>("/people/interns?include_inactive=false")
+      .then((list) => {
+        setInternOptions(list);
+        if (list[0] && !formInternId) setFormInternId(String(list[0].id));
+      })
+      .catch(() => {});
+  }, [adminAccess]);
+
+  const openDrawer = useCallback(
+    async (internId: number) => {
+      setDrawerInternId(internId);
+      setDrawerLoading(true);
+      setDrawerTypeFilter("");
+      try {
+        const res = await api.get<InternAttendanceDrawerData>(
+          `/attendance/interns/${internId}?sheet=all&period=programme_to_date`
+        );
+        setDrawerData(res);
+      } catch (err) {
+        setError(err instanceof ApiError ? err.message : "Failed to load intern entries.");
+      } finally {
+        setDrawerLoading(false);
       }
-      if (typeFilter) params.set("leave_type", typeFilter);
-      const det = await api.get<InternAttendanceDetail>(
-        `/attendance/interns/${internId}?${params.toString()}`
-      );
-      setDrawerDetail(det);
-    } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Failed to load intern attendance detail.");
-    } finally {
-      setDrawerLoading(false);
-    }
-  }
+    },
+    []
+  );
 
-  useEffect(() => {
-    loadMaster().catch(() => {});
-  }, []);
-
-  useEffect(() => {
-    loadAttendanceData();
-  }, [sheet, period, customStart, customEnd, month, batchId, search]);
-
-  useEffect(() => {
-    if (drawerInternId !== null) {
-      loadDrawer(drawerInternId, drawerTypeFilter);
-    }
-  }, [drawerInternId, sheet, period, drawerTypeFilter]);
-
-  function handlePeriodChange(nextPeriod: PeriodKind) {
-    setPeriod(nextPeriod);
-    if (nextPeriod === "this_month") setMonth(currentMonthIso());
-    else if (nextPeriod === "last_month") setMonth(prevMonthIso());
-  }
-
-  async function handleSyncSheet() {
+  async function handleSyncNow() {
+    setSyncing(true);
     setError(null);
     setNotice(null);
     try {
-      const endpoint = sheet === "leave" ? "/attendance/sync-leave" : "/attendance/sync-wfh";
-      const res = await api.post<{ processed: number; created: number; updated: number }>(endpoint);
+      const [leaveRes, wfhRes] = await Promise.all([
+        api.post<{ created: number; updated: number }>("/attendance/sync-leave"),
+        api.post<{ created: number; updated: number }>("/attendance/sync-wfh"),
+      ]);
       setNotice(
-        `Synced ${res.processed} ${sheet.toUpperCase()} rows (${res.created} new, ${res.updated} updated).`
+        `Synced Google Sheets: ${leaveRes.created + leaveRes.updated} leave row(s), ${
+          wfhRes.created + wfhRes.updated
+        } WFH row(s).`
       );
-      await loadAttendanceData();
+      await loadSummary();
+      if (drawerInternId) await openDrawer(drawerInternId);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Google Sheet sync failed.");
+      setError(err instanceof ApiError ? err.message : "Sync failed.");
+    } finally {
+      setSyncing(false);
     }
   }
 
   async function handleSaveEntry(e: React.FormEvent) {
     e.preventDefault();
-    if (!entryInternId || !entryDate) return;
+    if (!formInternId) return;
     setSavingEntry(true);
     setError(null);
-    setNotice(null);
     try {
-      if (sheet === "leave") {
+      if (addKind === "leave") {
         await api.post("/attendance/leave", {
-          intern_id: Number(entryInternId),
-          date: entryDate,
-          leave_type: entryLeaveType,
-          half_day: entryHalfDay,
-          reason: entryReason,
+          intern_id: Number(formInternId),
+          date: formDate,
+          leave_type: formLeaveType,
+          half_day: formHalfDay,
+          reason: formNotes.trim(),
         });
         setNotice("Leave entry saved.");
-      } else {
+      } else if (addKind === "wfh") {
         await api.post("/attendance/wfh", {
-          intern_id: Number(entryInternId),
-          date: entryDate,
-          notes: entryReason,
+          intern_id: Number(formInternId),
+          date: formDate,
+          notes: formNotes.trim(),
         });
         setNotice("WFH entry saved.");
       }
-      setAddModalOpen(false);
-      setEntryReason("");
-      await loadAttendanceData();
-      if (drawerInternId !== null) await loadDrawer(drawerInternId);
+      setAddKind(null);
+      setFormNotes("");
+      setFormHalfDay(false);
+      await loadSummary();
+      if (drawerInternId && Number(formInternId) === drawerInternId) {
+        await openDrawer(drawerInternId);
+      }
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Failed to save entry.");
     } finally {
@@ -325,100 +202,67 @@ export function AttendancePage() {
     }
   }
 
-  const top5 = useMemo(() => leaderboard.slice(0, 5), [leaderboard]);
-  const maxLeaderboardDays = useMemo(
-    () => Math.max(1, ...top5.map((x) => x.total_days)),
-    [top5]
-  );
-
-  // Mini calendar grid for drawer
-  const drawerCalendarDays = useMemo(() => {
-    if (!drawerDetail) return [];
-    const entryMap = new Map(drawerDetail.entries.map((e) => [e.date, e]));
-    return sheetDays.map((d) => ({
-      ...d,
-      entry: entryMap.get(d.date) || null,
-    }));
-  }, [drawerDetail, sheetDays]);
+  async function handleDeleteEntry(kind: "leave" | "wfh", id: number, dateStr: string) {
+    await confirm({
+      title: `Remove ${kind === "leave" ? "leave" : "WFH"} entry on ${dateStr}?`,
+      description: "This deletes the recorded day from the intern's tracker and recalculates percentages.",
+      confirmLabel: "Remove entry",
+      destructive: true,
+      successMessage: "Entry removed.",
+      onConfirm: async () => {
+        await api.delete(`/attendance/${kind}/${id}`);
+        await loadSummary();
+        if (drawerInternId) await openDrawer(drawerInternId);
+      },
+    });
+  }
 
   return (
     <div className="space-y-4">
-      {/* Header + Segmented Control */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      {/* Header & Admin Actions */}
+      <div className="flex flex-wrap items-center justify-between gap-2.5">
         <div>
-          <h1 className="text-xl font-bold tracking-tight text-ink sm:text-2xl">Attendance</h1>
-          <p className="mt-0.5 text-xs text-ink-muted sm:text-sm">
-            Track Leave and Work-From-Home across the monthly matrix. WFH counts as present.
+          <h1 className="text-xl font-bold tracking-tight text-ink">Attendance</h1>
+          <p className="text-xs text-ink-muted">
+            {selectedBatch ? selectedBatch.name : "All batches"} · Leave &amp; WFH totals and % of elapsed working days
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="inline-flex rounded-lg border border-border-subtle bg-surface p-1 shadow-card">
+        {adminAccess && (
+          <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
-              onClick={() => {
-                setSheet("leave");
-                setDrawerTypeFilter("");
-              }}
-              className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold transition ${
-                sheet === "leave"
-                  ? "bg-gradient-to-r from-primary to-primary-hover text-white shadow-sm"
-                  : "text-ink-muted hover:text-ink"
-              }`}
+              className="btn-secondary px-3 py-1.5 text-xs"
+              onClick={handleSyncNow}
+              disabled={syncing}
             >
-              <CalendarOff className="h-3.5 w-3.5" />
-              Leave
+              <RefreshCw className={`h-3.5 w-3.5 ${syncing ? "animate-spin" : ""}`} />
+              {syncing ? "Syncing..." : "Sync now"}
             </button>
             <button
               type="button"
-              onClick={() => {
-                setSheet("wfh");
-                setDrawerTypeFilter("");
-              }}
-              className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold transition ${
-                sheet === "wfh"
-                  ? "bg-gradient-to-r from-primary to-primary-hover text-white shadow-sm"
-                  : "text-ink-muted hover:text-ink"
-              }`}
+              className="btn-secondary px-3 py-1.5 text-xs"
+              onClick={() => setAddKind("wfh")}
             >
-              <Laptop className="h-3.5 w-3.5" />
-              WFH
+              <Plus className="h-3.5 w-3.5" />
+              Add WFH
+            </button>
+            <button
+              type="button"
+              className="btn-primary-gradient px-3 py-1.5 text-xs"
+              onClick={() => setAddKind("leave")}
+            >
+              <Plus className="h-3.5 w-3.5" />
+              Add Leave
             </button>
           </div>
-
-          {adminAccess && (
-            <>
-              <button
-                type="button"
-                className="btn-secondary px-3 py-1.5 text-xs"
-                onClick={handleSyncSheet}
-              >
-                <RefreshCw className="h-3.5 w-3.5" />
-                {sheet === "leave" ? "Sync Leave" : "Sync WFH"}
-              </button>
-              <button
-                type="button"
-                className="btn-primary-gradient px-3 py-1.5 text-xs"
-                onClick={() => {
-                  setEntryInternId(interns[0] ? String(interns[0].id) : "");
-                  setEntryDate(new Date().toISOString().slice(0, 10));
-                  setEntryReason("");
-                  setEntryHalfDay(false);
-                  setAddModalOpen(true);
-                }}
-              >
-                <Plus className="h-3.5 w-3.5" />
-                {sheet === "leave" ? "Add Leave" : "Add WFH"}
-              </button>
-            </>
-          )}
-        </div>
+        )}
       </div>
 
       {error && (
         <div
           role="alert"
-          className="rounded-xl border border-danger-border border-l-4 border-l-danger bg-danger-soft px-4 py-2.5 text-xs text-danger-ink"
+          className="rounded-xl border border-danger-border bg-danger-soft px-4 py-2.5 text-xs text-danger-ink"
         >
           {error}
         </div>
@@ -429,477 +273,170 @@ export function AttendancePage() {
         </div>
       )}
 
-      {/* 1. Filters */}
-      <div className="surface-card">
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          <FormField label="Period">
-            <TealSelect
-              ariaLabel="Period"
-              value={period}
-              onChange={(val) => handlePeriodChange(val as PeriodKind)}
-              options={[
-                { value: "this_month", label: "This Month" },
-                { value: "last_month", label: "Last Month" },
-                { value: "programme_to_date", label: "Programme to Date" },
-                { value: "custom", label: "Custom Range" },
-              ]}
-            />
-          </FormField>
-
-          <FormField label="Sheet Month">
-            <input
-              type="month"
-              className="field-input"
-              value={month}
-              onChange={(e) => setMonth(e.target.value)}
-            />
-          </FormField>
-
-          <FormField label="Batch">
-            <TealSelect
-              ariaLabel="Batch"
-              value={batchId}
-              onChange={(val) => setBatchId(val)}
-              options={[
-                { value: "", label: "All Batches" },
-                ...batches.map((b) => ({ value: String(b.id), label: b.name })),
-              ]}
-            />
-          </FormField>
-
-          <FormField label="Search">
-            <div className="relative">
-              <Search className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-muted" />
-              <input
-                className="field-input pl-8"
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                placeholder="Intern name or ID..."
-              />
+      {/* Two small cards: On leave today & WFH today */}
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <div className="surface-card flex items-start justify-between gap-3 p-3.5">
+          <div className="min-w-0">
+            <div className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-amber-ink">
+              <CalendarOff className="h-4 w-4 text-amber" />
+              <span>On Leave Today</span>
             </div>
-          </FormField>
-        </div>
-
-        {period === "custom" && (
-          <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <FormField label="From Date">
-              <input
-                type="date"
-                className="field-input"
-                value={customStart}
-                onChange={(e) => setCustomStart(e.target.value)}
-              />
-            </FormField>
-            <FormField label="To Date">
-              <input
-                type="date"
-                className="field-input"
-                value={customEnd}
-                onChange={(e) => setCustomEnd(e.target.value)}
-              />
-            </FormField>
-          </div>
-        )}
-      </div>
-
-      {/* 2. Ranked Scorecards (Top 5) */}
-      <div className="space-y-2.5">
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-1.5 text-sm font-semibold text-ink">
-            <Trophy className="h-4 w-4 text-primary" />
-            <span>{sheet === "leave" ? "Top Leave Takers" : "Top WFH Days"}</span>
-          </div>
-          <button
-            type="button"
-            onClick={() => setViewAllOpen(true)}
-            className="inline-flex items-center gap-1 text-xs font-semibold text-primary hover:underline"
-          >
-            View all
-            <ChevronRight className="h-3.5 w-3.5" />
-          </button>
-        </div>
-
-        {loading ? (
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
-            {Array.from({ length: 5 }).map((_, idx) => (
-              <div key={idx} className="h-24 animate-pulse rounded-xl bg-surface shadow-card" />
-            ))}
-          </div>
-        ) : top5.length === 0 ? (
-          <div className="surface-card text-center text-xs text-ink-muted">
-            No matching interns in this scope.
-          </div>
-        ) : (
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
-            {top5.map((item) => (
-              <button
-                key={item.intern_id}
-                type="button"
-                onClick={() => setDrawerInternId(item.intern_id)}
-                className="flex flex-col justify-between rounded-xl border border-border-subtle bg-surface p-3 text-left shadow-card transition hover:border-primary hover:bg-primary-soft/25"
-              >
-                <div className="flex items-start justify-between gap-2">
-                  <span className="inline-flex h-5 items-center rounded-full bg-table-head px-2 text-[11px] font-bold text-table-head-ink">
-                    #{item.rank}
-                  </span>
-                  <span className="text-base font-bold text-ink">
-                    {item.total_days}d
-                  </span>
-                </div>
-                <div className="mt-1.5 truncate text-sm font-semibold text-ink">
-                  {item.intern_name}
-                </div>
-                <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-surface-subtle flex">
-                  {sheet === "leave" ? (
-                    (Object.keys(LEAVE_TYPE_META) as LeaveType[]).map((lt) => {
-                      const val = item.by_type[lt] || 0;
-                      if (!val) return null;
-                      const pct = (val / maxLeaderboardDays) * 100;
-                      return (
-                        <div
-                          key={lt}
-                          title={`${LEAVE_TYPE_META[lt].label}: ${val}d`}
-                          className={`h-full ${LEAVE_TYPE_META[lt].barClass}`}
-                          style={{ width: `${pct}%` }}
-                        />
-                      );
-                    })
-                  ) : (
-                    <div
-                      className="h-full bg-primary"
-                      style={{ width: `${(item.total_days / maxLeaderboardDays) * 100}%` }}
-                    />
-                  )}
-                </div>
-                <div className="mt-1.5 flex flex-wrap gap-1.5">
-                  {sheet === "leave"
-                    ? (Object.keys(LEAVE_TYPE_META) as LeaveType[]).map((lt) => {
-                        const val = item.by_type[lt] || 0;
-                        if (!val) return null;
-                        const Icon = LEAVE_TYPE_META[lt].icon;
-                        return (
-                          <span
-                            key={lt}
-                            className="inline-flex items-center gap-0.5 text-[10px] font-medium text-ink-muted"
-                          >
-                            <Icon className="h-3 w-3" />
-                            {LEAVE_TYPE_META[lt].code}:{val}
-                          </span>
-                        );
-                      })
-                    : item.total_days > 0 && (
-                        <span className="inline-flex items-center gap-1 text-[10px] font-medium text-primary-pressed">
-                          <Laptop className="h-3 w-3" />
-                          Present (WFH)
-                        </span>
-                      )}
-                </div>
-              </button>
-            ))}
-          </div>
-        )}
-      </div>
-
-      {/* 3. Full Sheet in ONE View */}
-      <div className="surface-card space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2 text-sm font-semibold text-ink">
-            <Calendar className="h-4 w-4 text-primary" />
-            <span>
-              {sheet === "leave" ? "Leave Sheet" : "WFH Sheet"} · {month}
-            </span>
-          </div>
-
-          {/* Legend */}
-          <div className="flex flex-wrap items-center gap-2 text-[11px]">
-            {sheet === "leave" ? (
-              (Object.keys(LEAVE_TYPE_META) as LeaveType[]).map((lt) => {
-                const meta = LEAVE_TYPE_META[lt];
-                const Icon = meta.icon;
-                return (
-                  <span
-                    key={lt}
-                    className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 font-medium ${meta.badgeClass}`}
+            <div className="mt-1 text-2xl font-bold text-ink">
+              {data?.on_leave_today.count ?? 0}
+            </div>
+            {data && data.on_leave_today.items.length > 0 ? (
+              <div className="mt-1.5 flex flex-wrap gap-1.5">
+                {data.on_leave_today.items.map((item) => (
+                  <button
+                    key={item.intern_id}
+                    type="button"
+                    onClick={() => openDrawer(item.intern_id)}
+                    className="rounded-full border border-amber-border bg-amber-soft px-2 py-0.5 text-[11px] font-medium text-amber-ink hover:underline"
                   >
-                    <Icon className="h-3 w-3" />
-                    <strong>{meta.code}</strong> {meta.label}
-                  </span>
-                );
-              })
+                    {item.intern_name} ({item.leave_type})
+                  </button>
+                ))}
+              </div>
             ) : (
-              <span className="inline-flex items-center gap-1 rounded-md border border-primary-border bg-primary-soft px-2 py-0.5 font-medium text-primary-pressed">
-                <Laptop className="h-3 w-3" />
-                <strong>WFH</strong> Work From Home (Present)
-              </span>
+              <p className="mt-1 text-xs text-ink-muted">No one on leave today.</p>
             )}
           </div>
         </div>
 
-        <div className="max-h-[480px] w-full overflow-auto rounded-lg border border-border-subtle">
-          <table className="w-full border-collapse text-left text-xs">
-            <thead className="sticky top-0 z-20 bg-table-head text-table-head-ink">
-              <tr>
-                <th className="sticky left-0 z-30 min-w-[96px] border-b border-r border-border-subtle bg-table-head px-2.5 py-2 font-bold uppercase">
-                  ID
-                </th>
-                <th className="sticky left-[96px] z-30 min-w-[155px] border-b border-r border-border-subtle bg-table-head px-2.5 py-2 font-bold uppercase">
-                  Intern
-                </th>
-                {sheetDays.map((d) => (
-                  <th
-                    key={d.date}
-                    title={d.holiday_name || `${d.weekday} ${d.date}`}
-                    className={`min-w-[36px] border-b border-r border-border-subtle px-1 py-1.5 text-center ${
-                      d.is_holiday
-                        ? "bg-amber-soft text-amber-ink"
-                        : d.is_weekend
-                        ? "bg-surface-subtle text-ink-muted"
-                        : "bg-table-head text-table-head-ink"
-                    }`}
+        <div className="surface-card flex items-start justify-between gap-3 p-3.5">
+          <div className="min-w-0">
+            <div className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-cyan-ink">
+              <Home className="h-4 w-4 text-cyan-brand" />
+              <span>WFH Today</span>
+            </div>
+            <div className="mt-1 text-2xl font-bold text-ink">
+              {data?.wfh_today.count ?? 0}
+            </div>
+            {data && data.wfh_today.items.length > 0 ? (
+              <div className="mt-1.5 flex flex-wrap gap-1.5">
+                {data.wfh_today.items.map((item) => (
+                  <button
+                    key={item.intern_id}
+                    type="button"
+                    onClick={() => openDrawer(item.intern_id)}
+                    className="rounded-full border border-cyan-border bg-cyan-soft px-2 py-0.5 text-[11px] font-medium text-cyan-ink hover:underline"
                   >
-                    <div className="text-[10px] font-bold">{d.day}</div>
-                    <div className="text-[9px] font-normal opacity-75">{d.weekday[0]}</div>
-                  </th>
+                    {item.intern_name}
+                  </button>
                 ))}
-                <th className="sticky right-0 z-30 min-w-[64px] border-b border-l border-border-subtle bg-table-head px-2.5 py-2 text-center font-bold uppercase">
-                  Total
-                </th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-border-subtle">
-              {sheetRows.map((row) => (
-                <tr key={row.intern_id} className="hover:bg-primary-soft/20">
-                  <td
-                    onClick={() => setDrawerInternId(row.intern_id)}
-                    className="sticky left-0 z-10 cursor-pointer border-r border-border-subtle bg-surface px-2.5 py-2 font-semibold text-primary-pressed whitespace-nowrap"
-                  >
-                    {row.intern_code || `#${row.intern_id}`}
-                  </td>
-                  <td
-                    onClick={() => setDrawerInternId(row.intern_id)}
-                    className="sticky left-[96px] z-10 cursor-pointer border-r border-border-subtle bg-surface px-2.5 py-2 font-medium text-ink whitespace-nowrap"
-                  >
-                    {row.intern_name}
-                  </td>
-                  {sheetDays.map((d) => {
-                    const cell = row.cells[d.date];
-                    const shaded = d.is_holiday
-                      ? "bg-amber-soft/35"
-                      : d.is_weekend
-                      ? "bg-surface-subtle/80"
-                      : "bg-surface";
-                    const cellStyle = cell
-                      ? sheet === "leave"
-                        ? LEAVE_TYPE_META[(cell.type as LeaveType) || "other"]?.cellClass ||
-                          LEAVE_TYPE_META.other.cellClass
-                        : "bg-primary-soft text-primary-pressed border-primary-border"
-                      : "";
-
-                    return (
-                      <td
-                        key={d.date}
-                        title={
-                          cell
-                            ? `${cell.code} (${cell.days}d)${cell.reason ? `: ${cell.reason}` : ""}`
-                            : d.holiday_name || d.date
-                        }
-                        onClick={() => {
-                          if (cell) {
-                            setDrawerInternId(row.intern_id);
-                          } else if (adminAccess && !d.is_weekend) {
-                            setEntryInternId(String(row.intern_id));
-                            setEntryDate(d.date);
-                            setEntryReason("");
-                            setAddModalOpen(true);
-                          }
-                        }}
-                        className={`border-r border-border-subtle p-1 text-center ${shaded} ${
-                          cell || (adminAccess && !d.is_weekend) ? "cursor-pointer" : ""
-                        }`}
-                      >
-                        {cell && (
-                          <span
-                            className={`inline-flex min-w-[26px] items-center justify-center rounded border px-1 py-0.5 text-[10px] font-bold ${cellStyle}`}
-                          >
-                            {cell.code}
-                          </span>
-                        )}
-                      </td>
-                    );
-                  })}
-                  <td
-                    onClick={() => setDrawerInternId(row.intern_id)}
-                    className="sticky right-0 z-10 cursor-pointer border-l border-border-subtle bg-surface px-2.5 py-2 text-center font-bold text-ink"
-                  >
-                    {row.total_days}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+              </div>
+            ) : (
+              <p className="mt-1 text-xs text-ink-muted">No one working from home today.</p>
+            )}
+          </div>
         </div>
       </div>
 
-      {/* Full Ranked List Modal */}
-      <Modal
-        open={viewAllOpen}
-        title={sheet === "leave" ? "All Leave Totals" : "All WFH Totals"}
-        onClose={() => setViewAllOpen(false)}
-        wide
-      >
-        <DataTable
-          rows={leaderboard}
+      {/* Filters & Per-Intern Table */}
+      <div className="surface-card space-y-3">
+        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+          <div className="relative sm:col-span-2">
+            <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-ink-muted" />
+            <input
+              type="search"
+              className="field-input pl-9 text-xs"
+              placeholder="Search intern name, ID, or email..."
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+            />
+          </div>
+          <TealSelect
+            ariaLabel="Filter status"
+            value={statusFilter}
+            onChange={(v) => setStatusFilter(v)}
+            options={STATUS_FILTER_OPTIONS}
+          />
+        </div>
+
+        <DataTable<AttendanceSummaryRow>
+          rows={data?.rows || []}
           rowKey={(r) => r.intern_id}
-          onRowClick={(r) => {
-            setViewAllOpen(false);
-            setDrawerInternId(r.intern_id);
-          }}
-          searchable
-          searchPlaceholder="Search intern..."
-          clientPagination
-          pageSize={15}
+          loading={loading}
+          onRowClick={(r) => openDrawer(r.intern_id)}
+          emptyMessage="No attendance records found. Adjust filters or sync your tracker sheets."
           columns={[
             {
-              key: "rank",
-              header: "Rank",
-              sortValue: (r) => r.rank,
-              render: (r) => <StatusBadge label={`#${r.rank}`} variant="info" />,
-            },
-            {
-              key: "id",
-              header: "Intern ID",
-              sortValue: (r) => r.intern_code || "",
-              render: (r) => r.intern_code || "—",
-            },
-            {
-              key: "name",
+              key: "intern",
               header: "Intern",
               sortValue: (r) => r.intern_name,
-              render: (r) => <strong>{r.intern_name}</strong>,
+              render: (r) => (
+                <div>
+                  <span className="font-semibold text-primary-pressed hover:underline">
+                    {r.intern_name}
+                  </span>
+                  <div className="mt-0.5 flex items-center gap-1.5 text-[11px] text-ink-muted">
+                    <span>{r.intern_code || "—"}</span>
+                    <StatusBadge
+                      label={formatInternStatusLabel(r.status)}
+                      variant={internStatusVariant(r.status)}
+                    />
+                  </div>
+                </div>
+              ),
             },
             {
-              key: "total",
-              header: sheet === "leave" ? "Leave Days" : "WFH Days",
-              sortValue: (r) => r.total_days,
-              render: (r) => <strong>{r.total_days}</strong>,
+              key: "leave",
+              header: "Leave Days",
+              sortValue: (r) => r.leave_days,
+              render: (r) => (
+                <div className="whitespace-nowrap">
+                  <strong className="text-ink">{r.leave_days}</strong>
+                  <span className="ml-1.5 text-[11px] text-ink-muted">({r.leave_pct}%)</span>
+                </div>
+              ),
             },
             {
-              key: "att",
-              header: "Attendance %",
-              sortValue: (r) => r.attendance_percentage ?? -1,
-              render: (r) =>
-                r.attendance_percentage !== null ? `${r.attendance_percentage}%` : "N/A",
+              key: "wfh",
+              header: "WFH Days",
+              sortValue: (r) => r.wfh_days,
+              render: (r) => (
+                <div className="whitespace-nowrap">
+                  <strong className="text-ink">{r.wfh_days}</strong>
+                  <span className="ml-1.5 text-[11px] text-ink-muted">({r.wfh_pct}%)</span>
+                </div>
+              ),
+            },
+            {
+              key: "working",
+              header: "Elapsed Days",
+              sortValue: (r) => r.working_days_elapsed,
+              headerClassName: "hidden sm:table-cell",
+              cellClassName: "hidden sm:table-cell",
+              render: (r) => <span className="text-ink-muted">{r.working_days_elapsed} days</span>,
+            },
+            {
+              key: "summary",
+              header: "Breakdown",
+              render: (r) => <span className="text-xs text-ink">{r.summary_text}</span>,
             },
           ]}
         />
-      </Modal>
+      </div>
 
-      {/* Add Leave / Add WFH Modal */}
-      <Modal
-        open={addModalOpen}
-        title={sheet === "leave" ? "Add Leave" : "Add WFH"}
-        onClose={() => setAddModalOpen(false)}
-      >
-        <form onSubmit={handleSaveEntry} className="space-y-3">
-          <FormField label="Intern" required>
-            <TealSelect
-              ariaLabel="Intern"
-              value={entryInternId}
-              onChange={(val) => setEntryInternId(val)}
-              options={interns.map((i) => ({
-                value: String(i.id),
-                label: `${i.intern_code || `#${i.id}`} · ${i.name}`,
-              }))}
-            />
-          </FormField>
-
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <FormField label="Date" required>
-              <input
-                type="date"
-                className="field-input"
-                value={entryDate}
-                onChange={(e) => setEntryDate(e.target.value)}
-                required
-              />
-            </FormField>
-
-            {sheet === "leave" && (
-              <FormField label="Leave Type" required>
-                <TealSelect
-                  ariaLabel="Leave Type"
-                  value={entryLeaveType}
-                  onChange={(val) => setEntryLeaveType(val as LeaveType)}
-                  options={(Object.keys(LEAVE_TYPE_META) as LeaveType[]).map((lt) => ({
-                    value: lt,
-                    label: LEAVE_TYPE_META[lt].label,
-                  }))}
-                />
-              </FormField>
-            )}
-          </div>
-
-          {sheet === "leave" && (
-            <label className="inline-flex items-center gap-2 text-xs font-medium text-ink">
-              <input
-                type="checkbox"
-                checked={entryHalfDay}
-                onChange={(e) => setEntryHalfDay(e.target.checked)}
-              />
-              Half Day (0.5d)
-            </label>
-          )}
-
-          <FormField label={sheet === "leave" ? "Reason" : "Notes"}>
-            <input
-              className="field-input"
-              value={entryReason}
-              onChange={(e) => setEntryReason(e.target.value)}
-              placeholder={sheet === "leave" ? "Leave reason..." : "WFH notes..."}
-            />
-          </FormField>
-
-          <div className="flex justify-end gap-2 pt-2">
-            <button
-              type="button"
-              className="btn-secondary"
-              onClick={() => setAddModalOpen(false)}
-            >
-              Cancel
-            </button>
-            <button type="submit" className="btn-primary-gradient" disabled={savingEntry}>
-              {savingEntry ? "Saving..." : "Save"}
-            </button>
-          </div>
-        </form>
-      </Modal>
-
-      {/* 4. Detail Drawer */}
+      {/* Intern Entries Drawer (monthly grouped, newest first, totals by type) */}
       {drawerInternId !== null && (
         <div
-          className="fixed inset-0 z-50 flex justify-end bg-ink/40 backdrop-blur-[1px]"
+          className="fixed inset-0 z-50 flex justify-end bg-ink/45 backdrop-blur-[1px]"
           onClick={() => setDrawerInternId(null)}
-          role="dialog"
-          aria-modal="true"
-          aria-label="Intern Attendance Detail"
         >
-          <div
-            className="flex h-full w-full max-w-lg flex-col border-l border-border-subtle bg-surface shadow-modal"
+          <aside
+            className="flex h-full w-full max-w-lg flex-col bg-surface shadow-modal"
             onClick={(e) => e.stopPropagation()}
+            aria-label="Attendance detail drawer"
           >
-            <div className="flex shrink-0 items-center justify-between gap-3 bg-gradient-to-r from-primary to-primary-hover px-5 py-3.5 text-white">
+            <div className="flex items-center justify-between gap-2 bg-gradient-to-r from-primary to-primary-hover px-4 py-3 text-white">
               <div className="min-w-0">
-                <h3 className="truncate text-base font-semibold text-white">
-                  {drawerDetail ? drawerDetail.intern.name : "Attendance Detail"}
-                </h3>
-                {drawerDetail && (
-                  <p className="truncate text-xs text-primary-soft/90">
-                    {drawerDetail.intern.intern_code || ""} · Attendance{" "}
-                    {drawerDetail.attendance.attendance_percentage !== null
-                      ? `${drawerDetail.attendance.attendance_percentage}%`
-                      : "N/A"}
-                  </p>
-                )}
+                <h2 className="truncate text-sm font-semibold">
+                  {drawerData?.intern.name || "Attendance History"}
+                </h2>
+                <p className="truncate text-[11px] text-primary-soft/90">
+                  {drawerData?.intern.intern_code || ""}
+                </p>
               </div>
               <button
                 type="button"
@@ -911,174 +448,193 @@ export function AttendancePage() {
               </button>
             </div>
 
-            <div className="flex-1 overflow-y-auto p-4 space-y-4">
-              {drawerLoading && !drawerDetail && (
-                <p className="text-xs text-ink-muted">Loading detail...</p>
-              )}
-
-              {drawerDetail && (
+            <div className="flex-1 space-y-4 overflow-y-auto p-4 text-xs">
+              {drawerLoading || !drawerData ? (
+                <p className="text-ink-muted">Loading entries...</p>
+              ) : (
                 <>
                   {/* Totals by type */}
-                  <div className="rounded-xl border border-border-subtle bg-surface-subtle p-3.5 space-y-2.5">
-                    <div className="text-xs font-bold uppercase tracking-wider text-primary-pressed">
-                      Totals by Type
-                    </div>
-                    <div className="flex flex-wrap gap-1.5">
-                      {sheet === "leave" ? (
-                        (Object.keys(LEAVE_TYPE_META) as LeaveType[]).map((lt) => {
-                          const meta = LEAVE_TYPE_META[lt];
-                          const Icon = meta.icon;
-                          const val = drawerDetail.totals_by_type[lt] || 0;
-                          return (
-                            <span
-                              key={lt}
-                              className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 text-xs font-medium ${meta.badgeClass}`}
-                            >
-                              <Icon className="h-3.5 w-3.5" />
-                              {meta.label}: <strong>{val}d</strong>
-                            </span>
-                          );
-                        })
-                      ) : (
-                        <span className="inline-flex items-center gap-1 rounded-md border border-primary-border bg-primary-soft px-2.5 py-1 text-xs font-semibold text-primary-pressed">
-                          <Laptop className="h-3.5 w-3.5" />
-                          WFH: {drawerDetail.totals_by_type.wfh || 0}d
-                        </span>
-                      )}
-                    </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setDrawerTypeFilter("")}
+                      className={`rounded-full border px-2.5 py-1 text-[11px] font-semibold ${
+                        drawerTypeFilter === ""
+                          ? "border-primary bg-primary text-white"
+                          : "border-border-subtle bg-surface-subtle text-ink"
+                      }`}
+                    >
+                      All types
+                    </button>
+                    {Object.entries(drawerData.totals_by_type)
+                      .filter(([, days]) => days > 0)
+                      .map(([k, days]) => (
+                        <button
+                          key={k}
+                          type="button"
+                          onClick={() =>
+                            setDrawerTypeFilter((prev) => (prev === k ? "" : k))
+                          }
+                          className={`rounded-full border px-2.5 py-1 text-[11px] font-semibold capitalize ${
+                            drawerTypeFilter === k
+                              ? "border-primary bg-primary text-white"
+                              : "border-border-subtle bg-surface-subtle text-ink"
+                          }`}
+                        >
+                          {k === "wfh" ? "WFH" : k}: {days}d
+                        </button>
+                      ))}
                   </div>
 
-                  {/* Month Mini-Calendar */}
-                  <div className="rounded-xl border border-border-subtle bg-surface p-3.5 space-y-2">
-                    <div className="text-xs font-bold uppercase tracking-wider text-primary-pressed">
-                      Month Mini-Calendar ({month})
-                    </div>
-                    <div className="grid grid-cols-7 gap-1 text-center text-[11px]">
-                      {["M", "T", "W", "T", "F", "S", "S"].map((w, i) => (
-                        <div key={i} className="font-semibold text-ink-muted py-0.5">
-                          {w}
-                        </div>
-                      ))}
-                      {drawerCalendarDays.length > 0 &&
-                        Array.from({
-                          length: (new Date(drawerCalendarDays[0].date).getDay() + 6) % 7,
-                        }).map((_, idx) => <div key={`pad-${idx}`} />)}
-                      {drawerCalendarDays.map((d) => {
-                        const cellCls = d.entry
-                          ? sheet === "leave"
-                            ? LEAVE_TYPE_META[(d.entry.type as LeaveType) || "other"]?.cellClass
-                            : "bg-primary-soft text-primary-pressed border-primary-border"
-                          : d.is_weekend || d.is_holiday
-                          ? "bg-surface-subtle text-ink-muted border-transparent"
-                          : "bg-surface text-ink border-border-subtle";
+                  {/* Entries grouped by month */}
+                  {drawerData.monthly_groups.length === 0 ? (
+                    <p className="text-ink-muted">No leave or WFH entries recorded yet.</p>
+                  ) : (
+                    <div className="space-y-4">
+                      {drawerData.monthly_groups.map((grp) => {
+                        const visible = drawerTypeFilter
+                          ? grp.entries.filter((e) => e.type === drawerTypeFilter)
+                          : grp.entries;
+                        if (visible.length === 0) return null;
                         return (
-                          <div
-                            key={d.date}
-                            title={d.entry ? `${d.entry.code}: ${d.entry.reason}` : d.date}
-                            className={`rounded border py-1 ${cellCls}`}
-                          >
-                            <div className="text-[10px] font-semibold">{d.day}</div>
-                            {d.entry && (
-                              <div className="text-[9px] font-bold leading-none">
-                                {d.entry.code}
-                              </div>
-                            )}
+                          <div key={grp.month_key} className="space-y-1.5">
+                            <div className="flex items-center gap-1.5 font-bold text-primary-pressed">
+                              <Calendar className="h-3.5 w-3.5" />
+                              <span>{grp.month_label}</span>
+                            </div>
+                            <div className="divide-y divide-border-subtle rounded-lg border border-border-subtle bg-surface-subtle">
+                              {visible.map((entry) => (
+                                <div
+                                  key={`${entry.kind}-${entry.id}`}
+                                  className="flex items-center justify-between gap-2 px-3 py-2"
+                                >
+                                  <div className="min-w-0">
+                                    <div className="flex items-center gap-1.5">
+                                      <strong className="text-ink">{entry.date}</strong>
+                                      <StatusBadge
+                                        label={
+                                          entry.kind === "wfh"
+                                            ? "WFH"
+                                            : `${entry.type.charAt(0).toUpperCase() + entry.type.slice(1)}${
+                                                entry.half_day ? " (Half)" : ""
+                                              }`
+                                        }
+                                        variant={entry.kind === "wfh" ? "cyan" : "warning"}
+                                      />
+                                    </div>
+                                    {entry.reason && (
+                                      <div className="mt-0.5 text-[11px] text-ink-muted">
+                                        {entry.reason}
+                                      </div>
+                                    )}
+                                  </div>
+                                  {adminAccess && (
+                                    <button
+                                      type="button"
+                                      title="Remove entry"
+                                      onClick={() =>
+                                        handleDeleteEntry(entry.kind, entry.id, entry.date)
+                                      }
+                                      className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-danger-ink hover:bg-danger-soft"
+                                    >
+                                      <Trash2 className="h-3.5 w-3.5" />
+                                    </button>
+                                  )}
+                                </div>
+                              ))}
+                            </div>
                           </div>
                         );
                       })}
                     </div>
-                  </div>
-
-                  {/* Filterable Entries List */}
-                  <div className="space-y-2.5">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-xs font-bold uppercase tracking-wider text-primary-pressed">
-                        Entries
-                      </span>
-                      {sheet === "leave" && (
-                        <div className="w-40">
-                          <TealSelect
-                            ariaLabel="Filter by leave type"
-                            compact
-                            value={drawerTypeFilter}
-                            onChange={(val) => setDrawerTypeFilter(val)}
-                            options={[
-                              { value: "", label: "All Types" },
-                              ...(Object.keys(LEAVE_TYPE_META) as LeaveType[]).map((lt) => ({
-                                value: lt,
-                                label: LEAVE_TYPE_META[lt].label,
-                              })),
-                            ]}
-                          />
-                        </div>
-                      )}
-                    </div>
-
-                    <DataTable
-                      rows={drawerDetail.entries}
-                      rowKey={(e) => e.id}
-                      emptyMessage="No records in this period."
-                      columns={[
-                        {
-                          key: "date",
-                          header: "Date",
-                          cellClassName: "whitespace-nowrap",
-                          render: (e) => e.date,
-                        },
-                        {
-                          key: "type",
-                          header: "Type",
-                          render: (e) => (
-                            <span
-                              className={`inline-flex items-center rounded border px-2 py-0.5 text-[11px] font-semibold ${
-                                sheet === "leave"
-                                  ? LEAVE_TYPE_META[(e.type as LeaveType) || "other"]?.badgeClass
-                                  : "bg-primary-soft text-primary-pressed border-primary-border"
-                              }`}
-                            >
-                              {e.code} {e.half_day ? "(0.5d)" : ""}
-                            </span>
-                          ),
-                        },
-                        {
-                          key: "reason",
-                          header: sheet === "leave" ? "Reason" : "Notes",
-                          render: (e) => e.reason || "—",
-                        },
-                        ...(adminAccess
-                          ? [
-                              {
-                                key: "del",
-                                header: "",
-                                render: (e: InternAttendanceDetail["entries"][number]) => (
-                                  <button
-                                    type="button"
-                                    title="Delete entry"
-                                    aria-label="Delete entry"
-                                    className="inline-flex h-7 w-7 items-center justify-center rounded text-rose hover:bg-rose-soft"
-                                    onClick={async () => {
-                                      await api.delete(
-                                        `/attendance/${sheet === "leave" ? "leave" : "wfh"}/${e.id}`
-                                      );
-                                      await loadAttendanceData();
-                                      if (drawerInternId !== null) await loadDrawer(drawerInternId);
-                                    }}
-                                  >
-                                    <Trash2 className="h-3.5 w-3.5" />
-                                  </button>
-                                ),
-                              },
-                            ]
-                          : []),
-                      ]}
-                    />
-                  </div>
+                  )}
                 </>
               )}
             </div>
-          </div>
+          </aside>
         </div>
       )}
+
+      {/* Add Leave / WFH Modal */}
+      <Modal
+        open={addKind !== null}
+        onClose={() => setAddKind(null)}
+        title={addKind === "wfh" ? "Add WFH Entry" : "Add Leave Entry"}
+        footer={
+          <>
+            <button
+              type="button"
+              className="btn-secondary px-3 py-1.5 text-xs"
+              onClick={() => setAddKind(null)}
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              form="add-att-form"
+              className="btn-primary-gradient px-4 py-1.5 text-xs"
+              disabled={savingEntry}
+            >
+              {savingEntry ? "Saving..." : "Save Entry"}
+            </button>
+          </>
+        }
+      >
+        <form id="add-att-form" onSubmit={handleSaveEntry} className="space-y-3">
+          <FormField label="Intern" required>
+            <TealSelect
+              ariaLabel="Select intern"
+              value={formInternId}
+              onChange={(v) => setFormInternId(v)}
+              options={internOptions.map((i) => ({
+                value: String(i.id),
+                label: i.name,
+                meta: i.intern_code || undefined,
+              }))}
+            />
+          </FormField>
+
+          <FormField label="Date" required>
+            <input
+              type="date"
+              className="field-input"
+              value={formDate}
+              onChange={(e) => setFormDate(e.target.value)}
+              required
+            />
+          </FormField>
+
+          {addKind === "leave" && (
+            <>
+              <FormField label="Leave Type" required>
+                <TealSelect
+                  ariaLabel="Leave type"
+                  value={formLeaveType}
+                  onChange={(v) => setFormLeaveType(v as LeaveType)}
+                  options={LEAVE_TYPE_OPTIONS}
+                />
+              </FormField>
+              <label className="inline-flex cursor-pointer items-center gap-2 text-xs text-ink">
+                <input
+                  type="checkbox"
+                  checked={formHalfDay}
+                  onChange={(e) => setFormHalfDay(e.target.checked)}
+                />
+                <span>Half day (0.5)</span>
+              </label>
+            </>
+          )}
+
+          <FormField label={addKind === "wfh" ? "Notes" : "Reason"}>
+            <input
+              className="field-input"
+              value={formNotes}
+              onChange={(e) => setFormNotes(e.target.value)}
+              placeholder={addKind === "wfh" ? "Work location / note..." : "Leave reason..."}
+            />
+          </FormField>
+        </form>
+      </Modal>
     </div>
   );
 }

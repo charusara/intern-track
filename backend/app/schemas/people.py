@@ -10,11 +10,10 @@ RoleType = Literal[
     "intern",
 ]
 InternStatusType = Literal[
-    "upcoming",
+    "selected",
     "active",
-    "on_hold",
     "completed",
-    "withdrawn",
+    "resigned",
     "terminated",
 ]
 AllocatedDepartmentType = Literal["Data Engineering", "Power BI", "Data Science"]
@@ -25,6 +24,8 @@ class BatchCreate(BaseModel):
     programme_year: int = Field(default=2026, ge=2024, le=2035)
     start_date: date
     end_date: date | None = None
+    is_current: bool = False
+    mentor_ids: list[int] = Field(default_factory=list)
 
 
 class BatchUpdate(BaseModel):
@@ -33,6 +34,8 @@ class BatchUpdate(BaseModel):
     start_date: date | None = None
     end_date: date | None = None
     is_active: bool | None = None
+    is_current: bool | None = None
+    mentor_ids: list[int] | None = None
 
 
 class BatchResponse(BaseModel):
@@ -42,6 +45,8 @@ class BatchResponse(BaseModel):
     start_date: date
     end_date: date | None
     is_active: bool
+    is_current: bool = False
+    mentor_ids: list[int] = Field(default_factory=list)
     created_at: datetime
 
     model_config = {"from_attributes": True}
@@ -51,12 +56,15 @@ class UserCreate(BaseModel):
     email: str = Field(..., min_length=3, max_length=255)
     name: str = Field(..., min_length=1, max_length=255)
     role: RoleType = "mentor"
+    batch_ids: list[int] = Field(default_factory=list)
 
 
 class UserUpdate(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=255)
     role: RoleType | None = None
     is_active: bool | None = None
+    batch_ids: list[int] | None = None
+    note: str = ""
 
 
 class UserResponse(BaseModel):
@@ -65,6 +73,9 @@ class UserResponse(BaseModel):
     name: str
     role: str
     is_active: bool
+    deactivated_at: datetime | None = None
+    deactivation_note: str | None = None
+    batch_ids: list[int] = Field(default_factory=list)
     created_at: datetime
 
     model_config = {"from_attributes": True}
@@ -77,12 +88,14 @@ class InternCreate(BaseModel):
     end_date: date | None = None
     intern_code: str | None = Field(default=None, max_length=32)
     internship_title: str = Field(default="Data & Analytics Intern", min_length=2, max_length=255)
-    status: InternStatusType = "active"
+    status: str = "selected"
     batch_id: int | None = None
     department_allocation: AllocatedDepartmentType | None = None
     mentor_id: int | None = None
     second_mentor_id: int | None = None
     notes: str = ""
+    exit_date: date | None = None
+    exit_note: str = ""
 
 
 class InternUpdate(BaseModel):
@@ -92,18 +105,24 @@ class InternUpdate(BaseModel):
     end_date: date | None = None
     intern_code: str | None = Field(default=None, max_length=32)
     internship_title: str | None = Field(default=None, min_length=2, max_length=255)
+    status: str | None = None
     batch_id: int | None = None
     department_allocation: AllocatedDepartmentType | None = None
     mentor_id: int | None = None
     second_mentor_id: int | None = None
     notes: str | None = None
     is_active: bool | None = None
+    exit_date: date | None = None
+    exit_note: str | None = None
+    reason: str | None = None
 
 
 class InternStatusUpdateRequest(BaseModel):
-    status: InternStatusType
+    status: str
     reason: str = ""
     end_date: date | None = None
+    exit_date: date | None = None
+    exit_note: str = ""
 
 
 class DepartmentAllocationRequest(BaseModel):
@@ -116,7 +135,7 @@ class InternResponse(BaseModel):
     name: str
     email: str
     internship_title: str = "Data & Analytics Intern"
-    status: str = "active"
+    status: str = "selected"
     batch_id: int | None = None
     batch_name: str | None = None
     department_allocation: str | None = None
@@ -126,9 +145,41 @@ class InternResponse(BaseModel):
     second_mentor_name: str | None = None
     start_date: date
     end_date: date | None
+    exit_date: date | None = None
+    exit_note: str = ""
     notes: str = ""
     is_active: bool
     created_at: datetime
+
+
+class PersonCreateRequest(BaseModel):
+    role: RoleType
+    name: str = Field(..., min_length=1, max_length=255)
+    email: str = Field(..., min_length=3, max_length=255)
+    batch_id: int | None = None
+    batch_ids: list[int] = Field(default_factory=list)
+    start_date: date | None = None
+    end_date: date | None = None
+    status: str = "selected"
+    internship_title: str = "Data & Analytics Intern"
+
+
+class PastePeopleRowInput(BaseModel):
+    name: str = ""
+    email: str = ""
+    role: str = ""
+    batch: str = ""
+
+
+class PastePeoplePreviewRequest(BaseModel):
+    raw_text: str | None = None
+    rows: list[PastePeopleRowInput] | None = None
+    default_batch_id: int | None = None
+
+
+class PastePeopleImportRequest(BaseModel):
+    rows: list[PastePeopleRowInput] = Field(..., min_length=1)
+    default_batch_id: int | None = None
 
 
 class PaginatedInternsResponse(BaseModel):

@@ -1,61 +1,64 @@
 import {
+  AlertTriangle,
   ArrowDownUp,
-  Download,
+  ExternalLink,
+  FileSpreadsheet,
   MoreVertical,
   Plus,
   Search,
   Shuffle,
   Users,
 } from "lucide-react";
-import React, { useEffect, useState } from "react";
-import { Link } from "react-router-dom";
+import React, { useCallback, useEffect, useState } from "react";
+import { useSearchParams } from "react-router-dom";
+import { useConfirm } from "../../components/ConfirmDialog";
 import { DataTable } from "../../components/DataTable";
 import { FormField } from "../../components/FormField";
 import { Modal } from "../../components/Modal";
 import {
   StatusBadge,
   formatInternStatusLabel,
-  formatRoleLabel,
   internStatusVariant,
 } from "../../components/StatusBadge";
 import { TealSelect } from "../../components/TealSelect";
-import { ApiError, api, downloadInternsCsv } from "../../lib/api";
+import { ApiError, api } from "../../lib/api";
 import { useAuth } from "../../lib/auth";
+import { useBatch } from "../../lib/batch";
 import type {
-  Batch,
   Intern,
   InternStatus,
-  MentorWithInterns,
   PaginatedInterns,
+  UnassignedShuffleStatus,
   User,
-  UserRole,
 } from "../../lib/types";
+import { AddPersonModal } from "../people/AddPersonModal";
+import { PastePeopleModal } from "../people/PastePeopleModal";
 import { InternDetailModal } from "./InternDetailModal";
 import { MentorAllocationModal } from "./MentorAllocationModal";
 
 const STATUS_OPTIONS: InternStatus[] = [
-  "upcoming",
+  "selected",
   "active",
-  "on_hold",
   "completed",
-  "withdrawn",
+  "resigned",
   "terminated",
 ];
 
 export function InternsPage() {
   const { user } = useAuth();
-  const role = user?.role ?? "intern";
+  const { batches, selectedBatchId, selectedBatch, refreshBatches } = useBatch();
+  const confirm = useConfirm();
+  const [searchParams, setSearchParams] = useSearchParams();
+
+  const role = user?.role ?? "mentor";
   const isHeadOrManager = role === "head" || role === "manager";
   const canViewHierarchy = isHeadOrManager || role === "mentor";
 
-  const [batches, setBatches] = useState<Batch[]>([]);
-  const [mentorsList, setMentorsList] = useState<MentorWithInterns[]>([]);
-  const [users, setUsers] = useState<User[]>([]);
   const [mentors, setMentors] = useState<User[]>([]);
-  const [allPermittedInterns, setAllPermittedInterns] = useState<Intern[]>([]);
+  const [unassignedBanner, setUnassignedBanner] = useState<UnassignedShuffleStatus | null>(null);
 
   const [search, setSearch] = useState("");
-  const [filterStatus, setFilterStatus] = useState("");
+  const [filterStatus, setFilterStatus] = useState(searchParams.get("status") || "");
   const [filterMentorId, setFilterMentorId] = useState("");
   const [sortBy, setSortBy] = useState("name");
   const [sortDir, setSortDir] = useState<"asc" | "desc">("asc");
@@ -73,213 +76,126 @@ export function InternsPage() {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
-  const [selectedInternId, setSelectedInternId] = useState<number | null>(null);
+  const openFromParam = searchParams.get("open");
+  const [selectedInternId, setSelectedInternId] = useState<number | null>(
+    openFromParam ? Number(openFromParam) : null
+  );
   const [allocationModalOpen, setAllocationModalOpen] = useState(false);
-  const [adminModalOpen, setAdminModalOpen] = useState(false);
-  const [adminTab, setAdminTab] = useState<"users" | "batches">("users");
+  const [addPersonOpen, setAddPersonOpen] = useState(false);
+  const [pasteOpen, setPasteOpen] = useState(false);
+  const [batchModalOpen, setBatchModalOpen] = useState(false);
   const [moreMenuOpen, setMoreMenuOpen] = useState(false);
 
-  const [internModalOpen, setInternModalOpen] = useState(false);
-  const [editingIntern, setEditingIntern] = useState<Intern | null>(null);
-  const [iCode, setICode] = useState("");
-  const [iName, setIName] = useState("");
-  const [iEmail, setIEmail] = useState("");
-  const [iBatchId, setIBatchId] = useState("");
-  const [iStatus, setIStatus] = useState<InternStatus>("active");
-  const [iMentorId, setIMentorId] = useState("");
-  const [iSecondMentorId, setISecondMentorId] = useState("");
-  const [iStart, setIStart] = useState(new Date().toISOString().slice(0, 10));
-  const [iEnd, setIEnd] = useState("");
-  const [formSaving, setFormSaving] = useState(false);
-
-  const [uEmail, setUEmail] = useState("");
-  const [uName, setUName] = useState("");
-  const [uRole, setURole] = useState<UserRole>("mentor");
-
+  // Batch creation & editing state
   const [bName, setBName] = useState("");
   const [bYear, setBYear] = useState(2026);
-  const [bStart, setBStart] = useState("2027-02-01");
+  const [bStart, setBStart] = useState(new Date().toISOString().slice(0, 10));
   const [bEnd, setBEnd] = useState("");
+  const [bCurrent, setBCurrent] = useState(true);
+  const [editingBatchId, setEditingBatchId] = useState<number | null>(null);
+  const [editBatchStart, setEditBatchStart] = useState("");
+  const [editBatchEnd, setEditBatchEnd] = useState("");
 
-  async function loadMasterData() {
-    const [bList, mFilterList, permitted] = await Promise.all([
-      api.get<Batch[]>("/people/batches?include_inactive=true"),
-      api.get<MentorWithInterns[]>("/people/mentors"),
-      api.get<Intern[]>("/people/interns?include_inactive=true"),
-    ]);
-    setBatches(bList);
-    setMentorsList(mFilterList);
-    setAllPermittedInterns(permitted);
-
+  const loadMasterData = useCallback(async () => {
     if (isHeadOrManager) {
-      const uList = await api.get<User[]>("/people/users?include_inactive=true");
-      setUsers(uList);
-      setMentors(uList.filter((u) => u.role === "mentor" && u.is_active));
+      const [uList, unres] = await Promise.all([
+        api.get<User[]>("/people/users?include_inactive=false&role=mentor"),
+        api.get<UnassignedShuffleStatus>(
+          `/rotation/unassigned-status${
+            selectedBatchId !== null ? `?batch_id=${selectedBatchId}` : ""
+          }`
+        ),
+      ]);
+      setMentors(uList);
+      setUnassignedBanner(unres);
     }
-  }
+  }, [isHeadOrManager, selectedBatchId]);
 
-  async function loadInterns(targetPage = page, targetSize = pageSize) {
-    setLoading(true);
-    setError(null);
-    try {
-      const params = new URLSearchParams({
-        page: String(targetPage),
-        page_size: String(targetSize),
-        sort_by: sortBy,
-        sort_dir: sortDir,
-        include_inactive: "true",
-      });
-      if (search.trim()) params.set("search", search.trim());
-      if (filterStatus) params.set("status", filterStatus);
-      if (filterMentorId) params.set("mentor_id", filterMentorId);
-
-      const res = await api.get<PaginatedInterns>(`/people/interns/search?${params.toString()}`);
-      setPaged(res);
-    } catch (err) {
-      setError(
-        err instanceof ApiError
-          ? err.message
-          : "Unable to reach the InternTrack server. Verify the backend API is running and retry."
-      );
-    } finally {
-      setLoading(false);
-    }
-  }
-
-  function retryLoadAll() {
-    setError(null);
-    loadMasterData().catch((err) =>
-      setError(
-        err instanceof ApiError
-          ? err.message
-          : "Unable to load cohort metadata from the InternTrack server."
-      )
-    );
-    loadInterns(page, pageSize);
-  }
-
-  useEffect(() => {
-    loadMasterData().catch((err) =>
-      setError(
-        err instanceof ApiError
-          ? err.message
-          : "Unable to load cohort metadata from the InternTrack server."
-      )
-    );
-  }, []);
-
-  useEffect(() => {
-    loadInterns(page, pageSize);
-  }, [page, pageSize, sortBy, sortDir, filterStatus, filterMentorId, search]);
-
-  function openCreateInternModal() {
-    setEditingIntern(null);
-    setICode("");
-    setIName("");
-    setIEmail("");
-    setIBatchId(batches[0] ? String(batches[0].id) : "");
-    setIStatus("active");
-    setIMentorId("");
-    setISecondMentorId("");
-    setIStart(new Date().toISOString().slice(0, 10));
-    setIEnd("");
-    setInternModalOpen(true);
-  }
-
-  function openEditInternModal(intern: Intern) {
-    setEditingIntern(intern);
-    setICode(intern.intern_code || "");
-    setIName(intern.name);
-    setIEmail(intern.email);
-    setIBatchId(intern.batch_id ? String(intern.batch_id) : "");
-    setIStatus(intern.status);
-    setIMentorId(intern.mentor_id ? String(intern.mentor_id) : "");
-    setISecondMentorId(intern.second_mentor_id ? String(intern.second_mentor_id) : "");
-    setIStart(intern.start_date);
-    setIEnd(intern.end_date || "");
-    setInternModalOpen(true);
-  }
-
-  async function handleSaveIntern(e: React.FormEvent) {
-    e.preventDefault();
-    setError(null);
-    setNotice(null);
-    if (iEnd && iEnd < iStart) {
-      setError("End date cannot be earlier than start date.");
-      return;
-    }
-    setFormSaving(true);
-    try {
-      const payload = {
-        intern_code: iCode.trim() || null,
-        name: iName.trim(),
-        email: iEmail.trim(),
-        batch_id: iBatchId ? Number(iBatchId) : null,
-        mentor_id: iMentorId ? Number(iMentorId) : null,
-        second_mentor_id: iSecondMentorId ? Number(iSecondMentorId) : null,
-        start_date: iStart,
-        end_date: iEnd || null,
-      };
-      if (editingIntern) {
-        await api.patch(`/people/interns/${editingIntern.id}`, payload);
-        setNotice(`Updated intern record for ${iName}.`);
-      } else {
-        await api.post("/people/interns", { ...payload, status: iStatus });
-        setNotice(`Added intern ${iName}.`);
+  const loadInterns = useCallback(
+    async (targetPage = page, targetSize = pageSize) => {
+      setLoading(true);
+      setError(null);
+      try {
+        const params = new URLSearchParams({
+          page: String(targetPage),
+          page_size: String(targetSize),
+          sort_by: sortBy,
+          sort_dir: sortDir,
+          include_inactive: "true",
+        });
+        if (selectedBatchId !== null) params.set("batch_id", String(selectedBatchId));
+        if (search.trim()) params.set("search", search.trim());
+        if (filterStatus) params.set("status", filterStatus);
+        if (filterMentorId) params.set("mentor_id", filterMentorId);
+        const res = await api.get<PaginatedInterns>(`/people/interns/search?${params.toString()}`);
+        setPaged(res);
+      } catch (err) {
+        setError(err instanceof ApiError ? err.message : "Failed to load interns.");
+      } finally {
+        setLoading(false);
       }
-      setInternModalOpen(false);
-      await Promise.all([loadInterns(page, pageSize), loadMasterData()]);
-    } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Failed to save intern.");
-    } finally {
-      setFormSaving(false);
+    },
+    [page, pageSize, sortBy, sortDir, selectedBatchId, search, filterStatus, filterMentorId]
+  );
+
+  useEffect(() => {
+    const paramStatus = searchParams.get("status");
+    if (paramStatus !== null && paramStatus !== filterStatus) {
+      setFilterStatus(paramStatus);
     }
+    const paramOpen = searchParams.get("open");
+    if (paramOpen) {
+      setSelectedInternId(Number(paramOpen));
+    }
+  }, [searchParams]);
+
+  useEffect(() => {
+    loadMasterData().catch(() => {});
+  }, [loadMasterData]);
+
+  useEffect(() => {
+    loadInterns(page, pageSize);
+  }, [loadInterns, page, pageSize]);
+
+  async function refreshAll() {
+    await Promise.all([loadInterns(page, pageSize), loadMasterData()]);
   }
 
-  async function handleAddUser(e: React.FormEvent) {
+  async function handleCreateBatch(e: React.FormEvent) {
     e.preventDefault();
-    setError(null);
-    try {
-      await api.post("/people/users", {
-        email: uEmail.trim(),
-        name: uName.trim(),
-        role: uRole,
-      });
-      setUEmail("");
-      setUName("");
-      setNotice("User added to allow-list.");
-      await loadMasterData();
-    } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Failed to add user.");
-    }
-  }
-
-  async function handleAddBatch(e: React.FormEvent) {
-    e.preventDefault();
-    setError(null);
-    try {
-      await api.post("/people/batches", {
-        name: bName.trim(),
-        programme_year: bYear,
-        start_date: bStart,
-        end_date: bEnd || null,
-      });
-      setBName("");
-      setBEnd("");
-      setNotice("Batch created.");
-      await loadMasterData();
-    } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Failed to create batch.");
-    }
+    if (!bName.trim() || !bStart) return;
+    await confirm({
+      title: `Create batch "${bName.trim()}"?`,
+      description: bCurrent
+        ? `Creates ${bName.trim()} (${bStart}) and sets it as the current active batch.`
+        : `Creates ${bName.trim()} (${bStart}).`,
+      confirmLabel: "Create batch",
+      successMessage: `Created batch ${bName.trim()}.`,
+      onConfirm: async () => {
+        await api.post("/people/batches", {
+          name: bName.trim(),
+          programme_year: bYear,
+          start_date: bStart,
+          end_date: bEnd || null,
+          is_current: bCurrent,
+        });
+        setBName("");
+        setBEnd("");
+        setBatchModalOpen(false);
+        await refreshBatches();
+        await refreshAll();
+      },
+    });
   }
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-start justify-between gap-3">
+      {/* Header & Compact Action Bar */}
+      <div className="flex flex-wrap items-center justify-between gap-2.5">
         <div>
-          <h1 className="text-xl font-bold tracking-tight text-ink sm:text-2xl">Interns</h1>
-          <p className="mt-0.5 text-xs text-ink-muted sm:text-sm">
-            Manage intern profiles, mentor allocations, and scoring.
+          <h1 className="text-xl font-bold tracking-tight text-ink">Interns</h1>
+          <p className="text-xs text-ink-muted">
+            {selectedBatch ? selectedBatch.name : "All batches"} · {paged.total} intern(s)
           </p>
         </div>
 
@@ -287,83 +203,98 @@ export function InternsPage() {
           {canViewHierarchy && (
             <button
               type="button"
-              className="btn-secondary h-9 w-9 p-0"
-              title="Mentor Allocation"
-              aria-label="Mentor Allocation"
               onClick={() => setAllocationModalOpen(true)}
+              className="btn-secondary px-3 py-1.5 text-xs"
             >
-              <Shuffle className="h-4 w-4" />
+              <Shuffle className="h-3.5 w-3.5 text-primary" />
+              <span>Shuffle / Allocation</span>
             </button>
           )}
+
           {isHeadOrManager && (
             <>
               <button
                 type="button"
-                className="btn-secondary h-9 w-9 p-0"
-                title="Export CSV"
-                aria-label="Export CSV"
-                onClick={() => downloadInternsCsv(null, filterStatus || undefined)}
+                onClick={() => setAddPersonOpen(true)}
+                className="btn-primary-gradient px-3.5 py-1.5 text-xs"
               >
-                <Download className="h-4 w-4" />
+                <Plus className="h-3.5 w-3.5" />
+                Add Person
               </button>
 
               <div className="relative">
                 <button
                   type="button"
-                  className="btn-secondary h-9 w-9 p-0"
+                  onClick={() => setMoreMenuOpen((prev) => !prev)}
                   title="More actions"
                   aria-label="More actions"
-                  onClick={() => setMoreMenuOpen((p) => !p)}
+                  className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-border-strong bg-surface text-ink hover:border-primary hover:bg-primary-soft"
                 >
                   <MoreVertical className="h-4 w-4" />
                 </button>
                 {moreMenuOpen && (
-                  <div className="absolute right-0 top-full z-30 mt-1 w-44 rounded-lg border border-border-subtle bg-surface p-1 shadow-dropdown">
-                    <Link
-                      to="/users"
-                      className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-xs font-medium text-ink hover:bg-primary-soft hover:text-primary-pressed"
-                      onClick={() => setMoreMenuOpen(false)}
-                    >
-                      <Users className="h-3.5 w-3.5" />
-                      Users
-                    </Link>
+                  <div className="absolute right-0 top-full z-30 mt-1.5 w-48 rounded-xl border border-border-subtle bg-surface p-1.5 shadow-dropdown text-xs">
                     <button
                       type="button"
-                      className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-xs font-medium text-ink hover:bg-primary-soft hover:text-primary-pressed"
+                      className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-ink hover:bg-surface-hover"
                       onClick={() => {
                         setMoreMenuOpen(false);
-                        setAdminModalOpen(true);
+                        setPasteOpen(true);
                       }}
                     >
-                      <Users className="h-3.5 w-3.5" />
-                      Users & Batches
+                      <FileSpreadsheet className="h-3.5 w-3.5 text-primary" />
+                      Paste from Excel
+                    </button>
+                    <button
+                      type="button"
+                      className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-ink hover:bg-surface-hover"
+                      onClick={() => {
+                        setMoreMenuOpen(false);
+                        setBatchModalOpen(true);
+                      }}
+                    >
+                      <Users className="h-3.5 w-3.5 text-primary" />
+                      Manage Batches
                     </button>
                   </div>
                 )}
               </div>
-
-              <button
-                type="button"
-                className="btn-primary-gradient px-3 py-1.5 text-xs sm:text-sm"
-                onClick={openCreateInternModal}
-              >
-                <Plus className="h-4 w-4" />
-                Add Intern
-              </button>
             </>
           )}
         </div>
       </div>
 
+      {/* Unassigned Interns After Existing Shuffle Banner */}
+      {isHeadOrManager &&
+        unassignedBanner &&
+        unassignedBanner.has_existing_shuffle &&
+        unassignedBanner.unassigned_count > 0 && (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-border bg-amber-soft px-4 py-2.5 text-xs text-amber-ink">
+            <div className="flex items-center gap-2">
+              <AlertTriangle className="h-4 w-4 shrink-0 text-amber" />
+              <span>
+                <strong>{unassignedBanner.unassigned_count} intern(s) not assigned</strong> since
+                the last shuffle.
+              </span>
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setAllocationModalOpen(true)}
+                className="rounded-lg border border-amber bg-surface px-2.5 py-1 font-semibold text-amber-ink hover:bg-amber-soft"
+              >
+                Reshuffle / Assign
+              </button>
+            </div>
+          </div>
+        )}
+
       {error && (
         <div
           role="alert"
-          className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-danger-border border-l-4 border-l-danger bg-danger-soft px-4 py-2.5 text-xs text-danger-ink"
+          className="rounded-xl border border-danger-border bg-danger-soft px-4 py-2.5 text-xs text-danger-ink"
         >
-          <span>{error}</span>
-          <button type="button" className="btn-danger px-2.5 py-1 text-xs" onClick={retryLoadAll}>
-            Retry
-          </button>
+          {error}
         </div>
       )}
       {notice && (
@@ -372,594 +303,357 @@ export function InternsPage() {
         </div>
       )}
 
-      {/* Compact Responsive Filter Toolbar */}
-      <div className="surface-card">
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-5">
-          <FormField label="Search">
-            <div className="relative">
-              <Search className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-muted" />
-              <input
-                className="field-input pl-8"
-                value={search}
-                onChange={(e) => {
-                  setSearch(e.target.value);
-                  setPage(1);
-                }}
-                placeholder="Name, ID, or mentor..."
-              />
-            </div>
-          </FormField>
-
-          <FormField label="Status">
-            <TealSelect
-              ariaLabel="Status Filter"
-              value={filterStatus}
-              onChange={(val) => {
-                setFilterStatus(val);
+      {/* Search, Status, Sort, Mentor Filter (no Export CSV, no Quick Jump) */}
+      <div className="surface-card space-y-3">
+        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-12">
+          <div className="relative lg:col-span-4">
+            <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-ink-muted" />
+            <input
+              type="search"
+              className="field-input pl-9 text-xs"
+              placeholder="Search name, ID, email, mentor..."
+              value={search}
+              onChange={(e) => {
                 setPage(1);
+                setSearch(e.target.value);
+              }}
+            />
+          </div>
+
+          <div className="lg:col-span-2">
+            <TealSelect
+              ariaLabel="Filter status"
+              value={filterStatus}
+              onChange={(v) => {
+                setPage(1);
+                setFilterStatus(v);
               }}
               options={[
-                { value: "", label: "All Statuses" },
+                { value: "", label: "All statuses" },
                 ...STATUS_OPTIONS.map((s) => ({
                   value: s,
                   label: formatInternStatusLabel(s),
                 })),
               ]}
             />
-          </FormField>
+          </div>
 
-          <FormField label="Sort">
-            <div className="flex gap-1.5">
-              <div className="min-w-0 flex-1">
-                <TealSelect
-                  ariaLabel="Sort By"
-                  value={sortBy}
-                  onChange={(val) => setSortBy(val)}
-                  options={[
-                    { value: "name", label: "Name" },
-                    { value: "intern_code", label: "Intern ID" },
-                    { value: "status", label: "Status" },
-                  ]}
-                />
-              </div>
-              <button
-                type="button"
-                className="btn-secondary h-[38px] shrink-0 px-2.5 text-xs"
-                aria-label="Toggle sort direction"
-                title={sortDir === "asc" ? "Ascending" : "Descending"}
-                onClick={() => setSortDir((d) => (d === "asc" ? "desc" : "asc"))}
-              >
-                <ArrowDownUp className="h-3.5 w-3.5" />
-                <span>{sortDir === "asc" ? "Asc" : "Desc"}</span>
-              </button>
+          <div className="flex items-center gap-1 lg:col-span-3">
+            <div className="flex-1">
+              <TealSelect
+                ariaLabel="Sort by"
+                value={sortBy}
+                onChange={(v) => setSortBy(v)}
+                options={[
+                  { value: "name", label: "Sort: Name" },
+                  { value: "intern_code", label: "Sort: Intern ID" },
+                  { value: "start_date", label: "Sort: Start Date" },
+                  { value: "status", label: "Sort: Status" },
+                ]}
+              />
             </div>
-          </FormField>
+            <button
+              type="button"
+              onClick={() => setSortDir((d) => (d === "asc" ? "desc" : "asc"))}
+              title={`Direction: ${sortDir.toUpperCase()}`}
+              className="inline-flex h-[38px] items-center gap-1 rounded-lg border border-border-strong bg-surface px-2.5 text-xs font-medium text-ink hover:border-primary"
+            >
+              <ArrowDownUp className="h-3.5 w-3.5" />
+              <span className="uppercase">{sortDir}</span>
+            </button>
+          </div>
 
-          <FormField label="Mentor">
-            <TealSelect
-              ariaLabel="Filter by Mentor"
-              searchPlaceholder="Search mentor..."
-              emptyMessage="No results"
-              value={filterMentorId}
-              onChange={(val) => {
-                setFilterMentorId(val);
-                setPage(1);
-              }}
-              options={[
-                { value: "", label: "All Mentors" },
-                ...mentorsList.map((m) => ({
-                  value: String(m.id),
-                  label: m.name,
-                  meta: m.interns.slice(0, 3).map((i) => i.name).join(", "),
-                  keywords: m.interns.map((i) => i.name).join(" "),
-                })),
-              ]}
-            />
-          </FormField>
-
-          <FormField label="Quick Jump">
-            <TealSelect
-              ariaLabel="Quick Jump to Intern"
-              resetAfterSelect
-              placeholder="Jump to intern..."
-              searchPlaceholder="Search intern..."
-              emptyMessage="No results"
-              value=""
-              onChange={(val) => {
-                if (val) setSelectedInternId(Number(val));
-              }}
-              options={allPermittedInterns.map((i) => ({
-                value: String(i.id),
-                label: `${i.intern_code || `#${i.id}`} · ${i.name}`,
-                meta: i.mentor_name || i.email,
-                keywords: `${i.name} ${i.intern_code || ""} ${i.email}`,
-              }))}
-            />
-          </FormField>
+          {isHeadOrManager && (
+            <div className="lg:col-span-3">
+              <TealSelect
+                ariaLabel="Filter mentor"
+                value={filterMentorId}
+                onChange={(v) => {
+                  setPage(1);
+                  setFilterMentorId(v);
+                }}
+                options={[
+                  { value: "", label: "All mentors" },
+                  ...mentors.map((m) => ({ value: String(m.id), label: m.name })),
+                ]}
+              />
+            </div>
+          )}
         </div>
-      </div>
 
-      {/* Interns Table */}
-      <div className="surface-card">
-        <DataTable
+        <DataTable<Intern>
           rows={paged.items}
           rowKey={(i) => i.id}
           loading={loading}
           onRowClick={(i) => setSelectedInternId(i.id)}
-          sortBy={sortBy}
-          sortDir={sortDir}
-          onSort={(key) => {
-            if (sortBy === key) {
-              setSortDir((prev) => (prev === "asc" ? "desc" : "asc"));
-            } else {
-              setSortBy(key);
-              setSortDir("asc");
-            }
-          }}
+          emptyMessage="No interns found matching your search or filters."
           page={paged.page}
           pages={paged.pages}
           total={paged.total}
-          pageSize={pageSize}
-          onPageChange={(next) => setPage(next)}
-          onPageSizeChange={(nextSize) => {
-            setPageSize(nextSize);
+          pageSize={paged.page_size}
+          onPageChange={(p: number) => setPage(p)}
+          onPageSizeChange={(ps: number) => {
+            setPageSize(ps);
             setPage(1);
           }}
           columns={[
             {
               key: "code",
               header: "Intern ID",
-              sortKey: "intern_code",
-              cellClassName: "whitespace-nowrap",
               render: (i) => (
-                <strong className="text-primary-pressed">{i.intern_code || `#${i.id}`}</strong>
+                <span className="font-mono text-xs font-semibold text-primary-pressed whitespace-nowrap">
+                  {i.intern_code || "—"}
+                </span>
               ),
             },
             {
               key: "name",
               header: "Intern",
-              sortKey: "name",
               render: (i) => (
-                <div className="min-w-0">
+                <div>
                   <div className="font-semibold text-ink">{i.name}</div>
-                  <div className="hidden text-xs text-ink-muted sm:block">
-                    {i.email} {i.batch_name ? `· ${i.batch_name}` : ""}
-                  </div>
+                  <div className="hidden text-[11px] text-ink-muted sm:block">{i.email}</div>
                 </div>
               ),
             },
             {
               key: "status",
               header: "Status",
-              sortKey: "status",
               render: (i) => (
                 <StatusBadge
                   label={formatInternStatusLabel(i.status)}
                   variant={internStatusVariant(i.status)}
+                  showIcon
                 />
               ),
             },
             {
               key: "mentor",
-              header: "Mentor(s)",
+              header: "Current Mentor",
               render: (i) => (
-                <div className="text-sm">
-                  <div className="text-ink">{i.mentor_name || "Unassigned"}</div>
-                  {i.second_mentor_name && (
-                    <div className="text-xs text-ink-muted">2nd: {i.second_mentor_name}</div>
-                  )}
-                </div>
+                <span className="text-xs text-ink">{i.mentor_name || "Unassigned"}</span>
               ),
             },
-            ...(isHeadOrManager
-              ? [
-                  {
-                    key: "dept_alloc",
-                    header: "Dept Allocation",
-                    headerClassName: "hidden md:table-cell",
-                    cellClassName: "hidden md:table-cell",
-                    render: (i: Intern) =>
-                      i.department_allocation ? (
-                        <StatusBadge label={i.department_allocation} variant="info" />
-                      ) : (
-                        <span className="text-xs text-ink-muted">Pending</span>
-                      ),
-                  },
-                ]
-              : []),
             {
               key: "actions",
-              header: "Actions",
-              cellClassName: "whitespace-nowrap",
+              header: "Action",
+              cellClassName: "whitespace-nowrap text-right",
               render: (i) => (
-                <div
-                  className="flex items-center gap-1.5"
-                  onClick={(e) => e.stopPropagation()}
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setSelectedInternId(i.id);
+                  }}
+                  className="btn-soft px-2.5 py-1 text-xs"
                 >
-                  <button
-                    type="button"
-                    className="btn-soft px-2.5 py-1 text-xs"
-                    onClick={() => setSelectedInternId(i.id)}
-                  >
-                    Open Profile
-                  </button>
-                  {isHeadOrManager && (
-                    <button
-                      type="button"
-                      className="btn-secondary px-2.5 py-1 text-xs"
-                      onClick={() => openEditInternModal(i)}
-                    >
-                      Edit
-                    </button>
-                  )}
-                </div>
+                  <ExternalLink className="h-3.5 w-3.5" />
+                  Open
+                </button>
               ),
             },
           ]}
         />
       </div>
 
-      {/* Add / Edit Intern Modal */}
+      {/* Unified Add Person & Paste from Excel */}
+      <AddPersonModal
+        open={addPersonOpen}
+        defaultRole="intern"
+        onClose={() => setAddPersonOpen(false)}
+        onCreated={async () => {
+          setNotice("Person saved.");
+          await refreshAll();
+        }}
+      />
+
+      <PastePeopleModal
+        open={pasteOpen}
+        onClose={() => setPasteOpen(false)}
+        onImported={async () => {
+          setNotice("Imported pasted rows.");
+          await refreshAll();
+        }}
+      />
+
+      {/* Manage Batches Modal */}
       <Modal
-        open={internModalOpen}
-        title={editingIntern ? `Edit Intern: ${editingIntern.name}` : "Add Intern"}
-        onClose={() => setInternModalOpen(false)}
+        open={batchModalOpen}
+        onClose={() => setBatchModalOpen(false)}
+        title="Manage Batches"
       >
-        <form onSubmit={handleSaveIntern} className="space-y-4">
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <FormField label="Full Name" required>
-              <input
-                className="field-input"
-                value={iName}
-                onChange={(e) => setIName(e.target.value)}
-                required
-              />
-            </FormField>
-            <FormField label="Email Address" required>
-              <input
-                type="email"
-                className="field-input"
-                value={iEmail}
-                onChange={(e) => setIEmail(e.target.value)}
-                required
-              />
-            </FormField>
-            <FormField label="Intern ID" hint="Auto-generated if blank">
-              <input
-                className="field-input"
-                value={iCode}
-                onChange={(e) => setICode(e.target.value)}
-                placeholder="INT-2027-001"
-              />
-            </FormField>
-            <FormField label="Batch">
-              <TealSelect
-                ariaLabel="Batch"
-                value={iBatchId}
-                onChange={(val) => setIBatchId(val)}
-                options={[
-                  { value: "", label: "2026 Batch" },
-                  ...batches.map((b) => ({ value: String(b.id), label: b.name })),
-                ]}
-              />
-            </FormField>
-            <FormField label="First Mentor">
-              <TealSelect
-                ariaLabel="First Mentor"
-                searchPlaceholder="Search mentor..."
-                value={iMentorId}
-                onChange={(val) => setIMentorId(val)}
-                options={[
-                  { value: "", label: "Unassigned" },
-                  ...mentors.map((m) => ({ value: String(m.id), label: m.name })),
-                ]}
-              />
-            </FormField>
-            <FormField label="Second Mentor">
-              <TealSelect
-                ariaLabel="Second Mentor"
-                searchPlaceholder="Search mentor..."
-                value={iSecondMentorId}
-                onChange={(val) => setISecondMentorId(val)}
-                options={[
-                  { value: "", label: "None" },
-                  ...mentors.map((m) => ({ value: String(m.id), label: m.name })),
-                ]}
-              />
-            </FormField>
-            {!editingIntern && (
-              <FormField label="Initial Status" required>
-                <TealSelect
-                  ariaLabel="Initial Status"
-                  value={iStatus}
-                  onChange={(val) => setIStatus(val as InternStatus)}
-                  options={[
-                    { value: "upcoming", label: "Upcoming" },
-                    { value: "active", label: "Active" },
-                    { value: "on_hold", label: "On Hold" },
-                  ]}
+        <div className="space-y-4 text-xs">
+          <form onSubmit={handleCreateBatch} className="space-y-3 rounded-xl border border-border-subtle bg-surface-subtle p-3">
+            <div className="font-bold text-ink">Create New Batch</div>
+            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+              <FormField label="Batch Name" required>
+                <input
+                  className="field-input"
+                  value={bName}
+                  onChange={(e) => setBName(e.target.value)}
+                  placeholder="e.g. Batch 2026"
+                  required
                 />
               </FormField>
-            )}
-            <FormField label="Programme Start Date" required>
+              <FormField label="Year" required>
+                <input
+                  type="number"
+                  className="field-input"
+                  value={bYear}
+                  onChange={(e) => setBYear(Number(e.target.value))}
+                  required
+                />
+              </FormField>
+              <FormField label="Start Date" required>
+                <input
+                  type="date"
+                  className="field-input"
+                  value={bStart}
+                  onChange={(e) => setBStart(e.target.value)}
+                  required
+                />
+              </FormField>
+              <FormField label="End Date" required>
+                <input
+                  type="date"
+                  className="field-input"
+                  value={bEnd}
+                  onChange={(e) => setBEnd(e.target.value)}
+                  required
+                />
+              </FormField>
+            </div>
+            <label className="inline-flex cursor-pointer items-center gap-2">
               <input
-                type="date"
-                className="field-input"
-                value={iStart}
-                onChange={(e) => setIStart(e.target.value)}
-                required
+                type="checkbox"
+                checked={bCurrent}
+                onChange={(e) => setBCurrent(e.target.checked)}
               />
-            </FormField>
-            <FormField label="Expected End Date">
-              <input
-                type="date"
-                className="field-input"
-                value={iEnd}
-                onChange={(e) => setIEnd(e.target.value)}
-              />
-            </FormField>
-          </div>
-          <div className="flex justify-end gap-2 pt-2">
-            <button
-              type="button"
-              className="btn-secondary"
-              onClick={() => setInternModalOpen(false)}
-            >
-              Cancel
-            </button>
-            <button type="submit" className="btn-primary-gradient" disabled={formSaving}>
-              {formSaving ? "Saving..." : editingIntern ? "Save Changes" : "Create Intern"}
-            </button>
-          </div>
-        </form>
-      </Modal>
+              <span>Mark as Current Batch</span>
+            </label>
+            <div className="flex justify-end">
+              <button type="submit" className="btn-primary-gradient px-3.5 py-1.5 text-xs">
+                Add Batch
+              </button>
+            </div>
+          </form>
 
-      {/* Users & Batches Modal */}
-      <Modal
-        open={adminModalOpen}
-        title="Users & Batches"
-        onClose={() => setAdminModalOpen(false)}
-        wide
-      >
-        <div className="space-y-4">
-          <div className="inline-flex gap-1 rounded-lg border border-border-subtle bg-surface-subtle p-1">
-            <button
-              type="button"
-              onClick={() => setAdminTab("users")}
-              className={`rounded-md px-3 py-1.5 text-xs font-medium transition ${
-                adminTab === "users"
-                  ? "bg-surface text-primary-pressed shadow-sm font-semibold"
-                  : "text-ink-muted hover:text-ink"
-              }`}
-            >
-              Users & Roles
-            </button>
-            <button
-              type="button"
-              onClick={() => setAdminTab("batches")}
-              className={`rounded-md px-3 py-1.5 text-xs font-medium transition ${
-                adminTab === "batches"
-                  ? "bg-surface text-primary-pressed shadow-sm font-semibold"
-                  : "text-ink-muted hover:text-ink"
-              }`}
-            >
-              Batches
-            </button>
-          </div>
-
-          {adminTab === "users" && (
-            <div className="space-y-4">
-              <form
-                onSubmit={handleAddUser}
-                className="rounded-xl border border-border-subtle bg-surface-subtle p-3.5 space-y-3"
-              >
-                <div className="text-xs font-bold uppercase tracking-wider text-primary-pressed">
-                  Add Authorized User
-                </div>
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-4 items-end">
-                  <FormField label="Full Name" required>
-                    <input
-                      className="field-input"
-                      value={uName}
-                      onChange={(e) => setUName(e.target.value)}
-                      required
-                    />
-                  </FormField>
-                  <FormField label="Email" required>
-                    <input
-                      type="email"
-                      className="field-input"
-                      value={uEmail}
-                      onChange={(e) => setUEmail(e.target.value)}
-                      required
-                    />
-                  </FormField>
-                  <FormField label="Role" required>
-                    <TealSelect
-                      ariaLabel="Role"
-                      value={uRole}
-                      onChange={(val) => setURole(val as UserRole)}
-                      options={[
-                        { value: "head", label: "Intern Head" },
-                        { value: "manager", label: "Manager" },
-                        { value: "mentor", label: "Mentor" },
-                        { value: "intern", label: "Intern" },
-                      ]}
-                    />
-                  </FormField>
-                  <button type="submit" className="btn-primary-gradient h-[38px]">
-                    Add User
-                  </button>
-                </div>
-              </form>
-
-              <DataTable
-                rows={users}
-                rowKey={(u) => u.id}
-                searchable
-                searchPlaceholder="Search users..."
-                columns={[
-                  {
-                    key: "name",
-                    header: "Name",
-                    sortValue: (u) => u.name,
-                    render: (u) => <strong>{u.name}</strong>,
-                  },
-                  {
-                    key: "email",
-                    header: "Email",
-                    sortValue: (u) => u.email,
-                    render: (u) => u.email,
-                  },
-                  {
-                    key: "role",
-                    header: "Role",
-                    sortValue: (u) => u.role,
-                    render: (u) => <StatusBadge label={formatRoleLabel(u.role)} variant="info" />,
-                  },
-                  {
-                    key: "active",
-                    header: "Status",
-                    render: (u) => (
-                      <StatusBadge
-                        label={u.is_active ? "Active" : "Inactive"}
-                        variant={u.is_active ? "active" : "danger"}
-                      />
-                    ),
-                  },
-                  {
-                    key: "action",
-                    header: "Action",
-                    render: (u) => (
+          <div className="divide-y divide-border-subtle rounded-xl border border-border-subtle">
+            {batches.map((b) => (
+              <div key={b.id} className="space-y-2 px-3 py-2">
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <strong className="text-ink">{b.name}</strong>
+                    <div className="text-[11px] text-ink-muted">
+                      {b.start_date} → {b.end_date || "Ongoing"}
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      className="btn-secondary px-2 py-1 text-[11px]"
+                      onClick={() => {
+                        if (editingBatchId === b.id) {
+                          setEditingBatchId(null);
+                        } else {
+                          setEditingBatchId(b.id);
+                          setEditBatchStart(b.start_date);
+                          setEditBatchEnd(b.end_date || "");
+                        }
+                      }}
+                    >
+                      {editingBatchId === b.id ? "Close" : "Edit dates"}
+                    </button>
+                    {b.is_current ? (
+                      <StatusBadge label="Current" variant="active" />
+                    ) : (
                       <button
                         type="button"
-                        className={u.is_active ? "btn-danger text-xs" : "btn-secondary text-xs"}
-                        onClick={async () => {
-                          try {
-                            await api.patch(`/people/users/${u.id}`, { is_active: !u.is_active });
-                            await loadMasterData();
-                          } catch (err) {
-                            setError(err instanceof ApiError ? err.message : "Update failed.");
-                          }
-                        }}
+                        className="btn-secondary px-2 py-1 text-[11px]"
+                        onClick={() =>
+                          confirm({
+                            title: `Set "${b.name}" as Current Batch?`,
+                            description: "Updates default workspace scope across InternTrack.",
+                            confirmLabel: "Set Current",
+                            successMessage: `${b.name} set as current.`,
+                            onConfirm: async () => {
+                              await api.patch(`/people/batches/${b.id}`, { is_current: true });
+                              await refreshBatches();
+                            },
+                          })
+                        }
                       >
-                        {u.is_active ? "Deactivate" : "Reactivate"}
+                        Set Current
                       </button>
-                    ),
-                  },
-                ]}
-              />
-            </div>
-          )}
-
-          {adminTab === "batches" && (
-            <div className="space-y-4">
-              <form
-                onSubmit={handleAddBatch}
-                className="rounded-xl border border-border-subtle bg-surface-subtle p-3.5 space-y-3"
-              >
-                <div className="text-xs font-bold uppercase tracking-wider text-primary-pressed">
-                  Create Batch
+                    )}
+                  </div>
                 </div>
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-5 items-end">
-                  <FormField label="Name" required>
-                    <input
-                      className="field-input"
-                      value={bName}
-                      onChange={(e) => setBName(e.target.value)}
-                      placeholder="2026 Batch"
-                      required
-                    />
-                  </FormField>
-                  <FormField label="Year" required>
-                    <input
-                      type="number"
-                      className="field-input"
-                      value={bYear}
-                      onChange={(e) => setBYear(Number(e.target.value))}
-                      required
-                    />
-                  </FormField>
-                  <FormField label="Start Date" required>
-                    <input
-                      type="date"
-                      className="field-input"
-                      value={bStart}
-                      onChange={(e) => setBStart(e.target.value)}
-                      required
-                    />
-                  </FormField>
-                  <FormField label="End Date">
-                    <input
-                      type="date"
-                      className="field-input"
-                      value={bEnd}
-                      onChange={(e) => setBEnd(e.target.value)}
-                    />
-                  </FormField>
-                  <button type="submit" className="btn-primary-gradient h-[38px]">
-                    Create Batch
-                  </button>
-                </div>
-              </form>
-
-              <DataTable
-                rows={batches}
-                rowKey={(b) => b.id}
-                columns={[
-                  { key: "name", header: "Name", render: (b) => <strong>{b.name}</strong> },
-                  { key: "year", header: "Year", render: (b) => b.programme_year },
-                  {
-                    key: "start_date",
-                    header: "Start Date",
-                    render: (b) => (
+                {editingBatchId === b.id && (
+                  <div className="flex flex-wrap items-end gap-2 rounded-lg border border-border-subtle bg-surface-subtle p-2">
+                    <label className="text-[11px]">
+                      <span className="block font-medium text-ink-muted">Start Date</span>
                       <input
                         type="date"
-                        className="field-input py-1 text-xs w-40"
-                        defaultValue={b.start_date}
-                        onBlur={async (e) => {
-                          const val = e.target.value;
-                          if (!val || val === b.start_date) return;
-                          try {
-                            await api.patch(`/people/batches/${b.id}`, { start_date: val });
-                            setNotice(`Updated ${b.name} start date.`);
-                            await loadMasterData();
-                          } catch (err) {
-                            setError(err instanceof ApiError ? err.message : "Update failed.");
-                          }
-                        }}
+                        className="field-input mt-0.5 py-1 text-xs"
+                        value={editBatchStart}
+                        onChange={(e) => setEditBatchStart(e.target.value)}
                       />
-                    ),
-                  },
-                  {
-                    key: "end_date",
-                    header: "End Date",
-                    render: (b) => b.end_date || "Ongoing",
-                  },
-                ]}
-              />
-            </div>
-          )}
+                    </label>
+                    <label className="text-[11px]">
+                      <span className="block font-medium text-ink-muted">End Date</span>
+                      <input
+                        type="date"
+                        className="field-input mt-0.5 py-1 text-xs"
+                        value={editBatchEnd}
+                        onChange={(e) => setEditBatchEnd(e.target.value)}
+                      />
+                    </label>
+                    <button
+                      type="button"
+                      className="btn-primary-gradient px-3 py-1 text-xs"
+                      onClick={() =>
+                        confirm({
+                          title: `Update dates for "${b.name}"?`,
+                          description: `Sets ${editBatchStart} → ${editBatchEnd || "Ongoing"}.`,
+                          confirmLabel: "Update dates",
+                          successMessage: `Updated ${b.name} dates.`,
+                          onConfirm: async () => {
+                            await api.patch(`/people/batches/${b.id}`, {
+                              start_date: editBatchStart,
+                              end_date: editBatchEnd || null,
+                            });
+                            setEditingBatchId(null);
+                            await refreshBatches();
+                          },
+                        })
+                      }
+                    >
+                      Save
+                    </button>
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
         </div>
       </Modal>
 
       <InternDetailModal
         internId={selectedInternId}
-        mentors={mentors}
-        onClose={() => setSelectedInternId(null)}
-        onUpdated={() => {
-          loadInterns(page, pageSize);
-          loadMasterData();
+        onClose={() => {
+          setSelectedInternId(null);
+          if (searchParams.has("open")) {
+            searchParams.delete("open");
+            setSearchParams(searchParams, { replace: true });
+          }
         }}
+        onUpdated={refreshAll}
       />
 
       <MentorAllocationModal
         open={allocationModalOpen}
         onClose={() => setAllocationModalOpen(false)}
-        onUpdated={() => {
-          loadInterns(page, pageSize);
-          loadMasterData();
-        }}
+        onUpdated={refreshAll}
       />
     </div>
   );

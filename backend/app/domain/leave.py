@@ -1,10 +1,13 @@
-VALID_LEAVE_TYPES = {"sick", "casual", "planned", "college", "other"}
-VALID_LEAVE_CATEGORIES = VALID_LEAVE_TYPES | {"bereavement", "menstrual", "optional"}
+from datetime import date, timedelta
+
+VALID_LEAVE_TYPES = {"sick", "casual", "optional", "planned", "college", "other"}
+VALID_LEAVE_CATEGORIES = VALID_LEAVE_TYPES | {"bereavement", "menstrual"}
 VALID_DAY_TYPES = {"full", "half"}
 
 LEAVE_TYPE_CODES = {
     "sick": "S",
     "casual": "C",
+    "optional": "OP",
     "planned": "P",
     "college": "CL",
     "other": "O",
@@ -32,13 +35,15 @@ def normalize_category(raw_category: str) -> str:
 
 
 def normalize_leave_type(raw_leave_type: str) -> str:
-    """Map any category or leave_type string to one of: sick, casual, planned, college, other."""
+    """Map any category or leave_type string to canonical leave types."""
     cleaned = raw_leave_type.strip().lower()
     if cleaned in {"sick", "menstrual", "medical"}:
         return "sick"
     if cleaned in {"casual"}:
         return "casual"
-    if cleaned in {"planned", "optional"}:
+    if cleaned in {"optional"}:
+        return "optional"
+    if cleaned in {"planned"}:
         return "planned"
     if cleaned in {"college", "college leave", "exam", "academic"}:
         return "college"
@@ -147,4 +152,83 @@ def compute_intern_attendance_stats(
         "days_absent": full_absent,
         "half_days": half_days,
         "attendance_percentage": pct,
+    }
+
+
+def count_working_days_elapsed(
+    start_date: date,
+    as_of_date: date,
+    fixed_holidays: set[date],
+) -> int:
+    """Count Mon-Fri working days from start_date through as_of_date excluding fixed holidays."""
+    if as_of_date < start_date:
+        return 0
+    count = 0
+    cur = start_date
+    while cur <= as_of_date:
+        if cur.weekday() < 5 and cur not in fixed_holidays:
+            count += 1
+        cur += timedelta(days=1)
+    return count
+
+
+def compute_intern_period_leave_wfh_summary(
+    *,
+    start_date: date,
+    as_of_date: date,
+    fixed_holidays: set[date],
+    leave_records: list,
+    wfh_records: list,
+) -> dict:
+    """Compute per-intern leave/WFH days, elapsed working days, percentages, and readable breakdown."""
+    working_days = count_working_days_elapsed(start_date, as_of_date, fixed_holidays)
+    leave_by_type: dict[str, float] = {}
+    leave_days = 0.0
+    for rec in leave_records:
+        rec_date = getattr(rec, "date", None) or rec["date"]
+        if rec_date < start_date or rec_date > as_of_date:
+            continue
+        days = float(getattr(rec, "days", None) if hasattr(rec, "days") else rec.get("days", 1.0))
+        ltype = getattr(rec, "leave_type", None) or rec.get("leave_type") or "other"
+        leave_days += days
+        leave_by_type[ltype] = round(leave_by_type.get(ltype, 0.0) + days, 2)
+
+    wfh_dates: set[date] = set()
+    for wr in wfh_records:
+        w_date = getattr(wr, "date", None) or wr["date"]
+        if start_date <= w_date <= as_of_date:
+            wfh_dates.add(w_date)
+    wfh_days = float(len(wfh_dates))
+
+    def _fmt_days(val: float) -> str:
+        return str(int(val)) if float(val).is_integer() else f"{val:.1f}"
+
+    label_order = [
+        ("sick", "Sick"),
+        ("casual", "Casual"),
+        ("optional", "Optional"),
+        ("planned", "Planned"),
+        ("college", "College"),
+        ("other", "Other"),
+    ]
+    parts = [
+        f"{_fmt_days(leave_by_type[k])} {label}"
+        for k, label in label_order
+        if leave_by_type.get(k, 0.0) > 0
+    ]
+    if wfh_days > 0:
+        parts.append(f"{_fmt_days(wfh_days)} WFH")
+    summary_text = " · ".join(parts) if parts else "No leave or WFH"
+
+    leave_pct = round((leave_days / working_days) * 100.0, 1) if working_days > 0 else 0.0
+    wfh_pct = round((wfh_days / working_days) * 100.0, 1) if working_days > 0 else 0.0
+
+    return {
+        "working_days_elapsed": working_days,
+        "leave_days": round(leave_days, 2),
+        "wfh_days": round(wfh_days, 2),
+        "leave_pct": leave_pct,
+        "wfh_pct": wfh_pct,
+        "leave_by_type": leave_by_type,
+        "summary_text": summary_text,
     }

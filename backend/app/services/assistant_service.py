@@ -23,7 +23,7 @@ from app.services.access_control import (
     is_head_or_manager,
 )
 from app.services.exceptions import AuthorizationError, NotFoundError
-from app.services.scoring_service import build_intern_score_summary
+from app.services.scoring_service import build_intern_score_summary, get_role_fit_weights
 
 SYSTEM_INSTRUCTION = """You are the InternTrack AI Programme Assistant.
 Rules you MUST follow:
@@ -213,7 +213,11 @@ def get_role_suitability_for_intern(
     summary = build_intern_score_summary(
         db, intern.id, intern.name, include_history=True, mentor_id_filter=mentor_filter
     )
-    return recommend_role_suitability(summary, history_entries=summary.get("history"))
+    return recommend_role_suitability(
+        summary,
+        history_entries=summary.get("history"),
+        role_weights=get_role_fit_weights(db),
+    )
 
 
 def _make_tool_executor(db: Session, user: User):
@@ -258,7 +262,7 @@ def _make_tool_executor(db: Session, user: User):
                     db, i.id, i.name, include_history=False, mentor_id_filter=mentor_filter
                 )
                 for i in scoped_interns
-                if i.status != "upcoming"
+                if i.status != "selected"
             ]
             ranked = rank_interns(summaries)
             if intern_filter:
@@ -266,7 +270,7 @@ def _make_tool_executor(db: Session, user: User):
             return {
                 "interns": [
                     {
-                        "rank": r["rank"] if user.role != "intern" else None,
+                        "rank": r["rank"] if is_head_or_manager(user) else None,
                         "intern_name": r["intern_name"],
                         "overall_average": r["overall_average"],
                         "subtopic_average": r["subtopic_average"],
@@ -427,6 +431,7 @@ def _make_tool_executor(db: Session, user: User):
             return {"early_warnings": compute_early_warnings(db, requesting_user=user)}
 
         if name == "get_role_suitability_recommendation":
+            role_weights = get_role_fit_weights(db)
             recs = []
             for intern in scoped_interns:
                 if intern_filter and intern_filter not in intern.name.lower():
@@ -434,7 +439,11 @@ def _make_tool_executor(db: Session, user: User):
                 summary = build_intern_score_summary(
                     db, intern.id, intern.name, include_history=True, mentor_id_filter=mentor_filter
                 )
-                recs.append(recommend_role_suitability(summary, history_entries=summary.get("history")))
+                recs.append(
+                    recommend_role_suitability(
+                        summary, history_entries=summary.get("history"), role_weights=role_weights
+                    )
+                )
             return {"recommendations": recs}
 
         if name == "compare_interns":
@@ -541,8 +550,8 @@ def ask_assistant(
 def generate_cohort_report(
     db: Session, *, user: User, gemini_adapter: GeminiAdapter
 ) -> dict:
-    if not (is_head_or_manager(user) or user.role == "mentor"):
-        raise AuthorizationError("Cohort reports are not available for this role.")
+    if not is_head_or_manager(user):
+        raise AuthorizationError("Cohort reports are restricted to Manager and Intern Head.")
     prompt = (
         "Prepare a concise, manager-ready progress report across all permitted interns. "
         "Include: (1) cohort size and mentor status, (2) average score per subject (Excel, SQL, Python), "

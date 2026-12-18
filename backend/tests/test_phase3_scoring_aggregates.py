@@ -86,12 +86,12 @@ def test_aggregates_exclude_nulls_select_latest_handle_ties_and_match_everywhere
     assert by_name["Chitra"]["rank"] is None
 
     dash = client.get("/dashboard/summary", headers=auth_headers(head_jwt)).json()
-    assert dash["overall_performance_score"] == 4.5
-    assert dash["mentor_insights"][0]["average_intern_score"] == 4.5
     assert dash["top_performers"][0]["overall_average"] == 4.5
-    # Trends grouped by month (e.g. "Sep 2026", "Oct 2026", "Nov 2026")
-    trend_labels = [t["label"] for t in dash["performance_trends"]]
-    assert trend_labels == ["Sep 2026", "Oct 2026", "Nov 2026"]
+
+    scorecard = client.get("/scoring/scorecard", headers=auth_headers(head_jwt)).json()
+    assert len(scorecard["rows"]) == 3
+    excel_avg = next(s for s in scorecard["subject_averages"] if s["subject"] == "Excel")
+    assert excel_avg["average_score"] == 4.0
 
 
 def test_mentor_scoping_and_phase_isolation_in_aggregates(client):
@@ -124,7 +124,7 @@ def test_mentor_scoping_and_phase_isolation_in_aggregates(client):
         json={
             "intern_id": intern["id"],
             "phase": 1,
-            "scores": [{"subtopic_id": excel_sub["id"], "score": 5, "assessment_date": "2026-09-15"}],
+            "scores": [{"subtopic_id": excel_sub["id"], "score": 5}],
         },
     )
 
@@ -141,15 +141,17 @@ def test_mentor_scoping_and_phase_isolation_in_aggregates(client):
         json={
             "intern_id": intern["id"],
             "phase": 2,
-            "scores": [{"subtopic_id": excel_sub["id"], "score": 3, "assessment_date": "2026-10-15"}],
+            "scores": [{"subtopic_id": excel_sub["id"], "score": 3}],
         },
     )
 
-    # Mentor 2 sees ONLY their own score (3.0), never Mentor 1's (5.0)
+    # Mentor 2 sees ONLY their own score (3.0), never Mentor 1's (5.0), and never ranking/scorecard/dashboard scores
+    m2_intern = client.get(f"/scoring/interns/{intern['id']}", headers=auth_headers(m2_jwt)).json()
+    assert m2_intern["overall_average"] == 3.0
     m2_dash = client.get("/dashboard/summary", headers=auth_headers(m2_jwt)).json()
-    assert m2_dash["overall_performance_score"] == 3.0
-    m2_rank = client.get("/scoring/ranking", headers=auth_headers(m2_jwt)).json()
-    assert m2_rank[0]["overall_average"] == 3.0
+    assert m2_dash["top_performers"] == []
+    assert client.get("/scoring/ranking", headers=auth_headers(m2_jwt)).status_code == 403
+    assert client.get("/scoring/scorecard", headers=auth_headers(m2_jwt)).status_code == 403
 
     # Head sees latest overall (3.0) and can isolate Phase 1 (5.0) vs Phase 2 (3.0)
     head_p1 = client.get(f"/scoring/interns/{intern['id']}?phase=1", headers=auth_headers(head_jwt)).json()

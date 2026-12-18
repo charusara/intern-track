@@ -94,3 +94,15 @@ class AuditLog(Base):
     )
 
     actor = relationship("User", foreign_keys=[actor_id])
+
+
+class AppSetting(Base):
+    """Persistent application configuration such as scoring weights."""
+
+    __tablename__ = "app_settings"
+
+    key: Mapped[str] = mapped_column(String(64), primary_key=True)
+    value_json: Mapped[str] = mapped_column(Text, nullable=False, default="{}")
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False
+    )

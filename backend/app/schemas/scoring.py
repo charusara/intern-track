@@ -31,8 +31,8 @@ class SubtopicResponse(BaseModel):
 
 class SubtopicScoreInput(BaseModel):
     subtopic_id: int
-    score: int = Field(..., ge=0, le=100)
-    max_score: int = Field(default=5, ge=1, le=100)
+    score: int = Field(..., ge=1, le=5)
+    max_score: int = Field(default=5, ge=1, le=5)
     assessment_date: date | None = None
     comment: str = ""
 
@@ -45,8 +45,8 @@ class SubmitSubtopicScoresRequest(BaseModel):
 
 class SubjectScoreInput(BaseModel):
     subject: Literal["Excel", "SQL", "Python"]
-    score: int = Field(..., ge=0, le=100)
-    max_score: int = Field(default=5, ge=1, le=100)
+    score: int = Field(..., ge=1, le=5)
+    max_score: int = Field(default=5, ge=1, le=5)
     assessment_date: date | None = None
     comment: str = ""
 

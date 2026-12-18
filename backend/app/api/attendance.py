@@ -17,7 +17,7 @@ router = APIRouter(prefix="/attendance", tags=["attendance"])
 class LeaveEntryPayload(BaseModel):
     intern_id: int
     date: date
-    leave_type: Literal["sick", "casual", "planned", "college", "other"] = "casual"
+    leave_type: Literal["sick", "casual", "optional", "planned", "college", "other"] = "casual"
     half_day: bool = False
     reason: str = ""
 
@@ -26,6 +26,23 @@ class WfhEntryPayload(BaseModel):
     intern_id: int
     date: date
     notes: str = ""
+
+
+@router.get("/summary")
+def get_summary(
+    batch_id: int | None = Query(default=None),
+    search: str = Query(default=""),
+    status_filter: str | None = Query(default=None, alias="status"),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    return attendance_service.get_attendance_summary(
+        db,
+        requesting_user=current_user,
+        batch_id=batch_id,
+        search=search,
+        status=status_filter,
+    )
 
 
 @router.get("/leaderboard")
@@ -75,7 +92,7 @@ def get_sheet(
 @router.get("/interns/{intern_id}")
 def get_intern_detail(
     intern_id: int,
-    sheet: Literal["leave", "wfh"] = Query(default="leave"),
+    sheet: Literal["all", "leave", "wfh"] = Query(default="leave"),
     month: str | None = Query(default=None),
     period: Literal["this_month", "last_month", "programme_to_date", "custom"] = Query(
         default="this_month"

@@ -45,23 +45,4 @@
   .surface-card {
     @apply rounded-xl border border-border-subtle bg-surface p-4 shadow-card;
   }
-
-  .react-flow {
-    color-scheme: light !important;
-    --xy-background-color-default: transparent;
-    @apply !bg-page;
-  }
-
-  .react-flow__controls-button {
-    @apply !bg-surface !text-ink !border-border-subtle hover:!bg-primary-soft;
-  }
-}
-
-.react-flow,
-.react-flow__renderer,
-.react-flow__background {
-  color-scheme: light !important;
-  --xy-background-color: theme("colors.page") !important;
-  --xy-background-color-default: theme("colors.page") !important;
-  background-color: theme("colors.page") !important;
 }

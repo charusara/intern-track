@@ -23,6 +23,10 @@ services:
         sync: false
       - key: INITIAL_HEAD_EMAIL
         sync: false
+      - key: BOOTSTRAP_USERS
+        sync: false
+      - key: TRAINING_MATERIAL_PATH
+        sync: false
       - key: FRONTEND_URL
         sync: false
       - key: GMAIL_SENDER
@@ -36,4 +40,18 @@ services:
       - key: GEMINI_API_KEY
         sync: false
       - key: JOB_TOKEN
+        sync: false
+
+  - type: web
+    name: interntrack-web
+    runtime: static
+    rootDir: frontend
+    buildCommand: npm install && npm run build
+    staticPublishPath: dist
+    routes:
+      - type: rewrite
+        source: /*
+        destination: /index.html
+    envVars:
+      - key: VITE_API_URL
         sync: false

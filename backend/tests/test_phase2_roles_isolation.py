@@ -112,7 +112,8 @@ def test_mentor_score_isolation_across_phases(client, fakes):
     assert m2_detail["overall_score_average"] is None
 
     m2_dash = client.get("/dashboard/summary", headers=auth_headers(m2_jwt)).json()
-    assert m2_dash["overall_performance_score"] is None
+    assert m2_dash["top_performers"] == []
+    assert client.get("/scoring/ranking", headers=auth_headers(m2_jwt)).status_code == 403
 
     # Head sees all scores and can filter by phase (subtopic average 5.0 drives Excel subject score)
     head_p1 = client.get(

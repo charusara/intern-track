@@ -29,14 +29,23 @@ def test_google_login_allowlist_and_role_enforcement(client):
     forbidden = client.get("/people/users", headers=auth_headers(mentor_jwt))
     assert forbidden.status_code == 403
 
-    # Head deactivates Mentor 1 -> Mentor 1's existing JWT is rejected immediately
-    deact = client.patch(
+    # Deactivating without a mandatory note fails (400)
+    deact_no_note = client.patch(
         f"/people/users/{mentor1_id}",
         headers=auth_headers(head_jwt),
         json={"is_active": False},
     )
+    assert deact_no_note.status_code == 400
+
+    # Head deactivates Mentor 1 with note -> Mentor 1's existing JWT is rejected immediately
+    deact = client.patch(
+        f"/people/users/{mentor1_id}",
+        headers=auth_headers(head_jwt),
+        json={"is_active": False, "note": "Completed mentorship cohort"},
+    )
     assert deact.status_code == 200
     assert deact.json()["is_active"] is False
+    assert deact.json()["deactivation_note"] == "Completed mentorship cohort"
 
     blocked = client.get("/auth/me", headers=auth_headers(mentor_jwt))
     assert blocked.status_code == 403

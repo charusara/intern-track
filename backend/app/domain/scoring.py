@@ -5,12 +5,31 @@ SUBJECTS = ("Excel", "SQL", "Python")
 
 
 def validate_score_value(score: int, max_score: int = 5) -> int:
-    """Ensure every score is an integer from 0 to max_score inclusive."""
-    if not isinstance(score, int) or score < 0 or score > max_score:
+    """Ensure every score is an integer from 1 to max_score inclusive."""
+    if not isinstance(score, int) or score < 1 or score > max_score:
         raise ValueError(
-            f"Score must be an integer between 0 and {max_score}, got {score!r}"
+            f"Score must be an integer between 1 and {max_score}, got {score!r}"
         )
     return score
+
+
+def compute_weighted_total(
+    subject_summaries: list[dict],
+    subject_weights: dict[str, float] | None = None,
+) -> float | None:
+    """Compute weighted score total across assessed subjects on the 1..5 scale."""
+    weights = subject_weights or {"Excel": 0.25, "SQL": 0.40, "Python": 0.35}
+    weighted_sum = 0.0
+    weight_sum = 0.0
+    for s in subject_summaries:
+        eff = s.get("effective_score")
+        w = float(weights.get(s["subject"], 1.0))
+        if eff is not None and w > 0:
+            weighted_sum += float(eff) * w
+            weight_sum += w
+    if weight_sum <= 0:
+        return None
+    return round(weighted_sum / weight_sum, 2)
 
 
 def compute_intern_score_summary(
@@ -154,10 +173,21 @@ def rank_interns(summaries: list[dict]) -> list[dict]:
     return ranked
 
 
-def recommend_role_suitability(summary: dict, history_entries: list[dict] | None = None) -> dict:
+DEFAULT_ROLE_FIT_WEIGHTS: dict[str, dict[str, float]] = {
+    "Data Engineering": {"Excel": 0.10, "SQL": 0.55, "Python": 0.35},
+    "Power BI": {"Excel": 0.55, "SQL": 0.35, "Python": 0.10},
+    "Data Science": {"Excel": 0.15, "SQL": 0.30, "Python": 0.55},
+}
+
+
+def recommend_role_suitability(
+    summary: dict,
+    history_entries: list[dict] | None = None,
+    role_weights: dict[str, dict[str, float]] | None = None,
+) -> dict:
     """Provide explainable department suitability recommendation from verified subject/topic scores.
 
-    Candidate roles: Data Engineering, Power BI, Data Science.
+    Candidate roles default to Data Engineering, Power BI, Data Science and are configurable via app_settings.
     """
     subj_map = {s["subject"]: s for s in summary.get("subject_summaries", [])}
     excel = subj_map.get("Excel", {}).get("effective_score")
@@ -189,12 +219,19 @@ def recommend_role_suitability(summary: dict, history_entries: list[dict] | None
     s = sql or 0.0
     p = python or 0.0
 
-    # Weighted suitability scoring aligned to department skill profiles
-    role_scores = {
-        "Data Engineering": round((0.55 * s) + (0.35 * p) + (0.10 * e), 2),
-        "Power BI": round((0.55 * e) + (0.35 * s) + (0.10 * p), 2),
-        "Data Science": round((0.55 * p) + (0.30 * s) + (0.15 * e), 2),
-    }
+    mapping = role_weights or DEFAULT_ROLE_FIT_WEIGHTS
+    role_scores: dict[str, float] = {}
+    for role_name, rw in mapping.items():
+        we = float(rw.get("Excel", 0.0))
+        ws = float(rw.get("SQL", 0.0))
+        wp = float(rw.get("Python", 0.0))
+        w_sum = we + ws + wp
+        if w_sum > 0:
+            role_scores[role_name] = round(((we * e) + (ws * s) + (wp * p)) / w_sum, 2)
+    if not role_scores:
+        role_scores = {
+            "Data Engineering": round((0.55 * s) + (0.35 * p) + (0.10 * e), 2),
+        }
     best_role = max(role_scores.items(), key=lambda x: x[1])[0]
 
     strengths = [
@@ -228,9 +265,8 @@ def recommend_role_suitability(summary: dict, history_entries: list[dict] | None
         "strengths": strengths,
         "improvement_areas": summary.get("improvement_areas", []),
         "explanation": (
-            f"Recommended for {best_role} based on assessed scores "
-            f"(Excel={excel}, SQL={sql}, Python={python}).{trend_note} "
-            "Advisory recommendation only — final decision rests with the Intern Head."
+            f"Recommended for {best_role} based on Excel {excel}, SQL {sql}, Python {python}.{trend_note} "
+            "Advisory only. The Manager decides."
         ),
     }
 

@@ -157,7 +157,7 @@ USE_CASE_BANK: dict[str, list[tuple[str, str, str]]] = {
 
 def _scope_interns(db: Session, batch_id: int | None) -> list[Intern]:
     interns = InternRepository(db).list_interns(include_inactive=False)
-    eligible = [i for i in interns if i.status in {"active", "upcoming"}]
+    eligible = [i for i in interns if i.status in {"active", "selected"}]
     if batch_id is not None:
         eligible = [i for i in eligible if i.batch_id == batch_id]
     return sorted(eligible, key=lambda x: (x.intern_code or "", x.name.lower()))
@@ -252,6 +252,7 @@ def list_use_cases_and_assignments(
     included_count = sum(1 for u in use_cases if getattr(u, "is_active", True))
     needed_count = len(scoped_interns) + 2 if scoped_interns else 0
 
+    seq_by_id = {u.id: idx for idx, u in enumerate(use_cases, start=1)}
     return {
         "batch_id": batch_id,
         "batch_name": batches.get(batch_id, "All Active Interns") if batch_id else "All Active Interns",
@@ -261,6 +262,7 @@ def list_use_cases_and_assignments(
         "use_cases": [
             {
                 "id": u.id,
+                "seq": seq_by_id.get(u.id, idx),
                 "batch_id": u.batch_id,
                 "technology": u.technology,
                 "code": u.code,
@@ -269,7 +271,7 @@ def list_use_cases_and_assignments(
                 "requirements": u.requirements,
                 "is_active": getattr(u, "is_active", True),
             }
-            for u in use_cases
+            for idx, u in enumerate(use_cases, start=1)
         ],
         "assignments": [
             {
@@ -281,6 +283,7 @@ def list_use_cases_and_assignments(
                 "intern_name": interns[a.intern_id].name if a.intern_id in interns else f"Intern #{a.intern_id}",
                 "intern_email": interns[a.intern_id].email if a.intern_id in interns else "",
                 "use_case_id": a.use_case_id,
+                "use_case_seq": seq_by_id.get(a.use_case_id),
                 "use_case_code": uc_map[a.use_case_id].code if a.use_case_id in uc_map else "",
                 "use_case_title": uc_map[a.use_case_id].title if a.use_case_id in uc_map else "",
                 "assignment_date": a.assignment_date.isoformat(),
@@ -304,7 +307,7 @@ def generate_use_cases_for_technology(
         raise ValueError(f"Unsupported technology: {technology}")
     interns = _scope_interns(db, batch_id)
     if not interns:
-        raise ValueError("No active/upcoming interns found in the selected scope.")
+        raise ValueError("No active/selected interns found in the selected scope.")
 
     target_count = len(interns) + 2
     stmt = select(UseCase).where(UseCase.technology == technology)
@@ -449,7 +452,7 @@ def shuffle_use_cases_preview(
         raise ValueError(f"Unsupported technology: {technology}")
     interns = _scope_interns(db, batch_id)
     if not interns:
-        raise ValueError("No eligible active/upcoming interns found in the selected batch.")
+        raise ValueError("No eligible active/selected interns found in the selected batch.")
 
     stmt = select(UseCase).where(UseCase.technology == technology)
     if batch_id is not None:
@@ -644,7 +647,6 @@ def preview_use_case_emails(
         raise ValueError(f"No confirmed {technology} use-case assignments found to preview.")
     uc_map = {u["id"]: u for u in data["use_cases"]}
     interns = {i.id: i for i in InternRepository(db).list_interns(include_inactive=True)}
-    batches = {b.id: b.name for b in InternRepository(db).list_batches(include_inactive=True)}
 
     previews: list[dict] = []
     for a in data["assignments"]:
@@ -668,8 +670,8 @@ def preview_use_case_emails(
                 if uc_dict.get("requirements")
                 else ""
             )
-            + f"Please submit your completed work before the weekly review.\n\n"
-            f"Best regards,\nInternTrack Team"
+            + "Please submit your completed work before the weekly review.\n\n"
+            "Best regards,\nInternTrack Team"
         )
         previews.append(
             {

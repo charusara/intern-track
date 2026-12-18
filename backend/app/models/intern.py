@@ -25,14 +25,14 @@ class Intern(Base):
         String(255), nullable=False, default="Data & Analytics Intern"
     )
     status: Mapped[str] = mapped_column(
-        String(32), nullable=False, default="active", index=True
-    )  # upcoming | active | on_hold | completed | withdrawn | terminated
+        String(32), nullable=False, default="selected", index=True
+    )  # selected | active | completed | resigned | terminated
     batch_id: Mapped[int] = mapped_column(
         ForeignKey("batches.id", ondelete="SET NULL"), nullable=True, index=True
     )
     department_allocation: Mapped[str] = mapped_column(
         String(64), nullable=True, index=True
-    )  # Data Engineering | Power BI | Data Science (Head-only after 3 months)
+    )  # Data Engineering | Power BI | Data Science (Head/Manager-only after 3 months)
     mentor_id: Mapped[int] = mapped_column(
         ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True
     )
@@ -41,6 +41,8 @@ class Intern(Base):
     )
     start_date: Mapped[date] = mapped_column(Date, nullable=False)
     end_date: Mapped[date] = mapped_column(Date, nullable=True)
+    exit_date: Mapped[date] = mapped_column(Date, nullable=True)
+    exit_note: Mapped[str] = mapped_column(Text, nullable=False, default="")
     notes: Mapped[str] = mapped_column(Text, nullable=False, default="")
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     created_at: Mapped[datetime] = mapped_column(

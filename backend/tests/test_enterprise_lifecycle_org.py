@@ -30,7 +30,7 @@ def test_batches_lifecycle_search_department_allocation_and_rbac(client):
         assert r.status_code == 201
 
     mentor_jwt = client.post("/auth/google", json={"token": "mentor1-token"}).json()["access_token"]
-    intern_jwt = client.post("/auth/google", json={"token": "outsider-token"}).json()["access_token"]
+    assert client.post("/auth/google", json={"token": "outsider-token"}).status_code == 403
 
     # Non-head users cannot create batches or users
     assert (
@@ -123,11 +123,11 @@ def test_batches_lifecycle_search_department_allocation_and_rbac(client):
     assert status_up.status_code == 200
     assert status_up.json()["status"] == "active"
 
-    # Intern role cannot mutate status
+    # Mentor cannot mutate status
     assert (
         client.post(
             f"/people/interns/{intern_b_id}/status",
-            headers=auth_headers(intern_jwt),
+            headers=auth_headers(mentor_jwt),
             json={"status": "completed", "reason": "Self mark"},
         ).status_code
         == 403
@@ -139,9 +139,8 @@ def test_batches_lifecycle_search_department_allocation_and_rbac(client):
     metrics = dash.json()
     assert metrics["total_interns"] == 2
     assert metrics["active_interns"] == 2
-    assert metrics["upcoming_interns"] == 0
+    assert metrics["selected_interns"] == 0
     assert metrics["completed_interns"] == 0
-    assert metrics["assigned_mentors"] == 1
     assert metrics["total_mentors"] == 1
 
     # 6. CSV export works for Head and is forbidden for Mentor

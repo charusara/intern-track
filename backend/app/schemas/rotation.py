@@ -10,6 +10,7 @@ class RotationPreviewRequest(BaseModel):
     period_start: date | None = None
     period_end: date | None = None
     eligible_mentor_ids: list[int] | None = None
+    shuffle_seed: int | None = None
 
 
 class PreviewAssignmentItem(BaseModel):
@@ -18,6 +19,9 @@ class PreviewAssignmentItem(BaseModel):
     intern_code: str | None = None
     mentor_id: int
     mentor_name: str
+    previous_mentor_id: int | None = None
+    previous_mentor_name: str | None = None
+    no_repeated_mentor: bool = True
     source: Literal["shuffled", "edited"] = "shuffled"
     prior_mentor_ids: list[int] = Field(default_factory=list)
 
@@ -33,6 +37,7 @@ class RotationPreviewResponse(BaseModel):
     cohort_batch_id: int | None = None
     period_start: date
     period_end: date
+    shuffle_seed: int | None = None
     assignments: list[PreviewAssignmentItem]
     mentor_loads: list[MentorLoadSummary]
     warnings: list[str] = Field(default_factory=list)
@@ -49,6 +54,7 @@ class RotationApproveRequest(BaseModel):
     cohort_batch_id: int | None = None
     period_start: date | None = None
     period_end: date | None = None
+    shuffle_seed: int | None = None
     assignments: list[ApproveAssignmentItem]
 
 
@@ -79,6 +85,7 @@ class RotationBatchResponse(BaseModel):
     created_by: int
     confirmed_by_name: str | None = None
     confirmed_at: datetime | None = None
+    shuffle_seed: int | None = None
     created_at: datetime
     assignments: list[MentorAssignmentOut]
     warnings: list[str] = Field(default_factory=list)

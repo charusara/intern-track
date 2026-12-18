@@ -4,6 +4,7 @@ import {
   CalendarCheck,
   CheckCircle2,
   ChevronDown,
+  ClipboardCheck,
   LayoutDashboard,
   LogOut,
   Menu,
@@ -20,8 +21,10 @@ import { AiAssistantDrawer } from "../features/assistant/AiAssistantDrawer";
 import { NotificationPopover } from "../features/notifications/NotificationPopover";
 import { api } from "../lib/api";
 import { isHeadOrManager, useAuth } from "../lib/auth";
+import { useBatch } from "../lib/batch";
 import type { AppNotification, UserRole } from "../lib/types";
 import { StatusBadge, formatRoleLabel } from "./StatusBadge";
+import { TealSelect } from "./TealSelect";
 
 const ACCESS_RULES: Record<
   UserRole,
@@ -31,7 +34,7 @@ const ACCESS_RULES: Record<
     can: [
       "View and edit all interns, batches, and department allocations",
       "Manage users, roles, and mentor allocations",
-      "View and edit all scores, attendance, leave, and WFH",
+      "View and edit all scores, scorecard, weights, attendance, leave, and WFH",
       "Manage Learning weekly plan, emails, and use cases",
     ],
     cannot: [],
@@ -40,7 +43,7 @@ const ACCESS_RULES: Record<
     can: [
       "View and edit all interns, batches, and department allocations",
       "Manage users, roles, and mentor allocations",
-      "View and edit all scores, attendance, leave, and WFH",
+      "View and edit all scores, scorecard, weights, attendance, leave, and WFH",
       "Manage Learning weekly plan, emails, and use cases",
     ],
     cannot: [],
@@ -48,34 +51,26 @@ const ACCESS_RULES: Record<
   mentor: {
     can: [
       "View assigned mentees only",
-      "View and edit only scores you entered for your mentees",
+      "Enter scores (1–5) and view only your own submitted scores",
       "View attendance, leave, and WFH for your mentees",
       "Use AI Assistant scoped to your mentees",
     ],
     cannot: [
-      "View scores entered by other mentors or prior phases",
+      "View scores entered by other mentors, rankings, or Scorecard totals",
       "Edit attendance, leave, WFH, users, or batches",
       "Access Learning, emails, or use cases",
     ],
   },
   intern: {
-    can: [
-      "View your own profile and mentors",
-      "View your own scores (read-only)",
-      "View your own attendance, leave, and WFH",
-      "Ask AI Assistant about your own progress",
-    ],
-    cannot: [
-      "View other interns or rankings",
-      "Edit scores, attendance, users, or batches",
-      "Access Learning, emails, or use cases",
-    ],
+    can: [],
+    cannot: ["Portal sign-in is disabled for intern accounts"],
   },
 };
 
 export function Layout() {
   const { user, logout } = useAuth();
-  const role: UserRole = (user?.role as UserRole) ?? "intern";
+  const { batches, selectedBatchId, setSelectedBatchId } = useBatch();
+  const role: UserRole = (user?.role as UserRole) ?? "mentor";
   const adminAccess = isHeadOrManager(role);
 
   const [unreadCount, setUnreadCount] = useState(0);
@@ -107,6 +102,7 @@ export function Layout() {
     { to: "/", label: "Dashboard", icon: LayoutDashboard, show: true },
     { to: "/interns", label: "Interns", icon: Users, show: true },
     { to: "/attendance", label: "Attendance", icon: CalendarCheck, show: true },
+    { to: "/scoring", label: "Scoring", icon: ClipboardCheck, show: role !== "intern" },
     { to: "/learning", label: "Learning", icon: BookOpen, show: adminAccess },
   ];
 
@@ -117,11 +113,19 @@ export function Layout() {
     .join("")
     .toUpperCase();
 
-  const perms = ACCESS_RULES[role] ?? ACCESS_RULES.intern;
+  const perms = ACCESS_RULES[role] ?? ACCESS_RULES.mentor;
+
+  const batchOptions = [
+    { value: "", label: "All batches" },
+    ...batches.map((b) => ({
+      value: String(b.id),
+      label: b.is_current ? `${b.name} (Current)` : b.name,
+    })),
+  ];
 
   const sidebarContent = (
     <div className="flex h-full flex-col bg-gradient-to-b from-sidebar-from to-sidebar-to px-3.5 py-4 text-sidebar-light">
-      <div className="mb-4 flex items-center justify-between border-b border-white/10 px-2 pb-3.5">
+      <div className="mb-4 flex shrink-0 items-center justify-between border-b border-white/10 px-2 pb-3.5">
         <div className="flex items-center gap-2.5">
           <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br from-sidebar-accent to-primary text-xs font-bold text-white shadow-sm">
             IT
@@ -141,7 +145,7 @@ export function Layout() {
         </button>
       </div>
 
-      <nav className="flex-1 space-y-1" aria-label="Main navigation">
+      <nav className="flex-1 space-y-1 overflow-y-auto pr-0.5" aria-label="Main navigation">
         <div className="px-3 pb-1 text-[10px] font-semibold uppercase tracking-widest text-sidebar-muted/80">
           Workspace
         </div>
@@ -170,7 +174,7 @@ export function Layout() {
           })}
       </nav>
 
-      <div className="mt-4 border-t border-white/10 pt-3.5 text-xs">
+      <div className="mt-4 shrink-0 border-t border-white/10 pt-3.5 text-xs">
         <div className="mb-2.5 flex items-center gap-2.5">
           <div className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-sidebar-accent/20 text-xs font-bold text-sidebar-accent ring-1 ring-sidebar-accent/40">
             {initials}
@@ -199,11 +203,11 @@ export function Layout() {
   );
 
   return (
-    <div className="flex min-h-screen bg-page text-ink">
-      <aside className="hidden w-60 shrink-0 lg:sticky lg:top-0 lg:block lg:h-screen">
-        {sidebarContent}
-      </aside>
+    <div className="flex h-screen overflow-hidden bg-page text-ink">
+      {/* Fixed/sticky full-height desktop sidebar */}
+      <aside className="hidden h-full w-60 shrink-0 lg:block">{sidebarContent}</aside>
 
+      {/* Mobile slide-out drawer */}
       {mobileNavOpen && (
         <div
           className="fixed inset-0 z-50 flex bg-ink/50 backdrop-blur-[1px] lg:hidden"
@@ -215,8 +219,9 @@ export function Layout() {
         </div>
       )}
 
-      <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-30 flex items-center justify-between gap-2 border-b border-border-subtle bg-surface px-4 py-2 sm:px-6">
+      {/* Main viewport column: sticky topbar + independently scrollable main */}
+      <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
+        <header className="sticky top-0 z-30 flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border-subtle bg-surface px-4 py-2 sm:px-6">
           <div className="flex min-w-0 items-center gap-2.5">
             <button
               type="button"
@@ -232,6 +237,19 @@ export function Layout() {
               </span>
               <span className="hidden text-sm font-bold text-ink min-[440px]:inline">InternTrack</span>
             </div>
+
+            {batches.length > 0 && (
+              <div className="w-44 sm:w-56">
+                <TealSelect
+                  ariaLabel="Batch scope"
+                  compact
+                  value={selectedBatchId !== null ? String(selectedBatchId) : ""}
+                  options={batchOptions}
+                  placeholder="Select batch"
+                  onChange={(v) => setSelectedBatchId(v ? Number(v) : null)}
+                />
+              </div>
+            )}
           </div>
 
           <div className="flex items-center gap-2">
@@ -354,8 +372,10 @@ export function Layout() {
           />
         </header>
 
-        <main className="mx-auto w-full max-w-[1440px] flex-1 px-3.5 py-4 sm:px-6 sm:py-5">
-          <Outlet context={{ openAiAssistant: () => setAiOpen(true) }} />
+        <main className="min-h-0 flex-1 overflow-y-auto px-3.5 py-4 sm:px-6 sm:py-5">
+          <div className="mx-auto w-full max-w-[1440px]">
+            <Outlet context={{ openAiAssistant: () => setAiOpen(true) }} />
+          </div>
         </main>
       </div>
 

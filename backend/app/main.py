@@ -61,7 +61,7 @@ async def _email_scheduler_loop() -> None:
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
-    # Seed default scoring subtopics and Training Material(1).xlsx curriculum if migrated.
+    # Seed default scoring subtopics and curriculum if configured.
     try:
         engine = get_engine()
         inspector = inspect(engine)

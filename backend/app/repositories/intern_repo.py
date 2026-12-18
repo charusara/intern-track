@@ -1,10 +1,10 @@
 from datetime import date
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import delete, func, or_, select
 from sqlalchemy.orm import Session
 
 from app.domain.dates import is_intern_active_in_period, is_intern_active_on
-from app.models.batch import AttendanceRecord, Batch, InternNote
+from app.models.batch import AttendanceRecord, Batch, BatchMentor, InternNote
 from app.models.intern import Intern
 from app.models.user import User
 
@@ -34,26 +34,78 @@ class InternRepository:
         programme_year: int,
         start_date: date,
         end_date: date | None = None,
+        is_current: bool = False,
+        mentor_ids: list[int] | None = None,
     ) -> Batch:
+        if is_current:
+            for existing in self.db.scalars(select(Batch).where(Batch.is_current.is_(True))).all():
+                existing.is_current = False
         batch = Batch(
             name=name.strip(),
             programme_year=programme_year,
             start_date=start_date,
             end_date=end_date,
             is_active=True,
+            is_current=is_current,
         )
         self.db.add(batch)
         self.db.commit()
         self.db.refresh(batch)
+        if mentor_ids:
+            self.set_batch_mentors(batch.id, mentor_ids)
         return batch
 
     def update_batch(self, batch: Batch, **fields) -> Batch:
+        mentor_ids = fields.pop("mentor_ids", None)
+        if fields.get("is_current") is True:
+            for existing in self.db.scalars(
+                select(Batch).where(Batch.is_current.is_(True), Batch.id != batch.id)
+            ).all():
+                existing.is_current = False
         for key, value in fields.items():
             if value is not None:
                 setattr(batch, key, value.strip() if isinstance(value, str) else value)
         self.db.commit()
         self.db.refresh(batch)
+        if mentor_ids is not None:
+            self.set_batch_mentors(batch.id, mentor_ids)
         return batch
+
+    def get_batch_mentor_ids(self, batch_id: int) -> list[int]:
+        rows = list(
+            self.db.scalars(
+                select(BatchMentor.mentor_id).where(BatchMentor.batch_id == batch_id)
+            ).all()
+        )
+        return rows
+
+    def list_batch_mentors_map(self) -> dict[int, list[int]]:
+        out: dict[int, list[int]] = {}
+        for link in self.db.scalars(select(BatchMentor)).all():
+            out.setdefault(link.batch_id, []).append(link.mentor_id)
+        return out
+
+    def list_mentor_batches_map(self) -> dict[int, list[int]]:
+        out: dict[int, list[int]] = {}
+        for link in self.db.scalars(select(BatchMentor)).all():
+            out.setdefault(link.mentor_id, []).append(link.batch_id)
+        return out
+
+    def set_batch_mentors(self, batch_id: int, mentor_ids: list[int]) -> list[int]:
+        self.db.execute(delete(BatchMentor).where(BatchMentor.batch_id == batch_id))
+        unique_ids = list(dict.fromkeys(mentor_ids))
+        for mid in unique_ids:
+            self.db.add(BatchMentor(batch_id=batch_id, mentor_id=mid))
+        self.db.commit()
+        return unique_ids
+
+    def set_mentor_batches(self, mentor_id: int, batch_ids: list[int]) -> list[int]:
+        self.db.execute(delete(BatchMentor).where(BatchMentor.mentor_id == mentor_id))
+        unique_ids = list(dict.fromkeys(batch_ids))
+        for bid in unique_ids:
+            self.db.add(BatchMentor(batch_id=bid, mentor_id=mentor_id))
+        self.db.commit()
+        return unique_ids
 
     # --- Interns ---
     def get_by_id(self, intern_id: int) -> Intern | None:
@@ -168,7 +220,7 @@ class InternRepository:
         return [
             i
             for i in interns
-            if i.status in {"active", "upcoming"}
+            if i.status in {"active", "selected"}
             and is_intern_active_on(i.start_date, i.end_date, i.is_active, on_date)
         ]
 
@@ -179,7 +231,7 @@ class InternRepository:
         return [
             i
             for i in interns
-            if i.status in {"active", "upcoming"}
+            if i.status in {"active", "selected"}
             and (batch_id is None or i.batch_id == batch_id)
             and is_intern_active_in_period(
                 i.start_date, i.end_date, i.is_active, period_start, period_end
@@ -195,13 +247,15 @@ class InternRepository:
         end_date: date | None = None,
         intern_code: str | None = None,
         internship_title: str = "Data & Analytics Intern",
-        status: str = "active",
+        status: str = "selected",
         batch_id: int | None = None,
         department_allocation: str | None = None,
         mentor_id: int | None = None,
         second_mentor_id: int | None = None,
         notes: str = "",
         is_active: bool = True,
+        exit_date: date | None = None,
+        exit_note: str = "",
     ) -> Intern:
         code = intern_code.strip().upper() if intern_code else self.generate_next_code(start_date.year)
         intern = Intern(
@@ -218,6 +272,8 @@ class InternRepository:
             end_date=end_date,
             notes=notes.strip(),
             is_active=is_active,
+            exit_date=exit_date,
+            exit_note=exit_note.strip(),
         )
         self.db.add(intern)
         self.db.commit()
@@ -227,6 +283,7 @@ class InternRepository:
     def update(self, intern: Intern, **fields) -> Intern:
         nullable_keys = {
             "end_date",
+            "exit_date",
             "batch_id",
             "department_allocation",
             "mentor_id",

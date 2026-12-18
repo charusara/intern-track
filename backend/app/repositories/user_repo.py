@@ -53,7 +53,9 @@ class UserRepository:
 
     def update(self, user: User, **fields) -> User:
         for key, value in fields.items():
-            if value is not None:
+            if key == "deactivated_at":
+                setattr(user, key, value)
+            elif value is not None:
                 if key == "email":
                     value = value.strip().lower()
                 elif key == "name":

@@ -23,6 +23,9 @@ from app.schemas.people import (
     InternStatusUpdateRequest,
     InternUpdate,
     PaginatedInternsResponse,
+    PastePeopleImportRequest,
+    PastePeoplePreviewRequest,
+    PersonCreateRequest,
     UserCreate,
     UserResponse,
     UserUpdate,
@@ -61,6 +64,7 @@ def create_user(
         email=body.email,
         name=body.name,
         role=body.role,
+        batch_ids=body.batch_ids,
         actor=actor,
     )
 
@@ -78,6 +82,57 @@ def update_user(
         name=body.name,
         role=body.role,
         is_active=body.is_active,
+        batch_ids=body.batch_ids,
+        note=body.note,
+        actor=actor,
+    )
+
+
+@router.post("/persons", status_code=status.HTTP_201_CREATED)
+def create_person(
+    body: PersonCreateRequest,
+    actor: User = Depends(require_head),
+    db: Session = Depends(get_db),
+):
+    return people_service.create_person(
+        db,
+        role=body.role,
+        name=body.name,
+        email=body.email,
+        batch_id=body.batch_id,
+        batch_ids=body.batch_ids,
+        start_date=body.start_date,
+        end_date=body.end_date,
+        status=body.status,
+        internship_title=body.internship_title,
+        actor=actor,
+    )
+
+
+@router.post("/import/preview")
+def preview_paste_people(
+    body: PastePeoplePreviewRequest,
+    _: User = Depends(require_head),
+    db: Session = Depends(get_db),
+):
+    return people_service.preview_paste_people(
+        db,
+        raw_text=body.raw_text,
+        rows=[r.model_dump() for r in body.rows] if body.rows is not None else None,
+        default_batch_id=body.default_batch_id,
+    )
+
+
+@router.post("/import", status_code=status.HTTP_201_CREATED)
+def import_paste_people(
+    body: PastePeopleImportRequest,
+    actor: User = Depends(require_head),
+    db: Session = Depends(get_db),
+):
+    return people_service.import_paste_people(
+        db,
+        rows=[r.model_dump() for r in body.rows],
+        default_batch_id=body.default_batch_id,
         actor=actor,
     )
 
@@ -103,6 +158,8 @@ def create_batch(
         programme_year=body.programme_year,
         start_date=body.start_date,
         end_date=body.end_date,
+        is_current=body.is_current,
+        mentor_ids=body.mentor_ids,
         actor=actor,
     )
 
@@ -210,6 +267,8 @@ def create_intern(
         mentor_id=body.mentor_id,
         second_mentor_id=body.second_mentor_id,
         notes=body.notes,
+        exit_date=body.exit_date,
+        exit_note=body.exit_note,
         actor=actor,
     )
 
@@ -232,6 +291,7 @@ def update_intern(
         clear_end_date="end_date" in payload and payload["end_date"] is None,
         intern_code=body.intern_code,
         internship_title=body.internship_title,
+        status=body.status,
         batch_id=body.batch_id,
         clear_batch_id="batch_id" in payload and payload["batch_id"] is None,
         department_allocation=body.department_allocation,
@@ -244,6 +304,9 @@ def update_intern(
         and payload["second_mentor_id"] is None,
         notes=body.notes,
         is_active=body.is_active,
+        exit_date=body.exit_date,
+        exit_note=body.exit_note,
+        reason=body.reason,
         actor=actor,
     )
 
@@ -276,6 +339,8 @@ def update_intern_status(
         new_status=body.status,
         reason=body.reason,
         end_date=body.end_date,
+        exit_date=body.exit_date,
+        exit_note=body.exit_note,
         actor=actor,
     )
 

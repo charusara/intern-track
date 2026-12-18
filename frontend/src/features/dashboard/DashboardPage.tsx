@@ -1,534 +1,341 @@
 import {
-  AlertTriangle,
   Award,
-  CalendarClock,
-  CheckCircle2,
-  Clock,
-  Network,
-  Sparkles,
-  TrendingUp,
+  CalendarDays,
+  Home,
+  ListChecks,
+  Mail,
   UserCheck,
+  UserPlus,
   Users,
 } from "lucide-react";
 import { useEffect, useState } from "react";
-import { Link, useOutletContext } from "react-router-dom";
-import {
-  Bar,
-  BarChart,
-  CartesianGrid,
-  Cell,
-  Legend,
-  Line,
-  LineChart,
-  Pie,
-  PieChart,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from "recharts";
+import { Link } from "react-router-dom";
 import { EmptyState } from "../../components/EmptyState";
-import { StatCard } from "../../components/StatCard";
 import { StatusBadge } from "../../components/StatusBadge";
-import { ApiError, api, formatIstDateTime } from "../../lib/api";
-import { useAuth } from "../../lib/auth";
-import { useChartPalette } from "../../lib/chartTheme";
+import { api } from "../../lib/api";
+import { isHeadOrManager, useAuth } from "../../lib/auth";
+import { useBatch } from "../../lib/batch";
 import type { DashboardSummary } from "../../lib/types";
 import { ProgrammeStructureModal } from "./ProgrammeStructureModal";
 
 export function DashboardPage() {
   const { user } = useAuth();
-  const outletCtx = useOutletContext<{ openAiAssistant?: () => void } | null>();
-  const role = user?.role ?? "intern";
-  const isIntern = role === "intern";
-  const palette = useChartPalette();
+  const { selectedBatchId } = useBatch();
+  const adminAccess = isHeadOrManager(user?.role);
 
-  const [summary, setSummary] = useState<DashboardSummary | null>(null);
-  const [orgModalOpen, setOrgModalOpen] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [data, setData] = useState<DashboardSummary | null>(null);
   const [loading, setLoading] = useState(true);
-
-  async function loadDashboard() {
-    setLoading(true);
-    setError(null);
-    try {
-      const data = await api.get<DashboardSummary>("/dashboard/summary");
-      setSummary(data);
-    } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Failed to load dashboard.");
-    } finally {
-      setLoading(false);
-    }
-  }
+  const [weekListOpen, setWeekListOpen] = useState(false);
 
   useEffect(() => {
-    loadDashboard();
-  }, []);
+    setLoading(true);
+    const qs = selectedBatchId !== null ? `?batch_id=${selectedBatchId}` : "";
+    api
+      .get<DashboardSummary>(`/dashboard/summary${qs}`)
+      .then((res) => setData(res))
+      .catch(() => setData(null))
+      .finally(() => setLoading(false));
+  }, [selectedBatchId]);
 
-  if (loading) {
+  if (loading && !data) {
     return (
-      <div className="space-y-4">
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-7">
-          {Array.from({ length: 7 }).map((_, i) => (
-            <div key={i} className="h-24 animate-pulse rounded-xl bg-surface shadow-card" />
-          ))}
-        </div>
-        <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
-          {Array.from({ length: 6 }).map((_, i) => (
-            <div key={i} className="h-64 animate-pulse rounded-xl bg-surface shadow-card" />
-          ))}
-        </div>
+      <div className="space-y-3">
+        <div className="h-20 animate-pulse rounded-xl bg-surface" />
+        <div className="h-44 animate-pulse rounded-xl bg-surface" />
       </div>
     );
   }
 
-  if (error) {
+  if (!data) {
     return (
-      <div
-        role="alert"
-        className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-danger-border border-l-4 border-l-danger bg-danger-soft px-4 py-3 text-sm text-danger-ink"
-      >
-        <span>{error}</span>
-        <button type="button" className="btn-danger px-3 py-1 text-xs" onClick={loadDashboard}>
-          Retry
-        </button>
-      </div>
+      <EmptyState
+        title="Dashboard unavailable"
+        description="Unable to load batch summary right now."
+      />
     );
   }
 
-  if (!summary) return null;
+  const prog = data.program_progress;
 
-  const statusChartData = [
-    { name: "Active", value: summary.active_interns, color: palette.teal },
-    { name: "Upcoming", value: summary.upcoming_interns, color: palette.blue },
-    { name: "Completed", value: summary.completed_interns, color: palette.slate },
-    { name: "On Hold", value: summary.on_hold_interns, color: palette.amber },
-    {
-      name: "Withdrawn/Term.",
-      value: summary.withdrawn_interns + summary.terminated_interns,
-      color: palette.rose,
-    },
-  ].filter((d) => d.value > 0);
+  const statusChips = [
+    { key: "selected", label: "Selected", count: data.selected_interns, variant: "upcoming" as const },
+    { key: "active", label: "Active", count: data.active_interns, variant: "active" as const },
+    { key: "completed", label: "Completed", count: data.completed_interns, variant: "completed" as const },
+    { key: "resigned", label: "Resigned", count: data.resigned_interns, variant: "danger" as const },
+    { key: "terminated", label: "Terminated", count: data.terminated_interns, variant: "danger" as const },
+  ];
 
-  const subjectChartData = summary.subject_highlights.map((s, idx) => ({
-    subject: s.subject,
-    average: s.average_score ?? 0,
-    assessed: s.assessed_count,
-    color: idx === 0 ? palette.teal : idx === 1 ? palette.blue : palette.cyan,
-  }));
-
-  const mentorChartData = summary.mentor_insights
-    .filter((m) => m.average_intern_score !== null)
-    .map((m) => ({
-      label: `${m.mentor_name} (${m.assigned_interns_count})`,
-      score: m.average_intern_score ?? 0,
-      assessed: m.assessed_interns_count,
-    }));
-
-  const deptColors = [palette.teal, palette.blue, palette.cyan];
-  const leaveColorMap: Record<string, string> = {
-    sick: palette.rose,
-    casual: palette.amber,
-    planned: palette.blue,
-    college: palette.cyan,
-    other: palette.slate,
-  };
-
-  const scoreDelta = summary.score_change_vs_last_month;
-  const scoreHint =
-    scoreDelta !== null && scoreDelta !== undefined
-      ? `${scoreDelta >= 0 ? "+" : ""}${scoreDelta} vs last month`
-      : "Out of 5";
+  const recentCompleted = prog.completed_weeks.slice(-4);
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-start justify-between gap-3">
+      {/* Header */}
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h1 className="text-xl font-bold tracking-tight text-ink sm:text-2xl">
-            {isIntern ? `Welcome, ${user?.name}` : "Programme Dashboard"}
-          </h1>
-          <p className="mt-0.5 text-xs text-ink-muted sm:text-sm">
-            {role === "mentor"
-              ? "Metrics scoped to your assigned interns"
-              : isIntern
-              ? "Your internship overview and performance highlights"
-              : "Cohort overview and performance intelligence"}{" "}
-            · Updated {formatIstDateTime(summary.generated_at)}
+          <h1 className="text-xl font-bold tracking-tight text-ink">Dashboard</h1>
+          <p className="text-xs text-ink-muted">
+            {data.batch_name || "All Batches"} · Programme snapshot
           </p>
         </div>
+        <button
+          type="button"
+          className="btn-secondary px-3 py-1.5 text-xs"
+          onClick={() => setWeekListOpen(true)}
+        >
+          <ListChecks className="h-3.5 w-3.5" />
+          Week list ({prog.total_weeks} weeks)
+        </button>
+      </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            className="btn-secondary px-3 py-1.5 text-xs sm:text-sm"
-            onClick={() => setOrgModalOpen(true)}
+      {/* 1. Compact strip: total interns, total mentors, and interns per status */}
+      <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4 lg:grid-cols-7">
+        <Link
+          to="/interns"
+          className="surface-card flex flex-col justify-between p-3 transition hover:border-primary"
+        >
+          <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
+            <span>Total Interns</span>
+            <Users className="h-3.5 w-3.5 text-primary" />
+          </div>
+          <div className="mt-1 text-2xl font-bold text-ink">{data.total_interns}</div>
+        </Link>
+
+        <div className="surface-card flex flex-col justify-between p-3">
+          <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
+            <span>Total Mentors</span>
+            <UserCheck className="h-3.5 w-3.5 text-primary" />
+          </div>
+          <div className="mt-1 text-2xl font-bold text-ink">{data.total_mentors}</div>
+        </div>
+
+        {statusChips.map((st) => (
+          <Link
+            key={st.key}
+            to={`/interns?status=${st.key}`}
+            className="surface-card flex flex-col justify-between p-3 transition hover:border-primary"
           >
-            <Network className="h-4 w-4 text-primary" />
-            Programme Structure
-          </button>
-          <Link to="/interns" className="btn-secondary px-3 py-1.5 text-xs sm:text-sm">
-            <Users className="h-4 w-4" />
-            View Interns
+            <div className="flex items-center justify-between gap-1">
+              <StatusBadge label={st.label} variant={st.variant} />
+            </div>
+            <div className="mt-1.5 text-xl font-bold text-ink">{st.count}</div>
           </Link>
-          <button
-            type="button"
-            className="btn-primary-gradient px-3 py-1.5 text-xs sm:text-sm"
-            onClick={() => outletCtx?.openAiAssistant?.()}
-          >
-            <Sparkles className="h-4 w-4" />
-            Ask AI Assistant
-          </button>
-        </div>
+        ))}
       </div>
 
-      {/* 7 Compact KPI Cards */}
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-7">
-        <StatCard
-          label="Total Interns"
-          value={summary.total_interns}
-          icon={<Users className="h-4 w-4" />}
-        />
-        <StatCard
-          label="Active"
-          value={summary.active_interns}
-          icon={<CheckCircle2 className="h-4 w-4" />}
-        />
-        <StatCard
-          label="Upcoming"
-          value={summary.upcoming_interns}
-          tone="secondary"
-          icon={<Clock className="h-4 w-4" />}
-        />
-        <StatCard
-          label="Completed"
-          value={summary.completed_interns}
-          tone="cyan"
-          icon={<Award className="h-4 w-4" />}
-        />
-        <StatCard
-          label="Avg Score"
-          value={
-            summary.overall_performance_score !== null
-              ? `${summary.overall_performance_score} / 5`
-              : "N/A"
-          }
-          hint={scoreHint}
-          icon={<TrendingUp className="h-4 w-4" />}
-        />
-        <StatCard
-          label="Attendance"
-          value={summary.attendance_rate !== null ? `${summary.attendance_rate}%` : "N/A"}
-          tone="cyan"
-          icon={<UserCheck className="h-4 w-4" />}
-        />
-        <StatCard
-          label="At-Risk"
-          value={summary.at_risk_count ?? 0}
-          tone={(summary.at_risk_count ?? 0) > 0 ? "rose" : "primary"}
-          hint="Low score / att. / hold"
-          icon={<AlertTriangle className="h-4 w-4" />}
-        />
-      </div>
-
-      {/* Row 1: Intern Status Donut | Subject Averages Bar | Score Trend Line */}
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
-        <div className="surface-card space-y-2">
-          <h2 className="text-sm font-semibold text-ink">Intern Status</h2>
-          {statusChartData.length === 0 ? (
-            <EmptyState title="No interns" description="No status breakdown available." />
-          ) : (
-            <div className="h-56 w-full">
-              <ResponsiveContainer width="100%" height="100%">
-                <PieChart>
-                  <Pie
-                    data={statusChartData}
-                    dataKey="value"
-                    nameKey="name"
-                    innerRadius={48}
-                    outerRadius={76}
-                    paddingAngle={2}
-                  >
-                    {statusChartData.map((entry) => (
-                      <Cell key={entry.name} fill={entry.color} />
-                    ))}
-                  </Pie>
-                  <Tooltip />
-                  <Legend wrapperStyle={{ fontSize: "11px" }} />
-                </PieChart>
-              </ResponsiveContainer>
-            </div>
-          )}
-        </div>
-
-        <div className="surface-card space-y-2">
-          <h2 className="text-sm font-semibold text-ink">Subject Averages (0–5)</h2>
-          {subjectChartData.every((d) => d.assessed === 0) ? (
-            <EmptyState title="No scores yet" description="No subject assessments recorded." />
-          ) : (
-            <div className="h-56 w-full">
-              <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={subjectChartData} margin={{ top: 8, right: 12, left: -16, bottom: 0 }}>
-                  <CartesianGrid strokeDasharray="3 3" stroke={palette.grid} />
-                  <XAxis dataKey="subject" tick={{ fontSize: 11, fill: palette.axis }} />
-                  <YAxis domain={[0, 5]} tick={{ fontSize: 11, fill: palette.axis }} />
-                  <Tooltip />
-                  <Bar dataKey="average" name="Average" radius={[6, 6, 0, 0]}>
-                    {subjectChartData.map((entry) => (
-                      <Cell key={entry.subject} fill={entry.color} />
-                    ))}
-                  </Bar>
-                </BarChart>
-              </ResponsiveContainer>
-            </div>
-          )}
-        </div>
-
-        <div className="surface-card space-y-2">
-          <div className="flex items-center justify-between">
-            <h2 className="text-sm font-semibold text-ink">Score Trend</h2>
-            <span className="text-[11px] text-ink-muted">By month</span>
+      {/* 2. Program Progress */}
+      <div className="surface-card space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <CalendarDays className="h-4 w-4 text-primary" />
+            <h2 className="text-sm font-bold text-ink">
+              Week {prog.current_week_number ?? 1} of {prog.total_weeks}
+            </h2>
+            {prog.this_week_range && (
+              <span className="rounded-full border border-border-subtle bg-surface-subtle px-2.5 py-0.5 text-xs font-medium text-ink-muted">
+                {prog.this_week_range}
+              </span>
+            )}
           </div>
-          {summary.performance_trends.length === 0 ? (
-            <EmptyState title="No trend data" description="No dated scores recorded yet." />
-          ) : (
-            <div className="h-56 w-full">
-              <ResponsiveContainer width="100%" height="100%">
-                <LineChart
-                  data={summary.performance_trends}
-                  margin={{ top: 8, right: 14, left: -16, bottom: 0 }}
-                >
-                  <CartesianGrid strokeDasharray="3 3" stroke={palette.grid} />
-                  <XAxis dataKey="label" tick={{ fontSize: 11, fill: palette.axis }} />
-                  <YAxis domain={[0, 5]} tick={{ fontSize: 11, fill: palette.axis }} />
-                  <Tooltip />
-                  <Line
-                    type="monotone"
-                    dataKey="average_score"
-                    name="Avg Score"
-                    stroke={palette.teal}
-                    strokeWidth={2.5}
-                    dot={{ r: 4, fill: palette.teal }}
-                  />
-                </LineChart>
-              </ResponsiveContainer>
-            </div>
-          )}
-        </div>
-      </div>
 
-      {/* Row 2: Score Distribution | Mentor Performance Insights | Department Split */}
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
-        <div className="surface-card space-y-2">
-          <h2 className="text-sm font-semibold text-ink">Score Distribution</h2>
-          {!summary.score_distribution || summary.score_distribution.every((b) => b.count === 0) ? (
-            <EmptyState title="No distribution" description="No scored interns yet." />
-          ) : (
-            <div className="h-56 w-full">
-              <ResponsiveContainer width="100%" height="100%">
-                <BarChart
-                  data={summary.score_distribution}
-                  margin={{ top: 8, right: 12, left: -18, bottom: 0 }}
-                >
-                  <CartesianGrid strokeDasharray="3 3" stroke={palette.grid} />
-                  <XAxis dataKey="band" tick={{ fontSize: 11, fill: palette.axis }} />
-                  <YAxis allowDecimals={false} tick={{ fontSize: 11, fill: palette.axis }} />
-                  <Tooltip />
-                  <Bar dataKey="count" name="Interns" fill={palette.blue} radius={[6, 6, 0, 0]} />
-                </BarChart>
-              </ResponsiveContainer>
-            </div>
-          )}
-        </div>
-
-        <div className="surface-card space-y-2">
-          <h2 className="text-sm font-semibold text-ink">Mentor Performance Insights</h2>
-          {mentorChartData.length === 0 ? (
-            <EmptyState title="No mentor data" description="No mentor-scored interns yet." />
-          ) : (
-            <div className="h-56 w-full">
-              <ResponsiveContainer width="100%" height="100%">
-                <BarChart
-                  data={mentorChartData}
-                  layout="vertical"
-                  margin={{ top: 4, right: 16, left: 20, bottom: 0 }}
-                >
-                  <CartesianGrid strokeDasharray="3 3" stroke={palette.grid} />
-                  <XAxis type="number" domain={[0, 5]} tick={{ fontSize: 11, fill: palette.axis }} />
-                  <YAxis
-                    type="category"
-                    dataKey="label"
-                    width={120}
-                    tick={{ fontSize: 11, fill: palette.axis }}
-                  />
-                  <Tooltip />
-                  <Bar dataKey="score" name="Mentees Avg" fill={palette.teal} radius={[0, 6, 6, 0]} />
-                </BarChart>
-              </ResponsiveContainer>
-            </div>
-          )}
-        </div>
-
-        <div className="surface-card space-y-2">
-          <div className="flex items-center justify-between">
-            <h2 className="text-sm font-semibold text-ink">Department Split</h2>
-            <span className="text-[11px] text-ink-muted">After 3 months</span>
+          <div className="flex flex-wrap items-center gap-3 text-xs text-ink-muted">
+            <span className="inline-flex items-center gap-1">
+              <Mail className="h-3.5 w-3.5 text-primary" />
+              Next email: <strong className="text-ink">{prog.next_email_date || "—"}</strong>
+            </span>
+            <span className="rounded-md border border-border-subtle bg-surface-subtle px-2 py-0.5 font-medium text-ink">
+              Today: {prog.today_on_leave} on leave, {prog.today_wfh} WFH
+            </span>
           </div>
-          {!summary.department_split || summary.department_split.length === 0 ? (
-            <EmptyState
-              title="No allocations yet"
-              description="Departments are assigned after 3 months."
-            />
-          ) : (
-            <div className="h-56 w-full">
-              <ResponsiveContainer width="100%" height="100%">
-                <PieChart>
-                  <Pie
-                    data={summary.department_split}
-                    dataKey="count"
-                    nameKey="department"
-                    innerRadius={45}
-                    outerRadius={74}
-                    paddingAngle={2}
-                  >
-                    {summary.department_split.map((entry, idx) => (
-                      <Cell key={entry.department} fill={deptColors[idx % deptColors.length]} />
-                    ))}
-                  </Pie>
-                  <Tooltip />
-                  <Legend wrapperStyle={{ fontSize: "11px" }} />
-                </PieChart>
-              </ResponsiveContainer>
-            </div>
-          )}
-        </div>
-      </div>
-
-      {/* Row 3: Attendance (Lowest 10 + Leave by Type) | Top Performers | Upcoming Completions */}
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
-        <div className="surface-card space-y-3">
-          <div className="flex items-center justify-between">
-            <h2 className="text-sm font-semibold text-ink">Attendance & Leave</h2>
-            <Link to="/attendance" className="text-xs font-semibold text-primary hover:underline">
-              Open sheet
-            </Link>
-          </div>
-          {!summary.lowest_attendance || summary.lowest_attendance.length === 0 ? (
-            <p className="text-xs text-ink-muted">No attendance records yet.</p>
-          ) : (
-            <div className="h-44 w-full">
-              <ResponsiveContainer width="100%" height="100%">
-                <BarChart
-                  data={summary.lowest_attendance}
-                  margin={{ top: 4, right: 8, left: -18, bottom: 0 }}
-                >
-                  <CartesianGrid strokeDasharray="3 3" stroke={palette.grid} />
-                  <XAxis
-                    dataKey="intern_name"
-                    tick={{ fontSize: 9, fill: palette.axis }}
-                    tickFormatter={(v: string) => v.split(" ")[0]}
-                  />
-                  <YAxis domain={[0, 100]} tick={{ fontSize: 10, fill: palette.axis }} />
-                  <Tooltip />
-                  <Bar dataKey="attendance_percentage" name="Attendance %" fill={palette.cyan} radius={[4, 4, 0, 0]} />
-                </BarChart>
-              </ResponsiveContainer>
-            </div>
-          )}
-
-          {summary.leave_by_type && summary.leave_by_type.length > 0 && (
-            <div className="border-t border-border-subtle pt-2">
-              <div className="mb-1 text-[11px] font-semibold text-ink-muted">Leave Days by Type</div>
-              <div className="h-32 w-full">
-                <ResponsiveContainer width="100%" height="100%">
-                  <PieChart>
-                    <Pie
-                      data={summary.leave_by_type}
-                      dataKey="days"
-                      nameKey="type"
-                      innerRadius={26}
-                      outerRadius={46}
-                    >
-                      {summary.leave_by_type.map((entry) => (
-                        <Cell
-                          key={entry.key}
-                          fill={leaveColorMap[entry.key] || palette.slate}
-                        />
-                      ))}
-                    </Pie>
-                    <Tooltip />
-                    <Legend wrapperStyle={{ fontSize: "10px" }} />
-                  </PieChart>
-                </ResponsiveContainer>
-              </div>
-            </div>
-          )}
         </div>
 
-        {!isIntern && (
-          <div className="surface-card space-y-3">
-            <h2 className="text-sm font-semibold text-ink">Top Performing Interns</h2>
-            {summary.top_performers.length === 0 ? (
-              <p className="text-xs text-ink-muted">No assessed interns yet.</p>
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+          <div className="rounded-lg border border-border-subtle bg-surface-subtle p-3">
+            <div className="text-[11px] font-semibold uppercase tracking-wider text-primary-pressed">
+              This Week&apos;s Topics
+            </div>
+            {prog.this_week_topics.length > 0 ? (
+              <ul className="mt-1.5 list-disc space-y-0.5 pl-4 text-xs text-ink">
+                {prog.this_week_topics.map((t) => (
+                  <li key={t}>{t}</li>
+                ))}
+              </ul>
             ) : (
-              <div className="space-y-2.5">
-                {summary.top_performers.map((row) => {
-                  const pct =
-                    row.overall_average !== null ? Math.round((row.overall_average / 5) * 100) : 0;
-                  return (
-                    <div key={row.intern_id} className="space-y-1">
-                      <div className="flex items-center justify-between text-xs">
-                        <div className="flex min-w-0 items-center gap-2">
-                          <StatusBadge label={`#${row.rank ?? "—"}`} variant="info" />
-                          <strong className="truncate text-ink">{row.intern_name}</strong>
-                        </div>
-                        <strong className="shrink-0 text-primary-pressed">
-                          {row.overall_average !== null ? `${row.overall_average} / 5` : "N/A"}
-                        </strong>
-                      </div>
-                      <div className="h-2 overflow-hidden rounded-full border border-border-subtle bg-surface-subtle">
-                        <div
-                          className="h-full rounded-full bg-gradient-to-r from-primary to-cyan-brand"
-                          style={{ width: `${pct}%` }}
-                        />
-                      </div>
+              <p className="mt-1 text-xs text-ink-muted">No content: add or skip in Learning.</p>
+            )}
+          </div>
+
+          <div className="rounded-lg border border-border-subtle bg-surface-subtle p-3">
+            <div className="text-[11px] font-semibold uppercase tracking-wider text-primary-pressed">
+              Weeks Completed ({prog.completed_weeks.length})
+            </div>
+            {recentCompleted.length > 0 ? (
+              <ul className="mt-1.5 space-y-1 text-xs">
+                {recentCompleted.map((w) => (
+                  <li key={w.week_number} className="flex items-center justify-between gap-2">
+                    <span className="truncate font-medium text-ink">
+                      Week {w.week_number}: {w.has_content ? w.title : "No content"}
+                    </span>
+                    <span className="shrink-0 text-ink-muted">{w.date_range}</span>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="mt-1 text-xs text-ink-muted">Programme has not completed Week 1 yet.</p>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* 3. Top 3 by Average Score (Manager & Head only) + Mentors Table */}
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+        {adminAccess && (
+          <div className="surface-card space-y-2.5">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-1.5 text-sm font-bold text-ink">
+                <Award className="h-4 w-4 text-primary" />
+                <span>Top 3 by Average Score</span>
+              </div>
+              <Link to="/scoring" className="text-xs font-medium text-primary hover:underline">
+                View scorecard
+              </Link>
+            </div>
+
+            {data.top_performers.length === 0 ? (
+              <p className="text-xs text-ink-muted">No scored interns in this batch yet.</p>
+            ) : (
+              <div className="divide-y divide-border-subtle">
+                {data.top_performers.map((p) => (
+                  <div
+                    key={p.intern_id}
+                    className="flex items-center justify-between py-2 text-xs"
+                  >
+                    <div className="flex items-center gap-2">
+                      <span className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-primary-soft font-bold text-primary-pressed">
+                        #{p.rank ?? "—"}
+                      </span>
+                      <Link
+                        to={`/interns?open=${p.intern_id}`}
+                        className="font-semibold text-primary-pressed hover:underline"
+                      >
+                        {p.intern_name}
+                      </Link>
                     </div>
-                  );
-                })}
+                    <strong className="text-sm text-ink">
+                      {p.overall_average !== null ? `${p.overall_average} / 5` : "N/A"}
+                    </strong>
+                  </div>
+                ))}
               </div>
             )}
           </div>
         )}
 
-        <div className="surface-card space-y-3">
-          <div className="flex items-center gap-1.5">
-            <CalendarClock className="h-4 w-4 text-primary" />
-            <h2 className="text-sm font-semibold text-ink">Upcoming Completions</h2>
+        <div className={`surface-card space-y-2.5 ${adminAccess ? "" : "lg:col-span-2"}`}>
+          <div className="flex items-center gap-1.5 text-sm font-bold text-ink">
+            <UserPlus className="h-4 w-4 text-primary" />
+            <span>Mentors &amp; Scoring Progress</span>
           </div>
-          {!summary.upcoming_completions || summary.upcoming_completions.length === 0 ? (
-            <p className="text-xs text-ink-muted">No upcoming completions scheduled.</p>
+
+          {data.mentors_summary.length === 0 ? (
+            <p className="text-xs text-ink-muted">No mentors linked to this batch yet.</p>
           ) : (
-            <div className="space-y-2">
-              {summary.upcoming_completions.map((item) => (
-                <div
-                  key={item.intern_id}
-                  className="flex items-center justify-between gap-2 rounded-lg border border-border-subtle bg-surface-subtle px-3 py-2 text-xs"
-                >
-                  <div className="min-w-0">
-                    <div className="truncate font-semibold text-ink">{item.intern_name}</div>
-                    <div className="text-[11px] text-ink-muted">{item.end_date}</div>
-                  </div>
-                  <StatusBadge
-                    label={item.days_left >= 0 ? `${item.days_left}d left` : "Overdue"}
-                    variant={item.days_left < 0 ? "danger" : item.days_left <= 14 ? "warning" : "info"}
-                  />
-                </div>
-              ))}
+            <div className="overflow-x-auto">
+              <table className="w-full border-collapse text-xs">
+                <thead className="bg-table-head text-left text-[11px] font-semibold uppercase tracking-wider text-table-head-ink">
+                  <tr>
+                    <th className="px-2.5 py-1.5">Mentor</th>
+                    <th className="px-2.5 py-1.5">Current Interns</th>
+                    <th className="px-2.5 py-1.5">Scores Pending</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-border-subtle">
+                  {data.mentors_summary.map((m) => (
+                    <tr key={m.mentor_id} className="hover:bg-surface-hover">
+                      <td className="px-2.5 py-2 font-medium text-ink">{m.mentor_name}</td>
+                      <td className="px-2.5 py-2 text-ink">{m.current_interns_count}</td>
+                      <td className="px-2.5 py-2">
+                        <StatusBadge
+                          label={String(m.scores_pending)}
+                          variant={m.scores_pending > 0 ? "warning" : "active"}
+                        />
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
             </div>
           )}
         </div>
       </div>
 
-      <ProgrammeStructureModal open={orgModalOpen} onClose={() => setOrgModalOpen(false)} />
+      {/* 4. Top 3 Most Leave & Top 3 Most WFH (hidden when everyone has 0) */}
+      {(data.top_leave_takers.length > 0 || data.top_wfh_takers.length > 0) && (
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+          {data.top_leave_takers.length > 0 && (
+            <div className="surface-card space-y-2">
+              <div className="flex items-center justify-between">
+                <h2 className="text-sm font-bold text-ink">Top 3 Most Leave Taken</h2>
+                <Link to="/attendance" className="text-xs font-medium text-primary hover:underline">
+                  Attendance
+                </Link>
+              </div>
+              <div className="divide-y divide-border-subtle">
+                {data.top_leave_takers.map((item) => (
+                  <div
+                    key={item.intern_id}
+                    className="flex items-center justify-between py-2 text-xs"
+                  >
+                    <Link
+                      to={`/interns?open=${item.intern_id}`}
+                      className="font-semibold text-primary-pressed hover:underline"
+                    >
+                      {item.intern_name}
+                    </Link>
+                    <StatusBadge label={`${item.days} days`} variant="warning" />
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {data.top_wfh_takers.length > 0 && (
+            <div className="surface-card space-y-2">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-1.5 text-sm font-bold text-ink">
+                  <Home className="h-4 w-4 text-cyan-brand" />
+                  <span>Top 3 Most WFH</span>
+                </div>
+                <Link to="/attendance" className="text-xs font-medium text-primary hover:underline">
+                  Attendance
+                </Link>
+              </div>
+              <div className="divide-y divide-border-subtle">
+                {data.top_wfh_takers.map((item) => (
+                  <div
+                    key={item.intern_id}
+                    className="flex items-center justify-between py-2 text-xs"
+                  >
+                    <Link
+                      to={`/interns?open=${item.intern_id}`}
+                      className="font-semibold text-primary-pressed hover:underline"
+                    >
+                      {item.intern_name}
+                    </Link>
+                    <StatusBadge label={`${item.days} days`} variant="cyan" />
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      <ProgrammeStructureModal
+        open={weekListOpen}
+        onClose={() => setWeekListOpen(false)}
+        batchName={data.batch_name || "Batch Schedule"}
+        weeks={prog.weeks_schedule}
+      />
     </div>
   );
 }

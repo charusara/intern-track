@@ -1,14 +1,9 @@
 """Development-only synthetic sample data seeder for InternTrack.
 
-Creates realistic fictional batches, role users (Head, Mentors, Intern), 25 interns
-across upcoming/active/on_hold/completed/withdrawn/terminated statuses, status history,
-attendance, leave records, intern notes, mentor allocation batches, Excel-driven
-curriculum weeks, sample email recipients, and assessment scores.
-
-Safety rules:
-- Refuses to execute when APP_ENV == "production".
-- Idempotent: re-running skips existing records and never creates duplicates.
-- Safe reset (--reset-dev): deletes only synthetic '@example.com' records, never real data.
+Creates realistic fictional batches, role users (Head, Manager, Mentors, Intern), 25 interns
+across selected/active/completed/resigned statuses, status history, attendance, leave/WFH
+records, intern notes, mentor allocation batches, synthetic curriculum weeks, sample email
+recipients, and assessment scores.
 """
 
 import argparse
@@ -18,7 +13,7 @@ from sqlalchemy import delete, select
 
 from app.config import settings
 from app.database import get_session_factory
-from app.domain.dates import first_working_day_of_february, today_in_tz
+from app.domain.dates import today_in_tz
 from app.models.batch import AttendanceRecord, Batch, InternNote
 from app.models.email_schedule import EmailRecipient
 from app.models.intern import Intern
@@ -36,7 +31,10 @@ from app.repositories.intern_repo import InternRepository
 from app.repositories.lifecycle_repo import LifecycleRepository
 from app.repositories.user_repo import UserRepository
 from app.services import learning_plan_service, rotation_service, scoring_service, use_case_service
-from app.services.curriculum_extractor import seed_workbook_curriculum
+from app.services.curriculum_extractor import (
+    seed_synthetic_demo_curriculum,
+    seed_workbook_curriculum,
+)
 from app.services.seed_service import bootstrap_users_from_config, seed_default_subtopics
 
 SYNTHETIC_NOTE = "[SYNTHETIC SAMPLE DATA]"
@@ -70,18 +68,18 @@ SYNTHETIC_INTERNS = [
     ("INT-2027-014", "Shreya Chatterjee", "shreya.chatterjee@example.com", "Data & Analytics Intern", "active", "BATCH-2", None, "karthik.mentor@example.com", -45, 135),
     ("INT-2027-015", "Siddhant Bansal", "siddhant.bansal@example.com", "Data & Analytics Intern", "active", "BATCH-2", None, "priya.mentor@example.com", -35, 145),
     ("INT-2027-016", "Anjali Krishnan", "anjali.krishnan@example.com", "Data & Analytics Intern", "active", "BATCH-2", None, "sneha.mentor@example.com", -25, 155),
-    # 4 upcoming interns (Batch 2)
-    ("INT-2027-017", "Devansh Gupta", "devansh.gupta@example.com", "Data & Analytics Intern", "upcoming", "BATCH-2", None, "rohan.mentor@example.com", 14, 194),
-    ("INT-2027-018", "Rhea Fernandes", "rhea.fernandes@example.com", "Data & Analytics Intern", "upcoming", "BATCH-2", None, "priya.mentor@example.com", 21, 201),
-    ("INT-2027-019", "Nikhil Sinha", "nikhil.sinha@example.com", "Data & Analytics Intern", "upcoming", "BATCH-2", None, "karthik.mentor@example.com", 28, 208),
-    ("INT-2027-020", "Pooja Hegde", "pooja.hegde@example.com", "Data & Analytics Intern", "upcoming", "BATCH-2", None, "sneha.mentor@example.com", 35, 215),
+    # 4 selected interns (Batch 2)
+    ("INT-2027-017", "Devansh Gupta", "devansh.gupta@example.com", "Data & Analytics Intern", "selected", "BATCH-2", None, "rohan.mentor@example.com", 14, 194),
+    ("INT-2027-018", "Rhea Fernandes", "rhea.fernandes@example.com", "Data & Analytics Intern", "selected", "BATCH-2", None, "priya.mentor@example.com", 21, 201),
+    ("INT-2027-019", "Nikhil Sinha", "nikhil.sinha@example.com", "Data & Analytics Intern", "selected", "BATCH-2", None, "karthik.mentor@example.com", 28, 208),
+    ("INT-2027-020", "Pooja Hegde", "pooja.hegde@example.com", "Data & Analytics Intern", "selected", "BATCH-2", None, "sneha.mentor@example.com", 35, 215),
     # 4 completed interns
     ("INT-2027-021", "Harshvardhan Roy", "harsh.roy@example.com", "Data & Analytics Intern", "completed", "BATCH-1", "Data Engineering", "karthik.mentor@example.com", -210, -30),
     ("INT-2027-022", "Nandita Sen", "nandita.sen@example.com", "Data & Analytics Intern", "completed", "BATCH-1", "Power BI", "sneha.mentor@example.com", -200, -20),
     ("INT-2027-023", "Yashwant Rao", "yashwant.rao@example.com", "Data & Analytics Intern", "completed", "BATCH-1", "Data Science", "rohan.mentor@example.com", -195, -15),
     ("INT-2027-024", "Aishwarya Pillai", "aishwarya.pillai@example.com", "Data & Analytics Intern", "completed", "BATCH-1", "Power BI", "priya.mentor@example.com", -190, -10),
-    # 1 on_hold intern
-    ("INT-2027-025", "Gaurav Tiwari", "gaurav.tiwari@example.com", "Data & Analytics Intern", "on_hold", "BATCH-1", None, "rohan.mentor@example.com", -80, 120),
+    # 1 resigned intern
+    ("INT-2027-025", "Gaurav Tiwari", "gaurav.tiwari@example.com", "Data & Analytics Intern", "resigned", "BATCH-1", None, "rohan.mentor@example.com", -80, -12),
 ]
 
 
@@ -143,21 +141,19 @@ def run_demo_seed() -> None:
     today = today_in_tz(settings.app_timezone)
     db = get_session_factory()()
     try:
-        seed_default_subtopics(db)
-        seed_workbook_curriculum(db)
-
         user_repo = UserRepository(db)
         intern_repo = InternRepository(db)
         lc_repo = LifecycleRepository(db)
 
-        # 1. Batches (no batch code; default 2026 Batch)
-        b1_start = first_working_day_of_february(2027)
+        # 1. Batches (no batch code; default current 2026 Batch)
+        b1_start = today - timedelta(days=56)
+        b2_start = today + timedelta(days=14)
         batch_specs = [
-            ("BATCH-1", "2026 Batch", 2026, b1_start, b1_start + timedelta(days=180)),
-            ("BATCH-2", "Batch 2 (May 2027)", 2027, b1_start + timedelta(days=91), b1_start + timedelta(days=270)),
+            ("BATCH-1", "2026 Batch", 2026, b1_start, b1_start + timedelta(days=180), True),
+            ("BATCH-2", "Batch 2 (2027)", 2027, b2_start, b2_start + timedelta(days=180), False),
         ]
         batch_by_code: dict[str, Batch] = {}
-        for bcode, bname, byear, bs, be in batch_specs:
+        for bcode, bname, byear, bs, be, is_curr in batch_specs:
             b = intern_repo.get_batch_by_name(bname)
             if b is None:
                 b = intern_repo.create_batch(
@@ -165,8 +161,15 @@ def run_demo_seed() -> None:
                     programme_year=byear,
                     start_date=bs,
                     end_date=be,
+                    is_current=is_curr,
                 )
             batch_by_code[bcode] = b
+
+        seed_default_subtopics(db)
+        if seed_workbook_curriculum(db) == 0:
+            seed_synthetic_demo_curriculum(
+                db, batch_start_date=b1_start, programme_year=2026
+            )
 
         # 2. Bootstrap BOOTSTRAP_USERS / INITIAL_HEAD_EMAIL + Dev Role Users
         bootstrap_users_from_config(db)
@@ -191,6 +194,21 @@ def run_demo_seed() -> None:
                     role=role,
                 )
             user_by_email[email] = u
+
+        # Link batch_mentors for all batches cleanly
+        dev_mentor_ids = [
+            user_by_email[m_em].id
+            for m_em in (
+                "rohan.mentor@example.com",
+                "priya.mentor@example.com",
+                "karthik.mentor@example.com",
+                "sneha.mentor@example.com",
+            )
+            if m_em in user_by_email
+        ]
+        for batch_obj in batch_by_code.values():
+            if not intern_repo.get_batch_mentor_ids(batch_obj.id):
+                intern_repo.set_batch_mentors(batch_obj.id, dev_mentor_ids)
 
         admin_actor = user_by_email.get(init_head) or user_by_email["admin.dev@example.com"]
 
@@ -228,6 +246,7 @@ def run_demo_seed() -> None:
             if existing is None:
                 s_date = today + timedelta(days=start_offset)
                 e_date = today + timedelta(days=end_offset)
+                is_exit = status_val in {"completed", "resigned", "terminated"}
                 intern = intern_repo.create(
                     intern_code=code,
                     name=name,
@@ -240,24 +259,30 @@ def run_demo_seed() -> None:
                     start_date=s_date,
                     end_date=e_date,
                     notes=f"{SYNTHETIC_NOTE} Fictional cohort record for demonstration.",
-                    is_active=True,
+                    is_active=status_val in {"selected", "active"},
+                    exit_date=e_date if is_exit else None,
+                    exit_note=(
+                        "Completed 6-month evaluation"
+                        if status_val == "completed"
+                        else ("Accepted external offer" if status_val == "resigned" else "")
+                    ),
                 )
                 lc_repo.add_status_history(
                     intern_id=intern.id,
                     from_status=None,
-                    to_status="upcoming",
+                    to_status="selected",
                     reason="Initial cohort onboarding",
                     changed_by=admin_actor.id,
                 )
-                if status_val != "upcoming":
+                if status_val != "selected":
                     lc_repo.add_status_history(
                         intern_id=intern.id,
-                        from_status="upcoming",
+                        from_status="selected",
                         to_status="active",
                         reason="Started internship cohort",
                         changed_by=admin_actor.id,
                     )
-                if status_val in {"completed", "on_hold"}:
+                if is_exit:
                     lc_repo.add_status_history(
                         intern_id=intern.id,
                         from_status="active",
@@ -265,12 +290,12 @@ def run_demo_seed() -> None:
                         reason=(
                             "Completed 6-month evaluation"
                             if status_val == "completed"
-                            else "Paused temporarily for university semester exams"
+                            else "Accepted external offer"
                         ),
                         changed_by=admin_actor.id,
                     )
                 # Sample attendance (5 working days)
-                if status_val != "upcoming":
+                if status_val != "selected":
                     for d_off in range(1, 6):
                         att_day = today - timedelta(days=d_off)
                         att_st = "absent" if (idx % 7 == 0 and d_off == 3) else "present"
@@ -300,16 +325,18 @@ def run_demo_seed() -> None:
                 batch_interns = [
                     i
                     for i in created_interns
-                    if i.batch_id == batch_obj.id and i.status in {"active", "upcoming"}
+                    if i.batch_id == batch_obj.id and i.status in {"active", "selected"}
                 ]
                 if batch_interns:
+                    rot_start = min(i.start_date for i in batch_interns)
+                    rot_end = max((i.end_date or i.start_date) for i in batch_interns)
                     rotation_service.approve_rotation(
                         db,
                         created_by=admin_actor.id,
                         phase=1,
                         cohort_batch_id=batch_obj.id,
-                        period_start=batch_obj.start_date,
-                        period_end=batch_obj.end_date or (batch_obj.start_date + timedelta(days=90)),
+                        period_start=rot_start,
+                        period_end=rot_end,
                         assignments=[
                             {
                                 "intern_id": i.id,
@@ -329,7 +356,7 @@ def run_demo_seed() -> None:
             sample_subtopics = excel_subs + sql_subs + py_subs
             month_offsets = [95, 65, 35, 12]
             for idx, intern in enumerate(created_interns):
-                if intern.status == "upcoming":
+                if intern.status == "selected":
                     continue
                 mentor_id = intern.mentor_id or admin_actor.id
                 base = 2 + (idx % 4)
@@ -486,7 +513,7 @@ def run_demo_seed() -> None:
             lc_repo.create_notification(
                 category="system",
                 title="Curriculum & Sample Data Ready",
-                message=f"{SYNTHETIC_NOTE} Loaded Training Material(1).xlsx curriculum and 25 interns across Batch 1 and Batch 2.",
+                message=f"{SYNTHETIC_NOTE} Loaded synthetic curriculum and 25 interns across 2026 Batch and Batch 2.",
             )
         if not db.query(AuditLog).count():
             lc_repo.add_audit_log(

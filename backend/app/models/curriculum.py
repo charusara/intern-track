@@ -11,7 +11,7 @@ def utcnow() -> datetime:
 
 
 class LearningWeek(Base):
-    """Curriculum learning week extracted from Training Material(1).xlsx or configured by Head."""
+    """Curriculum learning week configured by Intern Head / Manager or imported from workbook."""
 
     __tablename__ = "learning_weeks"
 
@@ -36,7 +36,7 @@ class LearningWeek(Base):
 
 
 class LearningTopic(Base):
-    """Exact topic row extracted from Training Material(1).xlsx worksheets."""
+    """Curriculum topic row for a learning week."""
 
     __tablename__ = "learning_topics"
 
@@ -82,12 +82,12 @@ class LearningResource(Base):
 
 
 class LearningWorkbook(Base):
-    """Training Material (.xlsx) binary stored in PostgreSQL so Week 1 attachments survive redeploys."""
+    """Curriculum workbook binary stored in PostgreSQL so Week 1 attachments survive redeploys."""
 
     __tablename__ = "learning_workbooks"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    filename: Mapped[str] = mapped_column(String(255), nullable=False, default="Training Material.xlsx")
+    filename: Mapped[str] = mapped_column(String(255), nullable=False, default="InternTrack_Workbook.xlsx")
     content_type: Mapped[str] = mapped_column(
         String(128),
         nullable=False,

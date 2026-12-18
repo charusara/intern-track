@@ -17,10 +17,11 @@ router = APIRouter(prefix="/dashboard", tags=["dashboard"])
 
 @router.get("/summary", response_model=DashboardSummaryResponse)
 def get_summary(
+    batch_id: int | None = Query(default=None),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    return dashboard_service.get_dashboard_summary(db, user=current_user)
+    return dashboard_service.get_dashboard_summary(db, user=current_user, batch_id=batch_id)
 
 
 @router.get("/org-chart")

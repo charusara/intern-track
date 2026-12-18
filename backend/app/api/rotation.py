@@ -37,6 +37,15 @@ def get_hierarchy(
     return rotation_service.get_batch_hierarchy(db)
 
 
+@router.get("/unassigned-status")
+def get_unassigned_status(
+    batch_id: int | None = Query(default=None),
+    _: User = Depends(require_head),
+    db: Session = Depends(get_db),
+):
+    return rotation_service.get_unassigned_status(db, batch_id=batch_id)
+
+
 @router.get("/batches", response_model=list[RotationBatchResponse])
 def list_rotation_batches(
     cohort_batch_id: int | None = Query(default=None),
@@ -59,6 +68,7 @@ def preview_rotation(
         period_start=body.period_start,
         period_end=body.period_end,
         eligible_mentor_ids=body.eligible_mentor_ids,
+        shuffle_seed=body.shuffle_seed,
     )
 
 
@@ -76,6 +86,7 @@ def approve_rotation(
         period_start=body.period_start,
         period_end=body.period_end,
         assignments=[a.model_dump() for a in body.assignments],
+        shuffle_seed=body.shuffle_seed,
     )
 
 

@@ -35,19 +35,20 @@ def test_ai_assistant_role_scoping_no_emails_and_exports(client, fakes):
         },
     )
 
-    # Intern user cannot generate cohort reports (403) and only sees own scope in AI assistant
-    intern_jwt = client.post("/auth/google", json={"token": "outsider-token"}).json()["access_token"]
-    assert (
-        client.post(
-            "/assistant/cohort-report",
-            headers=auth_headers(intern_jwt),
-        ).status_code
-        == 403
-    )
+    # Intern users have no portal login access (403)
+    intern_login = client.post("/auth/google", json={"token": "outsider-token"})
+    assert intern_login.status_code == 403
 
     # Mentor CAN ask AI assistant, strictly scoped to their assigned interns (Sana only, not HiddenPeer)
     fakes["gemini"].last_tool_results.clear()
     m1_jwt = client.post("/auth/google", json={"token": "mentor1-token"}).json()["access_token"]
+    assert (
+        client.post(
+            "/assistant/cohort-report",
+            headers=auth_headers(m1_jwt),
+        ).status_code
+        == 403
+    )
     m_ask = client.post(
         "/assistant/ask",
         headers=auth_headers(m1_jwt),

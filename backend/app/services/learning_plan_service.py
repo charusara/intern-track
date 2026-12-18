@@ -1,4 +1,4 @@
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, timezone
 import html
 import json
 
@@ -20,6 +20,7 @@ from app.services.curriculum_extractor import (
     SHEET_ONLINE_RES,
     SHEET_PRE_INDUCTION,
     SHEET_SQL_PYTHON,
+    check_external_workbook_status,
     render_weekly_material_markdown,
     seed_workbook_curriculum,
 )
@@ -37,7 +38,7 @@ SHEET_DISPLAY_LABELS = {
     "Online Resources": "Online Resources",
 }
 
-DEFAULT_WORKBOOK_FILENAME = "Training Material.xlsx"
+DEFAULT_WORKBOOK_FILENAME = "InternTrack_Workbook.xlsx"
 WORKBOOK_MIME_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 
 
@@ -71,7 +72,7 @@ def _build_default_workbook_bytes(db: Session) -> bytes:
 
 
 def ensure_workbook_stored(db: Session) -> LearningWorkbook:
-    """Ensure a Training Material (.xlsx) file is stored in PostgreSQL."""
+    """Ensure a curriculum (.xlsx) workbook is stored in PostgreSQL."""
     wb = db.scalar(select(LearningWorkbook).order_by(LearningWorkbook.id.desc()))
     if wb is not None:
         return wb
@@ -96,6 +97,7 @@ def get_workbook_info(db: Session) -> dict:
         "filename": wb.filename,
         "file_size": wb.file_size,
         "updated_at": wb.updated_at,
+        "external_source_status": check_external_workbook_status(),
     }
 
 
@@ -141,7 +143,7 @@ def replace_workbook_file(
         entity_type="learning_workbook",
         entity_id=str(wb.id),
         action="replaced",
-        details=f"Replaced Training Material workbook: {wb.filename} ({wb.file_size} bytes)",
+        details=f"Replaced learning workbook: {wb.filename} ({wb.file_size} bytes)",
     )
     return {
         "id": wb.id,
@@ -231,7 +233,7 @@ def _format_week_range(week_start: date | None) -> str:
 
 
 def get_workbook_sheets(db: Session) -> dict:
-    """Return all 4 worksheets of the Training Material workbook directly from PostgreSQL."""
+    """Return all 4 curriculum worksheets directly from PostgreSQL."""
     ensure_curriculum_seeded(db)
     weeks = list(
         db.scalars(
@@ -529,7 +531,7 @@ def list_recipients(db: Session) -> dict:
             "status": i.status,
         }
         for i in interns
-        if i.status in {"active", "upcoming"}
+        if i.status in {"active", "selected"}
     ]
     return {
         "saved_recipients": saved,
@@ -611,7 +613,7 @@ def _default_week_email_content(detail: dict) -> tuple[str, str]:
     topics_block = "\n".join(topic_lines) if topic_lines else "  • Weekly curriculum review"
     sheet_name = _sheet_name_for_week(detail)
     workbook_line = (
-        f"Refer to the sheet '{sheet_name}' in the Training Material workbook attached to this email."
+        f"Refer to the sheet '{sheet_name}' in the curriculum workbook attached to this email."
         if week_num == 1
         else f"Refer to the sheet '{sheet_name}' in the workbook shared in Week 1."
     )

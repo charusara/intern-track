@@ -27,7 +27,7 @@ def test_attendance_leave_college_wfh_present_and_rbac(client, fakes):
             "mentor_id": m1["id"],
         },
     ).json()
-    i2 = client.post(
+    client.post(
         "/people/interns",
         headers=auth_headers(head_jwt),
         json={
@@ -35,7 +35,7 @@ def test_attendance_leave_college_wfh_present_and_rbac(client, fakes):
             "email": "dev@example.com",
             "start_date": "2026-12-01",
         },
-    ).json()
+    )
 
     # Add College Leave + Half-Day Sick Leave + WFH (WFH counts as PRESENT)
     r1 = client.post(
@@ -126,16 +126,10 @@ def test_attendance_leave_college_wfh_present_and_rbac(client, fakes):
         == 403
     )
 
-    # Intern sees only self
-    intern_jwt = client.post("/auth/google", json={"token": "outsider-token"}).json()["access_token"]
-    int_sheet = client.get(
-        "/attendance/sheet?sheet=wfh&month=2026-12", headers=auth_headers(intern_jwt)
-    ).json()
-    assert [r["intern_name"] for r in int_sheet["rows"]] == ["Meera"]
-    assert int_sheet["rows"][0]["cells"]["2026-12-10"]["code"] == "WFH"
-    assert (
-        client.get(
-            f"/attendance/interns/{i2['id']}", headers=auth_headers(intern_jwt)
-        ).status_code
-        == 403
-    )
+    # Intern login is disabled (403); per-intern summary exposes percentages and readable breakdown
+    assert client.post("/auth/google", json={"token": "outsider-token"}).status_code == 403
+    att_sum = client.get("/attendance/summary", headers=auth_headers(m1_jwt)).json()
+    assert [r["intern_name"] for r in att_sum["rows"]] == ["Meera"]
+    assert att_sum["rows"][0]["leave_days"] == 1.5
+    assert att_sum["rows"][0]["wfh_days"] == 1.0
+    assert "WFH" in att_sum["rows"][0]["summary_text"]
