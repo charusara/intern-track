@@ -1,0 +1,17 @@
+name: Weekly Learning Plan Email
+
+on:
+  schedule:
+    # 04:00 UTC on Friday = 09:30 IST on Friday
+    - cron: "0 4 * * 5"
+  workflow_dispatch:
+
+jobs:
+  weekly-email:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Dispatch scheduled weekly learning-plan emails
+        run: |
+          curl --fail-with-body -X POST "${{ secrets.BACKEND_URL }}/jobs/dispatch-emails" \
+            -H "X-Job-Token: ${{ secrets.JOB_TOKEN }}" \
+            -H "Content-Type: application/json"

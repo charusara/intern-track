@@ -1,0 +1,1063 @@
+from datetime import date, datetime, timedelta, timezone
+import html
+import json
+
+from sqlalchemy import select, update
+from sqlalchemy.orm import Session, selectinload
+
+from app.adapters.gmail import GmailAdapter
+from app.domain.dates import compute_week_working_dates, first_working_day_of_february
+from app.models.batch import Batch
+from app.models.curriculum import LearningResource, LearningTopic, LearningWeek, LearningWorkbook
+from app.models.email_schedule import EmailDeliveryLog, EmailRecipient, EmailSchedule
+from app.models.user import User
+from app.repositories.intern_repo import InternRepository
+from app.repositories.lifecycle_repo import LifecycleRepository
+from app.repositories.user_repo import UserRepository
+from app.services import export_service
+from app.services.curriculum_extractor import (
+    SHEET_DATA_FUND,
+    SHEET_ONLINE_RES,
+    SHEET_PRE_INDUCTION,
+    SHEET_SQL_PYTHON,
+    render_weekly_material_markdown,
+    seed_workbook_curriculum,
+)
+from app.services.exceptions import ConflictError, NotFoundError
+from app.services.xlsx_builder import build_xlsx_bytes
+
+MAX_EMAIL_RETRIES = 3
+
+SHEET_DISPLAY_LABELS = {
+    SHEET_PRE_INDUCTION: "Pre-Induction",
+    SHEET_SQL_PYTHON: "SQL & Python",
+    SHEET_DATA_FUND: "Data Fundamentals",
+    "Data Fundamentals": "Data Fundamentals",
+    SHEET_ONLINE_RES: "Online Resources",
+    "Online Resources": "Online Resources",
+}
+
+DEFAULT_WORKBOOK_FILENAME = "Training Material.xlsx"
+WORKBOOK_MIME_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+
+
+def _build_default_workbook_bytes(db: Session) -> bytes:
+    """Build a multi-sheet .xlsx workbook directly from seeded curriculum rows."""
+    sheets_data = get_workbook_sheets(db)["sheets"]
+    built: list[tuple[str, list[list[str]]]] = []
+    for s in sheets_data:
+        if s["key"] == "online_resource":
+            rows = [["Technology", "Topic", "Sub-Topics", "Reference Links"]]
+            for r in s["rows"]:
+                rows.append([
+                    r["technology"],
+                    r["topic"],
+                    r.get("sub_topics", ""),
+                    "\n".join(r.get("links", [])),
+                ])
+        else:
+            rows = [["Week", "Technology", "Topic", "Sub-Topics", "Comments", "Reference Links"]]
+            for r in s["rows"]:
+                rows.append([
+                    f"Week {r['week_number']}" if r.get("week_number") else "",
+                    r["technology"],
+                    r["topic"],
+                    r.get("sub_topics", ""),
+                    r.get("comments", ""),
+                    "\n".join(r.get("links", [])),
+                ])
+        built.append((s["display_name"], rows))
+    return build_xlsx_bytes(built)
+
+
+def ensure_workbook_stored(db: Session) -> LearningWorkbook:
+    """Ensure a Training Material (.xlsx) file is stored in PostgreSQL."""
+    wb = db.scalar(select(LearningWorkbook).order_by(LearningWorkbook.id.desc()))
+    if wb is not None:
+        return wb
+    xlsx_bytes = _build_default_workbook_bytes(db)
+    wb = LearningWorkbook(
+        filename=DEFAULT_WORKBOOK_FILENAME,
+        content_type=WORKBOOK_MIME_TYPE,
+        file_bytes=xlsx_bytes,
+        file_size=len(xlsx_bytes),
+    )
+    db.add(wb)
+    db.commit()
+    db.refresh(wb)
+    return wb
+
+
+def get_workbook_info(db: Session) -> dict:
+    ensure_curriculum_seeded(db)
+    wb = ensure_workbook_stored(db)
+    return {
+        "id": wb.id,
+        "filename": wb.filename,
+        "file_size": wb.file_size,
+        "updated_at": wb.updated_at,
+    }
+
+
+def get_workbook_file(db: Session) -> tuple[str, bytes, str]:
+    ensure_curriculum_seeded(db)
+    wb = ensure_workbook_stored(db)
+    return wb.filename, bytes(wb.file_bytes), wb.content_type
+
+
+def replace_workbook_file(
+    db: Session,
+    *,
+    filename: str,
+    content_type: str,
+    file_bytes: bytes,
+    actor: User,
+) -> dict:
+    if not file_bytes:
+        raise ValueError("Uploaded workbook file is empty.")
+    if not filename.lower().endswith(".xlsx"):
+        raise ValueError("Workbook must be an .xlsx file.")
+    wb = db.scalar(select(LearningWorkbook).order_by(LearningWorkbook.id.desc()))
+    if wb is None:
+        wb = LearningWorkbook(
+            filename=filename,
+            content_type=content_type or WORKBOOK_MIME_TYPE,
+            file_bytes=file_bytes,
+            file_size=len(file_bytes),
+            uploaded_by=actor.id,
+        )
+        db.add(wb)
+    else:
+        wb.filename = filename
+        wb.content_type = content_type or WORKBOOK_MIME_TYPE
+        wb.file_bytes = file_bytes
+        wb.file_size = len(file_bytes)
+        wb.uploaded_by = actor.id
+    db.commit()
+    db.refresh(wb)
+    LifecycleRepository(db).add_audit_log(
+        actor_id=actor.id,
+        actor_email=actor.email,
+        entity_type="learning_workbook",
+        entity_id=str(wb.id),
+        action="replaced",
+        details=f"Replaced Training Material workbook: {wb.filename} ({wb.file_size} bytes)",
+    )
+    return {
+        "id": wb.id,
+        "filename": wb.filename,
+        "file_size": wb.file_size,
+        "updated_at": wb.updated_at,
+    }
+
+
+def ensure_curriculum_seeded(db: Session) -> None:
+    seed_workbook_curriculum(db)
+
+
+def list_weeks(db: Session, *, batch_id: int | None = None) -> list[dict]:
+    ensure_curriculum_seeded(db)
+    batch: Batch | None = db.get(Batch, batch_id) if batch_id is not None else None
+    if batch is None:
+        batch = db.scalar(select(Batch).where(Batch.is_active.is_(True)).order_by(Batch.id.asc()))
+
+    weeks = list(
+        db.scalars(
+            select(LearningWeek)
+            .options(selectinload(LearningWeek.topics))
+            .order_by(LearningWeek.week_number.asc())
+        ).all()
+    )
+    sched_stmt = (
+        select(EmailSchedule)
+        .where(EmailSchedule.schedule_type == "weekly")
+        .order_by(EmailSchedule.id.desc())
+    )
+    if batch is not None and batch_id is not None:
+        sched_stmt = sched_stmt.where(
+            (EmailSchedule.batch_id == batch.id) | (EmailSchedule.batch_id.is_(None))
+        )
+    schedules = list(db.scalars(sched_stmt).all())
+    latest_sched_by_week: dict[int, EmailSchedule] = {}
+    for s in schedules:
+        if s.week_id is not None and s.week_id not in latest_sched_by_week:
+            latest_sched_by_week[s.week_id] = s
+
+    anchor_date = batch.start_date if batch is not None else None
+    prog_year = batch.programme_year if batch is not None else None
+
+    result: list[dict] = []
+    for w in weeks:
+        sched = latest_sched_by_week.get(w.id)
+        cal = (
+            compute_week_working_dates(anchor_date, w.week_number)
+            if anchor_date is not None
+            else (
+                compute_week_working_dates(w.week_start_date, 1)
+                if w.week_start_date
+                else None
+            )
+        )
+        eff_week_start = cal["week_start_date"] if cal else w.week_start_date
+        default_sched = cal["default_schedule_utc"] if cal else None
+        result.append(
+            {
+                "id": w.id,
+                "week_number": w.week_number,
+                "title": w.title,
+                "programme_year": prog_year or w.programme_year,
+                "week_start_date": eff_week_start,
+                "technologies": w.technologies,
+                "topics_count": len(w.topics),
+                "is_published": w.is_published,
+                "scheduled_email_at": sched.scheduled_for if sched else default_sched,
+                "email_status": sched.status if sched else "not_scheduled",
+                "schedule_id": sched.id if sched else None,
+            }
+        )
+    return result
+
+
+def _format_week_range(week_start: date | None) -> str:
+    if not week_start:
+        return ""
+    cal = compute_week_working_dates(week_start, 1)
+    days = cal.get("working_days") or [week_start]
+    start_d = days[0]
+    end_d = cal.get("week_end_date") or days[-1]
+    if start_d.month == end_d.month:
+        return f"{start_d.strftime('%d')}–{end_d.strftime('%d %b')}"
+    return f"{start_d.strftime('%d %b')}–{end_d.strftime('%d %b')}"
+
+
+def get_workbook_sheets(db: Session) -> dict:
+    """Return all 4 worksheets of the Training Material workbook directly from PostgreSQL."""
+    ensure_curriculum_seeded(db)
+    weeks = list(
+        db.scalars(
+            select(LearningWeek)
+            .options(selectinload(LearningWeek.topics).selectinload(LearningTopic.resources))
+            .order_by(LearningWeek.week_number.asc())
+        ).all()
+    )
+    all_resources = list(
+        db.scalars(
+            select(LearningResource).order_by(LearningResource.id.asc())
+        ).all()
+    )
+
+    pre_induction_rows: list[dict] = []
+    sql_python_rows: list[dict] = []
+    data_fund_rows: list[dict] = []
+
+    for w in weeks:
+        wk_range = _format_week_range(w.week_start_date)
+        for t in sorted(w.topics, key=lambda x: (x.display_order, x.id)):
+            links = [r.url for r in t.resources if r.url]
+            row = {
+                "id": t.id,
+                "week_number": w.week_number,
+                "timeline": wk_range or f"Week {w.week_number}",
+                "technology": t.technology,
+                "topic": t.topic_name,
+                "sub_topics": t.subtopics_text,
+                "comments": t.comments,
+                "links": links,
+            }
+            if t.source_sheet == SHEET_PRE_INDUCTION:
+                pre_induction_rows.append(row)
+            elif t.source_sheet in {SHEET_DATA_FUND, "Data Fundamentals"}:
+                data_fund_rows.append(row)
+            else:
+                sql_python_rows.append(row)
+
+    online_grouped: dict[tuple[str, str, str], list[str]] = {}
+    for res in all_resources:
+        if res.source_sheet not in {SHEET_ONLINE_RES, "Online Resources"}:
+            continue
+        key = (res.technology, res.topic_name, res.subtopics_text)
+        bucket = online_grouped.setdefault(key, [])
+        if res.url and res.url not in bucket:
+            bucket.append(res.url)
+
+    online_resource_rows = [
+        {
+            "id": idx,
+            "technology": tech,
+            "topic": topic,
+            "sub_topics": sub,
+            "links": urls,
+        }
+        for idx, ((tech, topic, sub), urls) in enumerate(online_grouped.items(), start=1)
+    ]
+
+    return {
+        "sheets": [
+            {
+                "key": "pre_induction",
+                "name": SHEET_PRE_INDUCTION,
+                "display_name": "Pre-Induction",
+                "rows": pre_induction_rows,
+            },
+            {
+                "key": "sql_python",
+                "name": SHEET_SQL_PYTHON,
+                "display_name": "SQL & Python",
+                "rows": sql_python_rows,
+            },
+            {
+                "key": "data_fundamentals",
+                "name": SHEET_DATA_FUND,
+                "display_name": "Data Fundamentals",
+                "rows": data_fund_rows,
+            },
+            {
+                "key": "online_resource",
+                "name": SHEET_ONLINE_RES,
+                "display_name": "Online Resources",
+                "rows": online_resource_rows,
+            },
+        ]
+    }
+
+
+def _format_week_detail(db: Session, week: LearningWeek) -> dict:
+    topics = sorted(week.topics, key=lambda t: (t.display_order, t.id))
+    working_days: list[date] = []
+    if week.week_start_date:
+        working_days = compute_week_working_dates(week.week_start_date, 1)["working_days"]
+
+    schedules = list(
+        db.scalars(
+            select(EmailSchedule)
+            .where(EmailSchedule.week_id == week.id)
+            .order_by(EmailSchedule.id.desc())
+        ).all()
+    )
+
+    return {
+        "id": week.id,
+        "week_number": week.week_number,
+        "title": week.title,
+        "programme_year": week.programme_year,
+        "week_start_date": week.week_start_date,
+        "working_days": working_days,
+        "technologies": week.technologies,
+        "learning_objectives": week.learning_objectives,
+        "study_instructions": week.study_instructions,
+        "material_markdown": week.material_markdown,
+        "is_published": week.is_published,
+        "updated_at": week.updated_at,
+        "topics": [
+            {
+                "id": t.id,
+                "source_sheet": t.source_sheet,
+                "technology": t.technology,
+                "topic_name": t.topic_name,
+                "subtopics_text": t.subtopics_text,
+                "comments": t.comments,
+                "display_order": t.display_order,
+                "resources": [
+                    {"id": r.id, "title": r.title, "url": r.url}
+                    for r in t.resources
+                    if r.url
+                ],
+            }
+            for t in topics
+        ],
+        "schedules": [_serialize_schedule(db, s) for s in schedules],
+    }
+
+
+def get_week_detail(db: Session, *, week_number: int) -> dict:
+    ensure_curriculum_seeded(db)
+    week = db.scalar(
+        select(LearningWeek)
+        .options(selectinload(LearningWeek.topics).selectinload(LearningTopic.resources))
+        .where(LearningWeek.week_number == week_number)
+    )
+    if week is None:
+        raise NotFoundError(f"Learning week {week_number} not found.")
+    return _format_week_detail(db, week)
+
+
+def update_week(
+    db: Session,
+    *,
+    week_number: int,
+    actor: User | None = None,
+    **fields,
+) -> dict:
+    week = db.scalar(
+        select(LearningWeek)
+        .options(selectinload(LearningWeek.topics).selectinload(LearningTopic.resources))
+        .where(LearningWeek.week_number == week_number)
+    )
+    if week is None:
+        raise NotFoundError(f"Learning week {week_number} not found.")
+    for key, value in fields.items():
+        if value is not None:
+            setattr(week, key, value)
+    db.commit()
+    db.refresh(week)
+    if actor:
+        LifecycleRepository(db).add_audit_log(
+            actor_id=actor.id,
+            actor_email=actor.email,
+            entity_type="learning_week",
+            entity_id=str(week.week_number),
+            action="updated",
+            details=f"Updated Week {week.week_number} material (published={week.is_published})",
+        )
+    return _format_week_detail(db, week)
+
+
+def recalculate_calendar(
+    db: Session,
+    *,
+    batch_id: int | None = None,
+    programme_year: int | None = None,
+    batch_start_date: date,
+    actor: User | None = None,
+) -> list[dict]:
+    """Update the selected batch start date and recompute working-day week start dates."""
+    ensure_curriculum_seeded(db)
+    batch: Batch | None = db.get(Batch, batch_id) if batch_id is not None else None
+    if batch is None and batch_id is None:
+        batch = db.scalar(select(Batch).where(Batch.is_active.is_(True)).order_by(Batch.id.asc()))
+
+    eff_year = programme_year or (batch.programme_year if batch else batch_start_date.year)
+    anchor = batch_start_date or first_working_day_of_february(eff_year)
+    if batch is not None:
+        batch.start_date = anchor
+        if programme_year is not None:
+            batch.programme_year = programme_year
+
+    weeks = list(
+        db.scalars(
+            select(LearningWeek)
+            .options(selectinload(LearningWeek.topics).selectinload(LearningTopic.resources))
+            .order_by(LearningWeek.week_number.asc())
+        ).all()
+    )
+    for w in weeks:
+        cal = compute_week_working_dates(anchor, w.week_number)
+        w.programme_year = eff_year
+        w.week_start_date = cal["week_start_date"]
+        topics_tuple = [
+            (
+                t.technology,
+                t.topic_name,
+                t.subtopics_text,
+                t.comments,
+                [r.url for r in t.resources if r.url],
+            )
+            for t in sorted(w.topics, key=lambda x: (x.display_order, x.id))
+        ]
+        w.material_markdown = render_weekly_material_markdown(
+            week_number=w.week_number,
+            title=w.title,
+            week_start_date=cal["week_start_date"],
+            technologies=w.technologies,
+            objectives=w.learning_objectives,
+            instructions=w.study_instructions,
+            topics=topics_tuple,
+        )
+    db.commit()
+    if actor:
+        LifecycleRepository(db).add_audit_log(
+            actor_id=actor.id,
+            actor_email=actor.email,
+            entity_type="learning_calendar",
+            entity_id=str(batch.id if batch else eff_year),
+            action="recalculated",
+            details=f"Updated batch start date to {anchor.isoformat()}",
+        )
+    return list_weeks(db, batch_id=batch.id if batch else None)
+
+
+def generate_weekly_document(
+    db: Session, *, week_number: int, fmt: str = "pdf"
+) -> tuple[str, bytes, str]:
+    detail = get_week_detail(db, week_number=week_number)
+    title = f"InternTrack - Week {detail['week_number']}: {detail['title']}"
+    start_str = detail["week_start_date"].isoformat() if detail["week_start_date"] else "TBD"
+    subtitle = f"Week Start (Working Day): {start_str} | Technologies: {detail['technologies']}"
+    md_content = detail["material_markdown"] or f"# {title}\n\n{detail['learning_objectives']}"
+
+    cleaned_fmt = fmt.strip().lower()
+    if cleaned_fmt == "docx":
+        return (
+            f"week-{week_number}-learning-material.docx",
+            export_service.generate_report_docx(title, subtitle, md_content),
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        )
+    if cleaned_fmt == "md":
+        return (
+            f"week-{week_number}-learning-material.md",
+            md_content.encode("utf-8"),
+            "text/markdown",
+        )
+    return (
+        f"week-{week_number}-learning-material.pdf",
+        export_service.generate_report_pdf(title, subtitle, md_content),
+        "application/pdf",
+    )
+
+
+# ==============================================================================
+# Editable Email Recipients & Weekly Email Automation
+# ==============================================================================
+def list_recipients(db: Session) -> dict:
+    saved = list(
+        db.scalars(
+            select(EmailRecipient).order_by(
+                EmailRecipient.recipient_type.asc(), EmailRecipient.email.asc()
+            )
+        ).all()
+    )
+    interns = InternRepository(db).list_interns(include_inactive=False)
+    batches = {b.id: b.name for b in InternRepository(db).list_batches(include_inactive=True)}
+    eligible_interns = [
+        {
+            "id": i.id,
+            "intern_code": i.intern_code,
+            "name": i.name,
+            "email": i.email,
+            "batch_id": i.batch_id,
+            "batch_name": batches.get(i.batch_id) if i.batch_id else None,
+            "status": i.status,
+        }
+        for i in interns
+        if i.status in {"active", "upcoming"}
+    ]
+    return {
+        "saved_recipients": saved,
+        "eligible_interns": eligible_interns,
+    }
+
+
+def create_recipient(
+    db: Session, *, name: str, email: str, recipient_type: str = "custom"
+) -> EmailRecipient:
+    normalized = email.strip().lower()
+    existing = db.scalar(select(EmailRecipient).where(EmailRecipient.email == normalized))
+    if existing is not None:
+        raise ConflictError(f"Recipient {normalized} already exists.")
+    rec = EmailRecipient(
+        name=name.strip(),
+        email=normalized,
+        recipient_type=recipient_type,
+        is_active=True,
+    )
+    db.add(rec)
+    db.commit()
+    db.refresh(rec)
+    return rec
+
+
+def update_recipient(db: Session, *, recipient_id: int, **fields) -> EmailRecipient:
+    rec = db.get(EmailRecipient, recipient_id)
+    if rec is None:
+        raise NotFoundError(f"Recipient {recipient_id} not found.")
+    for k, v in fields.items():
+        if v is not None:
+            if k == "email":
+                v = v.strip().lower()
+            elif isinstance(v, str):
+                v = v.strip()
+            setattr(rec, k, v)
+    db.commit()
+    db.refresh(rec)
+    return rec
+
+
+def delete_recipient(db: Session, *, recipient_id: int) -> None:
+    rec = db.get(EmailRecipient, recipient_id)
+    if rec is None:
+        raise NotFoundError(f"Recipient {recipient_id} not found.")
+    db.delete(rec)
+    db.commit()
+
+
+def _sheet_name_for_week(detail: dict) -> str:
+    topics = detail.get("topics") or []
+    raw_sheet = topics[0].get("source_sheet", "") if topics else ""
+    if raw_sheet in SHEET_DISPLAY_LABELS:
+        return SHEET_DISPLAY_LABELS[raw_sheet]
+    wk = detail.get("week_number", 1)
+    if wk == 1:
+        return "Pre-Induction"
+    if wk == 10:
+        return "Data Fundamentals"
+    return "SQL & Python"
+
+
+def _default_week_email_content(detail: dict) -> tuple[str, str]:
+    week_num = detail["week_number"]
+    subject = f"Week {week_num}: {detail['title']}"
+
+    grouped: dict[str, list[str]] = {}
+    for t in detail["topics"]:
+        tech = t["technology"]
+        grouped.setdefault(tech, []).append(t["topic_name"])
+
+    topic_lines: list[str] = []
+    for tech, names in grouped.items():
+        topic_lines.append(f"{tech}:")
+        for name in names:
+            topic_lines.append(f"  • {name}")
+
+    topics_block = "\n".join(topic_lines) if topic_lines else "  • Weekly curriculum review"
+    sheet_name = _sheet_name_for_week(detail)
+    workbook_line = (
+        f"Refer to the sheet '{sheet_name}' in the Training Material workbook attached to this email."
+        if week_num == 1
+        else f"Refer to the sheet '{sheet_name}' in the workbook shared in Week 1."
+    )
+
+    body = (
+        f"Hi [Intern Name],\n\n"
+        f"Welcome to Week {week_num} ({detail['title']}).\n\n"
+        f"This week's topics:\n"
+        f"{topics_block}\n\n"
+        f"{workbook_line}\n\n"
+        f"Best regards,\n"
+        f"InternTrack Team"
+    )
+    return subject, body
+
+
+def _render_clean_email_html(personalized_text: str) -> str:
+    escaped_lines = [html.escape(line) for line in personalized_text.split("\n")]
+    body_html = "<br>".join(escaped_lines)
+    return (
+        "<div style=\"font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;"
+        "max-width:600px;margin:0 auto;padding:24px;background:#ffffff;color:#0F2A33;"
+        "border:1px solid #D5E3E6;border-radius:10px;line-height:1.6;font-size:14px\">"
+        "<div style=\"border-bottom:2px solid #0F766E;padding-bottom:10px;margin-bottom:16px;"
+        "font-weight:700;font-size:16px;color:#0F766E\">InternTrack Weekly Learning Plan</div>"
+        f"<div>{body_html}</div>"
+        "</div>"
+    )
+
+
+def preview_weekly_email(
+    db: Session,
+    *,
+    week_number: int,
+    batch_id: int | None = None,
+    recipient_emails: list[str] | None = None,
+    subject: str | None = None,
+    body: str | None = None,
+    attach_material: bool | None = None,
+) -> dict:
+    detail = get_week_detail(db, week_number=week_number)
+    default_subject, default_body = _default_week_email_content(detail)
+    eff_subject = subject.strip() if subject else default_subject
+    eff_body = body if body else default_body
+
+    batch: Batch | None = db.get(Batch, batch_id) if batch_id is not None else None
+    if batch is None and batch_id is None:
+        batch = db.scalar(select(Batch).where(Batch.is_active.is_(True)).order_by(Batch.id.asc()))
+
+    if recipient_emails is not None:
+        resolved_recipients = [e.strip().lower() for e in recipient_emails if e.strip()]
+    else:
+        rec_data = list_recipients(db)
+        batch_interns = [
+            i
+            for i in rec_data["eligible_interns"]
+            if batch_id is None or i["batch_id"] == batch_id
+        ]
+        resolved_recipients = list(
+            dict.fromkeys([i["email"].strip().lower() for i in batch_interns if i["email"]])
+        )
+        if not resolved_recipients:
+            resolved_recipients = list(
+                dict.fromkeys(r.email.strip().lower() for r in rec_data["saved_recipients"] if r.is_active)
+            )
+
+    if batch is not None:
+        cal = compute_week_working_dates(batch.start_date, week_number)
+        week_start_eff = cal["week_start_date"]
+        default_sched = cal["default_schedule_utc"]
+    else:
+        start_anchor = detail["week_start_date"] or first_working_day_of_february(2027)
+        cal = compute_week_working_dates(start_anchor, 1)
+        week_start_eff = cal["week_start_date"]
+        default_sched = cal["default_schedule_utc"]
+
+    should_attach = attach_material if attach_material is not None else (week_number == 1)
+    wb = ensure_workbook_stored(db) if should_attach else None
+    attachments = [wb.filename] if wb is not None else []
+
+    return {
+        "week_number": week_number,
+        "week_start_date": week_start_eff,
+        "subject": eff_subject,
+        "body": eff_body,
+        "recipient_emails": resolved_recipients,
+        "attachments": attachments,
+        "default_scheduled_for": default_sched,
+    }
+
+
+def _serialize_schedule(db: Session, sched: EmailSchedule) -> dict:
+    logs = list(
+        db.scalars(
+            select(EmailDeliveryLog)
+            .where(EmailDeliveryLog.schedule_id == sched.id)
+            .order_by(EmailDeliveryLog.attempted_at.desc(), EmailDeliveryLog.id.desc())
+        ).all()
+    )
+    return {
+        "id": sched.id,
+        "schedule_type": sched.schedule_type,
+        "week_id": sched.week_id,
+        "batch_id": sched.batch_id,
+        "technology": sched.technology,
+        "subject": sched.subject,
+        "body": sched.body,
+        "attachments": json.loads(sched.attachments_json or "[]"),
+        "recipient_emails": json.loads(sched.recipient_emails_json or "[]"),
+        "scheduled_for": sched.scheduled_for,
+        "status": sched.status,
+        "retry_count": sched.retry_count,
+        "last_error": sched.last_error,
+        "sent_at": sched.sent_at,
+        "created_at": sched.created_at,
+        "delivery_logs": [
+            {
+                "id": log_item.id,
+                "schedule_id": log_item.schedule_id,
+                "recipient_email": log_item.recipient_email,
+                "status": log_item.status,
+                "provider_message_id": log_item.provider_message_id,
+                "error_detail": log_item.error_detail,
+                "attempted_at": log_item.attempted_at,
+            }
+            for log_item in logs
+        ],
+    }
+
+
+def list_email_schedules(db: Session) -> list[dict]:
+    rows = list(
+        db.scalars(
+            select(EmailSchedule).order_by(EmailSchedule.scheduled_for.desc(), EmailSchedule.id.desc())
+        ).all()
+    )
+    return [_serialize_schedule(db, s) for s in rows]
+
+
+def create_email_schedule(
+    db: Session,
+    *,
+    week_number: int,
+    subject: str,
+    body: str,
+    recipient_emails: list[str],
+    scheduled_for: datetime,
+    attachments: list[str],
+    send_immediately: bool,
+    batch_id: int | None,
+    actor: User,
+    gmail_adapter: GmailAdapter | None = None,
+) -> dict:
+    ensure_curriculum_seeded(db)
+    week = db.scalar(select(LearningWeek).where(LearningWeek.week_number == week_number))
+    if week is None:
+        raise NotFoundError(f"Learning week {week_number} not found.")
+
+    cleaned_recipients = list(dict.fromkeys(e.strip().lower() for e in recipient_emails if e.strip()))
+    if not cleaned_recipients:
+        raise ValueError("At least one valid recipient email is required.")
+
+    existing_sent = db.scalar(
+        select(EmailSchedule).where(
+            EmailSchedule.schedule_type == "weekly",
+            EmailSchedule.week_id == week.id,
+            EmailSchedule.status == "sent",
+        )
+    )
+    if existing_sent is not None and not send_immediately:
+        raise ConflictError(
+            f"Week {week_number} already has a sent email schedule (#{existing_sent.id})."
+        )
+
+    sched_dt = scheduled_for if scheduled_for.tzinfo else scheduled_for.replace(tzinfo=timezone.utc)
+    sched = EmailSchedule(
+        schedule_type="weekly",
+        week_id=week.id,
+        batch_id=batch_id,
+        subject=subject.strip(),
+        body=body,
+        attachments_json=json.dumps(attachments),
+        recipient_emails_json=json.dumps(cleaned_recipients),
+        scheduled_for=sched_dt,
+        status="scheduled",
+        created_by=actor.id,
+    )
+    db.add(sched)
+    db.commit()
+    db.refresh(sched)
+
+    LifecycleRepository(db).add_audit_log(
+        actor_id=actor.id,
+        actor_email=actor.email,
+        entity_type="email_schedule",
+        entity_id=str(sched.id),
+        action="scheduled",
+        details=f"Week {week_number} scheduled for {sched_dt.isoformat()} ({len(cleaned_recipients)} recipients)",
+    )
+
+    if send_immediately and gmail_adapter is not None:
+        return dispatch_schedule_by_id(
+            db, schedule_id=sched.id, gmail_adapter=gmail_adapter, actor=actor
+        )
+    return _serialize_schedule(db, sched)
+
+
+def update_email_schedule(
+    db: Session,
+    *,
+    schedule_id: int,
+    actor: User,
+    subject: str | None = None,
+    body: str | None = None,
+    recipient_emails: list[str] | None = None,
+    scheduled_for: datetime | None = None,
+    attachments: list[str] | None = None,
+    status: str | None = None,
+) -> dict:
+    sched = db.get(EmailSchedule, schedule_id)
+    if sched is None:
+        raise NotFoundError(f"Email schedule {schedule_id} not found.")
+    if sched.status == "sent":
+        raise ConflictError("Cannot edit an email schedule that has already been sent.")
+
+    if subject is not None:
+        sched.subject = subject.strip()
+    if body is not None:
+        sched.body = body
+    if recipient_emails is not None:
+        cleaned = list(dict.fromkeys(e.strip().lower() for e in recipient_emails if e.strip()))
+        if not cleaned:
+            raise ValueError("Recipient list cannot be empty.")
+        sched.recipient_emails_json = json.dumps(cleaned)
+    if scheduled_for is not None:
+        sched.scheduled_for = (
+            scheduled_for if scheduled_for.tzinfo else scheduled_for.replace(tzinfo=timezone.utc)
+        )
+    if attachments is not None:
+        sched.attachments_json = json.dumps(attachments)
+    if status is not None:
+        sched.status = status
+
+    db.commit()
+    db.refresh(sched)
+    LifecycleRepository(db).add_audit_log(
+        actor_id=actor.id,
+        actor_email=actor.email,
+        entity_type="email_schedule",
+        entity_id=str(sched.id),
+        action="updated",
+        details=f"Updated schedule #{sched.id} (status={sched.status})",
+    )
+    return _serialize_schedule(db, sched)
+
+
+def _lookup_recipient_names(db: Session) -> dict[str, str]:
+    names: dict[str, str] = {}
+    for rec in db.scalars(select(EmailRecipient)).all():
+        if rec.name:
+            names[rec.email.strip().lower()] = rec.name
+    for u in UserRepository(db).list_users(include_inactive=True):
+        names.setdefault(u.email.strip().lower(), u.name)
+    for i in InternRepository(db).list_interns(include_inactive=True):
+        names[i.email.strip().lower()] = i.name
+    return names
+
+
+def dispatch_schedule_by_id(
+    db: Session,
+    *,
+    schedule_id: int,
+    gmail_adapter: GmailAdapter,
+    actor: User | None = None,
+) -> dict:
+    res = db.execute(
+        update(EmailSchedule)
+        .where(
+            EmailSchedule.id == schedule_id,
+            EmailSchedule.status.in_(["scheduled", "failed"]),
+        )
+        .values(status="processing")
+    )
+    db.commit()
+
+    sched = db.get(EmailSchedule, schedule_id)
+    if sched is None:
+        raise NotFoundError(f"Email schedule {schedule_id} not found.")
+    if res.rowcount == 0:
+        if sched.status == "sent":
+            raise ConflictError("This email schedule has already been sent (duplicate prevented).")
+        raise ConflictError(f"Cannot dispatch email schedule in status '{sched.status}'.")
+
+    recipients: list[str] = json.loads(sched.recipient_emails_json or "[]")
+    attachment_names: list[str] = json.loads(sched.attachments_json or "[]")
+
+    attachments: list[tuple[str, bytes, str]] = []
+    if sched.week_id is not None:
+        week = db.get(LearningWeek, sched.week_id)
+        if week is not None:
+            if week.week_number == 1 or any(a.lower().endswith(".xlsx") for a in attachment_names):
+                wb_name, wb_bytes, wb_mime = get_workbook_file(db)
+                attachments.append((wb_name, wb_bytes, wb_mime))
+
+    name_map = _lookup_recipient_names(db)
+    sent_count = 0
+    failed_count = 0
+    errors: list[str] = []
+
+    for email in recipients:
+        r_name = name_map.get(email.lower(), "Intern")
+        personalized_text = sched.body.replace("[Intern Name]", r_name)
+        body_html = _render_clean_email_html(personalized_text)
+        try:
+            send_res = gmail_adapter.send_email(
+                to_emails=[email],
+                subject=sched.subject,
+                body_text=personalized_text,
+                body_html=body_html,
+                use_bcc=False,
+                attachments=attachments or None,
+            )
+            msg_id = str(send_res.get("message_id") or "")
+            if not msg_id:
+                raise RuntimeError("Email provider did not confirm send with a message_id.")
+            db.add(
+                EmailDeliveryLog(
+                    schedule_id=sched.id,
+                    recipient_email=email,
+                    status="sent",
+                    provider_message_id=msg_id,
+                )
+            )
+            sent_count += 1
+        except Exception as exc:
+            failed_count += 1
+            err_msg = str(exc)
+            errors.append(f"{email}: {err_msg}")
+            db.add(
+                EmailDeliveryLog(
+                    schedule_id=sched.id,
+                    recipient_email=email,
+                    status="failed",
+                    error_detail=err_msg,
+                )
+            )
+
+    sched.status = "sent" if failed_count == 0 and sent_count > 0 else "failed"
+    sched.sent_at = datetime.now(timezone.utc) if sent_count > 0 else None
+    sched.last_error = "; ".join(errors[:5])
+    if failed_count > 0:
+        sched.retry_count += 1
+    db.commit()
+
+    lc = LifecycleRepository(db)
+    lc.create_notification(
+        category="email_delivery",
+        title=f"Email '{sched.subject}': {sched.status}",
+        message=f"Sent to {sent_count}/{len(recipients)} recipient(s)."
+        + (f" Errors: {sched.last_error}" if sched.last_error else ""),
+    )
+    if actor:
+        lc.add_audit_log(
+            actor_id=actor.id,
+            actor_email=actor.email,
+            entity_type="email_schedule",
+            entity_id=str(sched.id),
+            action=sched.status,
+            details=f"sent={sent_count}, failed={failed_count}",
+        )
+    db.refresh(sched)
+    return _serialize_schedule(db, sched)
+
+
+def send_test_weekly_email(
+    db: Session,
+    *,
+    week_number: int,
+    actor: User,
+    gmail_adapter: GmailAdapter,
+    subject: str | None = None,
+    body: str | None = None,
+    batch_id: int | None = None,
+) -> dict:
+    """Send an immediate test copy of a weekly email to the signed-in user."""
+    preview = preview_weekly_email(
+        db,
+        week_number=week_number,
+        batch_id=batch_id,
+        subject=subject,
+        body=body,
+    )
+    personalized_text = preview["body"].replace("[Intern Name]", actor.name or "Intern Head")
+    body_html = _render_clean_email_html(personalized_text)
+    attachments: list[tuple[str, bytes, str]] = []
+    if week_number == 1 or any(a.lower().endswith(".xlsx") for a in preview["attachments"]):
+        wb_name, wb_bytes, wb_mime = get_workbook_file(db)
+        attachments.append((wb_name, wb_bytes, wb_mime))
+
+    res = gmail_adapter.send_email(
+        to_emails=[actor.email],
+        subject=f"[TEST] {preview['subject']}",
+        body_text=personalized_text,
+        body_html=body_html,
+        use_bcc=False,
+        attachments=attachments or None,
+    )
+    msg_id = str(res.get("message_id") or "")
+    if not msg_id:
+        raise RuntimeError("Email provider did not confirm send with a message_id.")
+    return {"sent_to": actor.email, "message_id": msg_id}
+
+
+def dispatch_due_email_schedules(
+    db: Session, *, gmail_adapter: GmailAdapter
+) -> dict:
+    now = datetime.now(timezone.utc)
+    due = list(
+        db.scalars(
+            select(EmailSchedule)
+            .where(
+                EmailSchedule.scheduled_for <= now,
+                (
+                    (EmailSchedule.status == "scheduled")
+                    | (
+                        (EmailSchedule.status == "failed")
+                        & (EmailSchedule.retry_count < MAX_EMAIL_RETRIES)
+                    )
+                ),
+            )
+            .order_by(EmailSchedule.scheduled_for.asc())
+        ).all()
+    )
+    processed = 0
+    sent = 0
+    failed = 0
+    for sched in due:
+        processed += 1
+        try:
+            res = dispatch_schedule_by_id(
+                db, schedule_id=sched.id, gmail_adapter=gmail_adapter
+            )
+            if res["status"] == "sent":
+                sent += 1
+            else:
+                failed += 1
+        except ConflictError:
+            continue
+    return {"processed": processed, "sent": sent, "failed": failed}
