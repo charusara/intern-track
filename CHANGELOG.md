@@ -21,6 +21,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 | Version Metadata | FastAPI `2.0.0`, Frontend `1.0.0` | Synchronized `1.1.0` across FastAPI metadata, `frontend/package.json`, and sidebar footer |
 
 ### Added
+- **Tooling & Docs**
+  - `.pre-commit-config.yaml` (ruff, ruff-format, trailing whitespace, EOF fixer, YAML check, private-key scan).
+  - `.github/pull_request_template.md`.
+  - Consolidated documentation suite: `README.md` (with **Upgrading** section), `docs/ARCHITECTURE.md`, `docs/USER_GUIDE.md`, and `docs/DEPLOYMENT.md`.
+- **Security**
+  - HTTP middleware in `backend/app/main.py` adding `X-Request-ID`, `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: strict-origin-when-cross-origin`, and `Permissions-Policy`.
 - **Design System**
   - Single design tokens source of truth at `frontend/src/tokens.css` (CSS variables for colours, `--gradient-brand`, radii, shadows, typography) consumed directly by `index.css` and `tailwind.config.js`.
 - **Scoring**
@@ -45,17 +51,30 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
   - Batch shuffle approval (`approve_rotation`) now reuses `update_intern_mentor_slot(...)`, setting `primary` for Phase 1 and `secondary` for Phase 2 and rejecting assigning the same mentor to both slots.
 
 ### Removed
+- **Tooling & Docs**
+  - Removed duplicate `backend/.env.example` (app reads only root `.env`).
+  - Replaced overlapping `docs/GETTING_STARTED.md`, `docs/PROJECT_IMPLEMENTATION_HISTORY.md`, and `docs/FUNCTIONAL_AND_TECHNICAL_GUIDE.md` with `docs/ARCHITECTURE.md`, `docs/USER_GUIDE.md`, and `docs/DEPLOYMENT.md`.
 - **Dashboard**
   - Removed the `Week X of Y`, `This Week's Topics`, `Weeks Completed`, `Today: leave/WFH` panel and unused `ProgrammeStructureModal.tsx`.
 - **Users and Roles**
   - Legacy `intern` portal sign-in role branch from `seed_service.bootstrap_users_from_config`, `access_control`, `dashboard_service`, `assistant_service`, and `AiAssistantDrawer`.
 
+### Fixed
+- **Database & Seed**
+  - Shortened Alembic revision ID `0011_scoring_slots_no_phase` (27 chars) to fit PostgreSQL `alembic_version.version_num` (`VARCHAR(32)`), verified on a fresh throwaway PostgreSQL 16 database (`0001` → `0011`).
+  - Fixed `backend/app/seed_demo.py` rotation eligibility to match active overlapping interns cleanly for any date and updated scoring seeding to insert one current row per `(intern, subject)` and `(intern, subtopic)` across all 4 subjects (`BATCHES=2, USERS=7, INTERNS=25, SUBJ_SCORES=84, SUBTOPIC_SCORES=252`, verified idempotent across 2 runs).
+  - Frontend route-level code-splitting (`React.lazy` + `Suspense`) in `App.tsx`, splitting the main bundle down to `224.76 kB` (`70.82 kB` gzip).
+
 ### Security
 - **Users and Roles**: Legacy `users` rows with `role='intern'` are deactivated by migration and rejected at login (`403`).
+- **Headers**: Added `X-Request-ID`, `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, and `Permissions-Policy` middleware.
+- **Audit Results**:
+  - `npm --prefix frontend audit --omit=dev --audit-level=moderate`: 2 advisories in `react-router-dom@6.28.0` / `react-router` (1 moderate, 1 high); upstream fix is a major breaking upgrade to `react-router-dom@7.18.8` (not auto-upgraded).
+  - `pip-audit`: not installed in `backend/.venv`.
 
 ### Database migrations
 - `0010_phase1_staff_only_roles.py`: Deactivates existing `users` with `role='intern'` (`is_active=FALSE`, sets `deactivated_at` and `deactivation_note`) without deleting rows or touching the `interns` table. **Deletes data: No.**
-- `0011_phase2_scoring_slots_no_phase.py`: Keeps only the latest row per `(intern_id, subtopic_id)` and `(intern_id, subject)`, drops `phase`, adds `saved_by` & `updated_at`, adds UNIQUE constraints and `CHECK (score >= 0 AND score <= 5)`. **Deletes data: Yes (older duplicate history rows only; latest score per intern/subject/subtopic is preserved).**
+- `0011_phase2_scoring_slots_no_phase.py` (revision `0011_scoring_slots_no_phase`): Keeps only the latest row per `(intern_id, subtopic_id)` and `(intern_id, subject)`, drops `phase`, adds `saved_by` & `updated_at`, adds UNIQUE constraints and `CHECK (score >= 0 AND score <= 5)`. **Deletes data: Yes (older duplicate history rows only; latest score per intern/subject/subtopic is preserved).**
 
 ### Breaking changes
 - **Staff-only logins**: Creating a user via `POST /people/users` with `role="intern"` now returns `422 Unprocessable Entity`. Create intern records via `POST /people/interns` or `POST /people/persons`.

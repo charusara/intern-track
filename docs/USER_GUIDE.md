@@ -1,0 +1,48 @@
+# InternTrack — User Guide (`v1.1.0`)
+
+## 1. Staff Roles vs Intern Records
+
+- **Staff accounts (`Users` page)** are the **only** people who can sign in:
+  - **Intern Head (`head`)**
+  - **Manager (`manager`)**
+  - **Mentor (`mentor`)**
+- **Interns (`Interns` page)** are programme records only — they do **not** have logins or passwords. Weekly learning and use-case emails are sent to each intern's email address.
+
+## 2. Managing Users vs Interns
+
+- **Create a staff user**: Open **My access → Manage Users → + Add Person**, choose `Mentor`, `Manager`, or `Intern Head`, fill name and email, then save. A mentor must exist as an active staff user before they can be assigned to an intern.
+- **Deactivate a staff user**: Click **Deactivate** on the Users page. A mandatory reason note is required. Deactivated users lose login access immediately and cannot be chosen for new mentor allocations, while historical records remain intact.
+- **Create an intern record**: Open **Interns → + Add Person**, choose **Intern (Record Only — No Login)**, pick the batch and dates, and click **Save** or **Save and add another**. Duplicate emails return a clear conflict error.
+
+## 3. Changing Mentors
+
+- Open any intern profile (**Interns → Open → Overview**).
+- Under **First Mentor (Excel & SQL)** or **Second Mentor (Python & Fundamentals)**, click **Change mentor**.
+- Pick an active mentor using the searchable dropdown and confirm in the dialog.
+- One person cannot hold both mentor slots for the same intern. Changing a mentor preserves all existing scores (labelled with who saved them) and writes an audit log entry capturing old → new mentor.
+- Batch rotation shuffles (**Interns → Shuffle / Allocation**) use the exact same shared backend service.
+
+## 4. Scoring Rules & Permission Matrix
+
+InternTrack uses a **0 to 5** scale with **one current score** per `(intern, subject)` and per `(intern, subtopic)` (no phases, no version history). Every save records `saved_by` and `updated_at` and writes an entry to `audit_logs`.
+
+| Role / Slot | Excel | SQL | Python | Data Fundamentals | View Scorecard & Role Fit |
+| --- | :---: | :---: | :---: | :---: | :---: |
+| **Intern Head** | View & Edit | View & Edit | View & Edit | View & Edit | Yes |
+| **Manager** | View & Edit | View & Edit | View & Edit | View & Edit | Yes |
+| **First Mentor (`mentor_id`)** | View & Edit | View & Edit | Read-only (`Scored by second mentor`) | Read-only (`Scored by second mentor`) | No (`403`) |
+| **Second Mentor (`second_mentor_id`)** | Read-only (`Scored by first mentor`) | Read-only (`Scored by first mentor`) | View & Edit | View & Edit | No (`403`) |
+| **Unrelated Mentor** | No access (`403`) | No access (`403`) | No access (`403`) | No access (`403`) | No (`403`) |
+
+- Missing scores are stored as `null` (`N/A`), **never** `0`.
+- On the **Scoring** page (`/scoring`), the left intern list stays visible while you scroll and edit on the right. The **Save changes** button appears only when a value has changed, and switching interns with unsaved edits prompts for confirmation.
+- Deep links open directly to the right tab: `/interns?open=<ID>&tab=scoring` or `/interns?open=<ID>&tab=attendance`.
+
+## 5. Pages Overview
+
+- **Dashboard (`/`)**: Compact KPI strip linking to filtered Interns views, plus 3 fixed-size ranked cards (**Top Attendance (Leave)**, **Top WFH**, **Top Scores** for Head/Manager only) and **Mentors & Scoring Progress**. Every row links straight to the intern's corresponding tab.
+- **Interns (`/interns`)**: Search, status/mentor filters, sorting, **Shuffle / Allocation**, single **Open** action, and unified profile modal (`Overview`, `Mentors History`, `Attendance`, `Scores`, `Notes`).
+- **Attendance (`/attendance`)**: Per-intern Leave days/%, WFH days/% over elapsed Mon–Fri working days (excluding fixed public holidays), `"On Leave Today"` & `"WFH Today"` cards, Google Sheets sync, and monthly-grouped slide-over detail drawer.
+- **Scoring (`/scoring`)**: Split-pane scoring workspace with `All / Scored / Pending` filter, pagination, slot-enforced forms, and Head/Manager-only **Scorecard** tab with editable weights and advisory Role Fit.
+- **Learning (`/learning`)**: Head/Manager-only 26-week plan, one-screen weekly email composer, 4-tab Workbook browser, and 3-step Use Cases (`1 · Library`, `2 · Assign`, `3 · Confirmed`).
+- **Users (`/users`)**: Head/Manager-only staff account management with role changes, **Paste from Excel**, and mandatory-note deactivation.

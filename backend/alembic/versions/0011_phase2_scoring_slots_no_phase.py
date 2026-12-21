@@ -9,7 +9,7 @@ from alembic import op
 import sqlalchemy as sa
 
 # revision identifiers, used by Alembic.
-revision = "0011_phase2_scoring_slots_no_phase"
+revision = "0011_scoring_slots_no_phase"
 down_revision = "0010_phase1_staff_only_roles"
 branch_labels = None
 depends_on = None

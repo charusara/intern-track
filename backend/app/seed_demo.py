@@ -318,17 +318,22 @@ def run_demo_seed() -> None:
                     db.commit()
                 created_interns.append(existing)
 
-        # 6. Batch-wise Rotation Batches
+        # 6. Batch-wise Rotation Batches (match active overlapping interns cleanly for any date)
         if not rotation_service.list_batches(db):
-            for bcode, batch_obj in batch_by_code.items():
-                batch_interns = [
+            for _bcode, batch_obj in batch_by_code.items():
+                candidate_interns = [
                     i
                     for i in created_interns
                     if i.batch_id == batch_obj.id and i.status in {"active", "selected"}
                 ]
-                if batch_interns:
-                    rot_start = min(i.start_date for i in batch_interns)
-                    rot_end = max((i.end_date or i.start_date) for i in batch_interns)
+                if not candidate_interns:
+                    continue
+                rot_start = min(i.start_date for i in candidate_interns)
+                rot_end = max((i.end_date or (i.start_date + timedelta(days=180))) for i in candidate_interns)
+                eligible = intern_repo.list_active_in_period(
+                    rot_start, rot_end, batch_id=batch_obj.id
+                )
+                if eligible:
                     rotation_service.approve_rotation(
                         db,
                         created_by=admin_actor.id,
@@ -342,7 +347,7 @@ def run_demo_seed() -> None:
                                 "mentor_id": i.mentor_id or user_by_email["rohan.mentor@example.com"].id,
                                 "source": "shuffled",
                             }
-                            for i in batch_interns
+                            for i in eligible
                         ],
                     )
 

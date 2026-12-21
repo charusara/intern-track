@@ -1,155 +1,132 @@
-# InternTrack
+# InternTrack (v1.1.0)
 
-InternTrack is a full-stack internship programme management web application built with **React + TypeScript + Vite + Tailwind CSS** on the frontend and **FastAPI + SQLAlchemy 2 + Alembic + PostgreSQL** on the backend. It replaces ad-hoc spreadsheets and manual emails with a batch-scoped, role-isolated workspace for managing interns, mentors, mentor rotations, attendance (Leave & WFH), 1–5 versioned scoring, weekly curriculum emails, practical use cases, and an AI Assistant.
-
----
-
-## Key Features (Version 2)
-
-- **Batch-Scoped Workspace (`BatchProvider`)**: Select the active batch from the top bar (`2026 Batch`, etc.) to scope Dashboard, Interns, Attendance, Scoring, and Learning views. Mentors can belong to multiple batches via `batch_mentors`.
-- **Google Sign-In + Allow-List RBAC**:
-  - Staff login roles: **Intern Head (`head`)**, **Manager (`manager`)**, and **Mentor (`mentor`)**. Interns exist as **records only** in the `interns` table (no portal login).
-  - Active allow-list verification on every request; deactivating a user requires a mandatory note (`deactivated_at`, `deactivation_note`) and revokes access immediately. Last active Manager / Intern Head and self-deactivation/demotion are protected.
-- **Dashboard (`DashboardPage.tsx`)**:
-  - Compact status strip linking directly to filtered Interns views (`Selected`, `Active`, `Completed`, `Resigned`, `Terminated`).
-  - **Program Progress**: Current `Week N of 26`, this week's date range & topics, completed weeks summary, next scheduled email timestamp, `Today: X on leave, Y WFH`, and printable **Week List** modal.
-  - Head/Manager-only **Top 3 by Average Score**, **Mentors & Scoring Progress** table (`current_interns_count`, `scores_pending`), and **Top 3 Most Leave** / **Top 3 Most WFH** (hidden when all zero, handles ties cleanly).
-- **Interns & People Management (`InternsPage.tsx`, `InternDetailModal.tsx`, `UsersPage.tsx`)**:
-  - Unified **Add Person** modal (`Intern`, `Mentor`, `Manager`, `Intern Head` with **Save** and **Save and add another**) plus **Paste from Excel** bulk preview and partial valid import.
-  - Compact directory with search, status/mentor filters, sorting, and single **Open** action per row.
-  - Unassigned intern banner (`"N intern(s) not assigned"`) whenever interns are added to a batch after a confirmed mentor shuffle.
-  - Single-profile detail modal with in-place **Edit** for all fields (including dates and status with exit outcome, exit date, and mandatory note for `Resigned` / `Terminated`).
-- **Mentor Shuffle & Allocation (`MentorAllocationModal.tsx`)**:
-  - Fixed-height modal (`85vh`) with full-screen expand toggle, fixed header/footer, no repeated mentors, `previous_mentor` vs `new_mentor` table, inline manual adjustments, and persisted `shuffle_seed`.
-- **Attendance (`AttendancePage.tsx`)**:
-  - Per-intern summary rows: **Leave days**, **Leave %**, **WFH days**, **WFH %** (divided by elapsed working days excluding weekends and fixed public holidays), and readable summary text (`"2 Sick · 1 Optional · 3 WFH"`).
-  - `"On Leave Today"` & `"WFH Today"` cards, Google Sheets sync (**Sync now**), manual Leave/WFH entry, and a slide-over monthly-grouped detail drawer.
-- **Scoring & Scorecard (`ScoringPage.tsx` + shared `InternScoringPanel.tsx`)**:
-  - Dedicated sidebar **Scoring** workspace (plus the exact same shared panel inside **Intern Profile -> Scores**) with `Scored` / `Pending` & `"Pending only"` filter.
-  - Strict `1–5` scale, server-auto-stamped assessment date, append-only version history (never overwrites prior entries), and Head/Manager-only **Scorecard** tab with configurable weights (`app_settings`), rankings, and advisory **Role Fit** (`"Advisory only. The Manager decides."`).
-- **Learning, Workbook & Practical Use Cases (`LearningCommunicationsPage.tsx`)**:
-  - Batch-anchored 26-week calendar with clean one-screen weekly email composer, duplicate-send protection, test sends, cancel schedule, and optional Week 1 `.xlsx` workbook attachment.
-  - 4-tab **Workbook** browser (`Pre-Induction`, `SQL & Python`, `Data Fundamentals`, `Online Resources`), **15-row** paginated tables, and 3-step **Use Cases** flow (`1 · Library` with batch sequence IDs, `2 · Assign`, `3 · Confirmed` + CSV export + email distribution).
-- **Reusable Confirmation Dialogs (`ConfirmDialog.tsx`)**:
-  - Enforces confirmation across destructive and state-changing actions (with Cancel focus on destructive actions, mandatory notes on user deactivation and `Resigned`/`Terminated` exits, and unsaved-changes prompts).
-- **Confidential Workbook Handling**:
-  - External workbook files are excluded via `.gitignore` and never bundled in the repository. Point `TRAINING_MATERIAL_PATH` in local `.env` to your local `.xlsx` file (optional; app & dev seeder run cleanly without it).
+InternTrack is a production-grade internship programme management platform built with **React + TypeScript + Vite + Tailwind CSS** on the frontend and **FastAPI + SQLAlchemy 2 + Alembic + PostgreSQL 16** on the backend. It manages batches, staff accounts, intern records, mentor allocations, attendance (Leave & WFH), slot-based 0–5 scoring, weekly curriculum emails, practical use cases, and an AI Assistant.
 
 ---
 
-## Project Structure
+## Tech Stack
 
-```text
-intern-track/
-├── .env.example                 # Template environment config (never commit .env)
-├── .gitignore                   # Ignores .env, credentials, and *.xlsx workbooks (except tiny test fixture)
-├── docker-compose.yml           # Local PostgreSQL 16 (host port 5434)
-├── render.yaml                  # Render blueprint (interntrack-api + interntrack-web)
-├── .github/workflows/           # CI (ruff, pytest, vite build, vitest) & scheduled cron jobs
-├── docs/
-│   ├── GETTING_STARTED.md
-│   ├── FUNCTIONAL_AND_TECHNICAL_GUIDE.md
-│   └── PROJECT_IMPLEMENTATION_HISTORY.md
-├── backend/
-│   ├── alembic/versions/        # 0001_initial_schema through 0009_v2_refinements
-│   ├── app/
-│   │   ├── api/                 # FastAPI routers & RBAC dependencies
-│   │   ├── services/            # Application workflows & external workbook loader
-│   │   ├── domain/              # Pure business rules (lifecycle, leave, scoring, rotation, dates)
-│   │   ├── repositories/        # SQLAlchemy 2 data access layer
-│   │   ├── models/              # ORM models
-│   │   ├── schemas/             # Pydantic request/response schemas
-│   │   └── adapters/            # Google Auth, Gmail, Google Sheets, Gemini
-│   └── tests/                   # 41 pytest unit & integration tests + tiny fixture .xlsx
-└── frontend/
-    └── src/
-        ├── components/          # Layout, ConfirmDialog, DataTable, TealSelect, InternScoringPanel, Modal, StatusBadge
-        ├── features/            # Dashboard, Interns, Attendance, Scoring, Learning, Users, Auth, Assistant, Notifications
-        └── lib/                 # api.ts, auth.tsx, batch.tsx, types.ts
-```
+- **Frontend**: React 18, TypeScript (strict), Vite 5, Tailwind CSS 3 (`src/tokens.css`), React Router 6 (lazy code-split routes), lucide-react, Vitest, Playwright
+- **Backend**: FastAPI, Pydantic v2, SQLAlchemy 2, Alembic, psycopg 3, openpyxl, pytest, Ruff
+- **Database**: PostgreSQL 16 (Docker locally; Neon / Render in production)
+- **Integrations** *(all optional; app works in "not configured" mode)*: Google Sign-In, Gmail API, Google Sheets API, Gemini API
 
 ---
 
-## Quick Start After Cloning From GitHub
+## Prerequisites
 
-### Prerequisites
-- **Python 3.12+** (tested on 3.15)
-- **Node.js 20+** and `npm`
+- **Git**
 - **Docker Desktop** (for local PostgreSQL 16 on port `5434`)
+- **Python 3.12+**
+- **Node.js 20+** and `npm`
 
-### 1. Configure Environment Variables
+---
 
-```bash
+## Local Setup (Step by Step)
+
+### 1. Clone and configure environment variables
+```powershell
+git clone <your-repo-url> intern-track
+cd intern-track
 cp .env.example .env
 cp frontend/.env.example frontend/.env
 ```
+Edit the root `.env` (`backend/.env.example` does not exist — the backend reads **only** the root `.env`). Never commit `.env` or real `.xlsx` curriculum files.
 
-Edit root `.env` and fill at minimum:
-- `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB` (matching `docker-compose.yml`, default `interntrack`)
-- `SECRET_KEY` (random hex string, e.g. `python -c "import secrets; print(secrets.token_hex(32))"`)
-- `INITIAL_HEAD_EMAIL` (your primary Intern Head email for allow-list login)
-- *(Optional)* `TRAINING_MATERIAL_PATH=/absolute/path/to/your/Training_Material.xlsx` if you want the app to auto-import curriculum topics on an empty database (never place the real `.xlsx` inside Git).
-- *(Optional)* `BOOTSTRAP_USERS` (`email:role:Name;...`) for initial allow-listed accounts, plus Gmail / Sheets / Gemini credentials when testing external integrations.
-
-### 2. Start PostgreSQL & Migrate Backend
-
+### 2. Start PostgreSQL (Docker)
 ```powershell
-# From repository root:
 docker compose up -d db
+```
+PostgreSQL starts on `localhost:5434`. Each developer gets their own **empty local database** — database records are never stored in Git.
 
+To use a different PostgreSQL database (for example Neon or a staging instance), uncomment and set `DATABASE_URL` in root `.env`.
+
+### 3. Migrate, seed sample data, and start the backend
+```powershell
 cd backend
 python -m venv .venv
-.\.venv\Scripts\activate          # macOS/Linux: source .venv/bin/activate
-pip install -r requirements-dev.txt
-alembic upgrade head
-python -m app.seed_demo           # Development only: creates 2 batches, mentors, 25 sample interns & synthetic curriculum
-python -m uvicorn app.main:app --reload --port 8000
+.\.venv\Scripts\python.exe -m pip install -r requirements-dev.txt
+.\.venv\Scripts\alembic.exe upgrade head
+.\.venv\Scripts\python.exe -m app.seed_demo    # Development only; refuses to run in production
+.\.venv\Scripts\python.exe -m uvicorn app.main:app --reload --port 8000
 ```
+- Health check: `http://localhost:8000/health`
+- Interactive Swagger docs: `http://localhost:8000/docs`
 
-FastAPI Swagger docs are available at `http://localhost:8000/docs`.
-
-### 3. Start Frontend
-
+### 4. Start the frontend
 ```powershell
 cd frontend
 npm install
 npm run dev
 ```
-
-Open **`http://localhost:5173`** in your browser. In `APP_ENV=development`, Dev Quick Sign-In presets let you sign in as Intern Head (`admin.dev@example.com`), Manager (`manager.dev@example.com`), or Mentor (`rohan.mentor@example.com`).
+Open **`http://localhost:5173`**.
 
 ---
 
-## Verification & Automated Tests
+## Sample Staff Logins (`APP_ENV=development`)
+
+Interns are **data records only** (no login). With `APP_ENV=development`, use Dev Quick Sign-In on the login page:
+
+| Role | Email | Access Summary |
+| --- | --- | --- |
+| **Intern Head** (`head`) | `admin.dev@example.com` | Full administration, staff users, interns, mentor slots, all scores, scorecard, learning & emails |
+| **Manager** (`manager`) | `manager.dev@example.com` | Cohort operations, interns, attendance, scoring, scorecard, learning & emails |
+| **Mentor** (`mentor`) | `rohan.mentor@example.com` | Assigned interns only (`mentor_id` or `second_mentor_id`); scores only owned slot subjects |
+
+*(Dev Quick Sign-In is automatically disabled when `APP_ENV=production`.)*
+
+---
+
+## Optional Integrations
+
+| Integration | Environment Variable(s) | Behaviour When Not Configured |
+| --- | --- | --- |
+| **Google Sign-In** | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Login page hides Google button; Dev Quick Sign-In works in `APP_ENV=development` |
+| **Gmail API** | `GMAIL_SENDER`, `GMAIL_REFRESH_TOKEN` | Email scheduler loop stays idle; emails can be previewed in the UI |
+| **Google Sheets** | `GOOGLE_SHEET_ID`, `GOOGLE_SHEET_RANGE`, `GOOGLE_WFH_SHEET_RANGE`, `GOOGLE_SERVICE_ACCOUNT_JSON` | Manual Leave/WFH entries and summary views still work; sync endpoint reports not configured |
+| **Gemini AI** | `GEMINI_API_KEY`, `GEMINI_MODEL` | Rule-based assistant queries and role-fit calculations still work |
+| **Scheduled Jobs** | `JOB_TOKEN` | `/jobs/*` endpoints return `503` cleanly until configured |
+| **External Curriculum** | `TRAINING_MATERIAL_PATH` | App runs cleanly without a workbook; upload `.xlsx` anytime via **Learning → Weekly Plan → Replace workbook** |
+
+---
+
+## Running Tests & Checks
 
 ```powershell
-# Backend lint & tests (runs on isolated in-memory SQLite + fixture workbook)
+# Backend
 cd backend
 .\.venv\Scripts\ruff.exe check .
 .\.venv\Scripts\pytest.exe -v
 
-# Frontend TypeScript check, Vite production bundle, Vitest unit tests & Playwright E2E
-cd ..\frontend
-npm run build
-npm test
-npm run test:e2e                   # Requires local Chrome + Docker Postgres running & seeded
+# Frontend
+cd frontend
+npm run build      # TypeScript type-check (tsc) + Vite production bundle
+npm test           # Vitest unit tests
+npm run test:e2e   # Playwright Chrome E2E (requires running PostgreSQL)
 ```
 
-See the full documentation suite under `docs/`:
-- [Beginner Setup & Configuration Checklist](docs/GETTING_STARTED.md)
-- [Functional & Technical Reference](docs/FUNCTIONAL_AND_TECHNICAL_GUIDE.md)
-- [Project Implementation History](docs/PROJECT_IMPLEMENTATION_HISTORY.md)
+---
+
+## Troubleshooting
+
+- **Docker connection failed**: Start Docker Desktop and wait until the engine is running before `docker compose up -d db`.
+- **Database already seeded**: `seed_demo.py` is idempotent. To refresh only synthetic `@example.com` records in development, run `python -m app.seed_demo --reset-dev`.
+- **Port 8000 / 5173 already in use**: Stop the existing terminal or process before restarting Uvicorn or Vite.
+
+## Known Limitations
+
+- `head` and `manager` currently share the same permission helper (`require_head = require_head_or_manager`) pending any future split.
+- Target role-fit mappings (`Data Engineering`, `Power BI`, `Data Science`) default to configurable placeholder weights in `app_settings` (`GET/PUT /scoring/role-fit-weights`).
 
 ---
 
 ## Upgrading
 
-See [CHANGELOG.md](CHANGELOG.md) for the **1.1.0** Before/After summary, database migrations, and breaking changes. Back up PostgreSQL before running `alembic upgrade head`.
+See [CHANGELOG.md](CHANGELOG.md) for the **1.1.0** Before/After table, database migrations, breaking changes, and upgrade steps. Always back up PostgreSQL before running `alembic upgrade head`.
 
----
+## Documentation
 
-## Deployment (Render + GitHub Actions)
-
-1. Connect the repository to **Render** using [render.yaml](render.yaml) to provision both **`interntrack-api`** (`backend/`) and **`interntrack-web`** (`frontend/`).
-2. Set `DATABASE_URL` (PostgreSQL, e.g. Neon), `SECRET_KEY`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `INITIAL_HEAD_EMAIL`, `FRONTEND_URL`, `JOB_TOKEN`, and `VITE_API_URL` in Render environment settings (`APP_ENV=production` disables Dev Quick Sign-In and `seed_demo`).
-3. Configure GitHub repository secrets `BACKEND_URL` and `JOB_TOKEN` so [.github/workflows/leave-sync.yml](.github/workflows/leave-sync.yml) and [.github/workflows/weekly-email.yml](.github/workflows/weekly-email.yml) can call `/jobs/leave-sync` and `/jobs/dispatch-emails`.
+- [Architecture & Design System](docs/ARCHITECTURE.md)
+- [User Guide & Scoring Matrix](docs/USER_GUIDE.md)
+- [Deployment & Operations](docs/DEPLOYMENT.md)
+- [Changelog](CHANGELOG.md)
