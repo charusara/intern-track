@@ -2,6 +2,7 @@ import { Award, CheckCircle2, ClipboardCheck, Lock } from "lucide-react";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { useConfirm } from "./ConfirmDialog";
 import { StatusBadge } from "./StatusBadge";
+import { Chip } from "./ui";
 import { ApiError, api, formatIstDateTime } from "../lib/api";
 import { isHeadOrManager, useAuth } from "../lib/auth";
 import { EXITED_LOCK_TOOLTIP } from "../lib/format";
@@ -311,14 +312,14 @@ export function InternScoringPanel({
                   setSubjectScores(initialScores);
                   setSubjectComments(initialComments);
                 }}
-                className="btn-secondary !px-3 !py-1.5 !text-xs"
+                className="btn-secondary !h-control-sm !px-3"
               >
                 Cancel
               </button>
               <button
                 type="submit"
                 disabled={!isSubjectDirty}
-                className="btn-primary-gradient !px-3.5 !py-1.5 !text-xs"
+                className="btn-primary-gradient !h-control-sm !px-3"
               >
                 Save changes
               </button>
@@ -346,10 +347,10 @@ export function InternScoringPanel({
                   <div className="flex items-center gap-1.5">
                     <span className="text-xs font-bold text-ink">{subj}</span>
                     {!canEdit && (
-                      <span className="inline-flex items-center gap-1 rounded-full border border-border-strong bg-surface px-2 py-0.5 text-[10px] font-medium text-ink-muted">
-                        <Lock className="h-2.5 w-2.5" />
+                      <Chip className="gap-1 text-ink-muted">
+                        <Lock className="h-3 w-3" />
                         {ownerLabel}
-                      </span>
+                      </Chip>
                     )}
                   </div>
                   <span className="text-[11px] text-ink-muted">
@@ -396,7 +397,7 @@ export function InternScoringPanel({
                 <input
                   type="text"
                   disabled={!canEdit}
-                  className="field-input py-1.5 text-xs"
+                  className="field-input"
                   placeholder={canEdit ? `${subj} comment...` : ownerLabel}
                   value={subjectComments[subj] || ""}
                   onChange={(e) =>
@@ -430,9 +431,9 @@ export function InternScoringPanel({
                 onClick={() =>
                   setActiveCriterionSubject((prev) => (prev === subj ? null : subj))
                 }
-                className={`rounded-md px-2.5 py-1 text-xs font-semibold transition ${
+                className={`h-control-sm rounded-md px-3 text-xs font-semibold leading-none transition ${
                   activeCriterionSubject === subj
-                    ? "bg-primary text-white"
+                    ? "bg-primary text-white shadow-xs"
                     : "text-ink-muted hover:text-ink"
                 }`}
               >
@@ -472,7 +473,7 @@ export function InternScoringPanel({
                 <button
                   type="button"
                   onClick={() => handleSaveSubtopicsForSubject(activeCriterionSubject)}
-                  className="btn-primary-gradient px-3 py-1 text-xs"
+                  className="btn-primary-gradient !h-control-sm !px-3"
                 >
                   Save {activeCriterionSubject} criteria
                 </button>
@@ -534,7 +535,7 @@ export function InternScoringPanel({
                                 },
                               }))
                             }
-                            className={`h-6 w-6 rounded border text-[11px] font-semibold transition disabled:cursor-not-allowed ${
+                            className={`inline-flex h-control-sm min-w-control-sm items-center justify-center rounded-md border text-xs font-semibold leading-none tabular-nums transition disabled:cursor-not-allowed ${
                               draft.score === n
                                 ? "border-sapphire bg-sapphire text-white"
                                 : "border-border-subtle bg-surface text-ink hover:border-sapphire"
@@ -552,7 +553,7 @@ export function InternScoringPanel({
                                 [st.subtopic_id]: { ...draft, score: null },
                               }))
                             }
-                            className="ml-1 rounded px-1.5 py-0.5 text-[10px] font-medium text-ink-muted hover:bg-surface-hover hover:text-ink"
+                            className="btn-ghost !h-control-sm !px-2"
                           >
                             Clear
                           </button>

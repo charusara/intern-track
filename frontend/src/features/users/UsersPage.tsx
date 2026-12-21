@@ -122,12 +122,12 @@ export function UsersPage() {
         subtitle="Allow-listed staff accounts, role permissions, and mentor batch links"
         action={
           <>
-            <Button variant="secondary" size="sm" onClick={() => setPasteOpen(true)}>
-              <FileSpreadsheet className="h-3.5 w-3.5" />
+            <Button variant="secondary" size="md" onClick={() => setPasteOpen(true)}>
+              <FileSpreadsheet className="h-4 w-4" strokeWidth={1.75} />
               Paste from Excel
             </Button>
-            <Button variant="primary" size="sm" onClick={() => setAddOpen(true)}>
-              <Plus className="h-3.5 w-3.5" />
+            <Button variant="primary" size="md" onClick={() => setAddOpen(true)}>
+              <Plus className="h-4 w-4" strokeWidth={1.75} />
               Add Person
             </Button>
           </>
@@ -159,17 +159,27 @@ export function UsersPage() {
               key: "name",
               header: "Full Name",
               sortValue: (u) => u.name,
-              render: (u) => <strong className="text-ink">{u.name}</strong>,
+              render: (u) => (
+                <strong className="block max-w-44 truncate text-ink" title={u.name}>
+                  {u.name}
+                </strong>
+              ),
             },
             {
               key: "email",
               header: "Email",
               sortValue: (u) => u.email,
-              render: (u) => <span className="text-ink-muted">{u.email}</span>,
+              render: (u) => (
+                <span className="block max-w-56 truncate text-ink-muted" title={u.email}>
+                  {u.email}
+                </span>
+              ),
             },
             {
               key: "role",
               header: "Role",
+              headerClassName: "w-status-col",
+              cellClassName: "w-status-col",
               sortValue: (u) => u.role,
               filterOptions: ROLE_OPTIONS,
               filterMatch: (u, val) => u.role === val,
@@ -198,6 +208,8 @@ export function UsersPage() {
             {
               key: "status",
               header: "Status",
+              headerClassName: "w-status-col",
+              cellClassName: "w-status-col",
               sortValue: (u) => (u.is_active ? "active" : "inactive"),
               filterOptions: [
                 { value: "active", label: "Active" },
@@ -211,7 +223,10 @@ export function UsersPage() {
                     variant={u.is_active ? "active" : "danger"}
                   />
                   {!u.is_active && u.deactivation_note && (
-                    <div className="mt-0.5 max-w-[180px] truncate text-[11px] text-ink-muted">
+                    <div
+                      className="mt-0.5 max-w-44 truncate text-[11px] text-ink-muted"
+                      title={u.deactivation_note}
+                    >
                       {u.deactivation_note}
                     </div>
                   )}
@@ -221,10 +236,12 @@ export function UsersPage() {
             {
               key: "actions",
               header: "Actions",
-              cellClassName: "whitespace-nowrap",
+              align: "right",
+              headerClassName: "w-64",
+              cellClassName: "w-64 whitespace-nowrap",
               render: (u) => (
-                <div className="flex items-center gap-2">
-                  <div className="w-32">
+                <div className="flex items-center justify-end gap-2">
+                  <div className="w-32 text-left">
                     <Select
                       ariaLabel={`Change role for ${u.name}`}
                       compact
@@ -237,7 +254,7 @@ export function UsersPage() {
                     type="button"
                     title={u.is_active ? "Deactivate" : "Reactivate"}
                     className={
-                      u.is_active ? "btn-danger px-2.5 py-1 text-xs" : "btn-soft px-2.5 py-1 text-xs"
+                      u.is_active ? "btn-danger !h-control-sm !px-3" : "btn-soft !h-control-sm !px-3"
                     }
                     onClick={() => handleToggleActive(u)}
                   >

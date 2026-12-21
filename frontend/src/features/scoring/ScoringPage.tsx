@@ -13,7 +13,7 @@ import { useConfirm } from "../../components/ConfirmDialog";
 import { EmptyState } from "../../components/EmptyState";
 import { InternScoringPanel } from "../../components/InternScoringPanel";
 import { StatusBadge } from "../../components/StatusBadge";
-import { Button, PageHeader, RankBadge, Skeleton } from "../../components/ui";
+import { Button, Chip, PageHeader, RankBadge, SegmentedControl, Skeleton } from "../../components/ui";
 import { api } from "../../lib/api";
 import { isHeadOrManager, useAuth } from "../../lib/auth";
 import { useBatch } from "../../lib/batch";
@@ -157,32 +157,15 @@ export function ScoringPage() {
         subtitle={`${selectedBatch?.name || "All Batches"} · 0–5 scale, slot-based ownership`}
         action={
           adminAccess ? (
-            <div className="inline-flex rounded-lg border border-border-subtle bg-surface p-1 shadow-card">
-              <button
-                type="button"
-                onClick={() => setTab("rate")}
-                className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold transition ${
-                  tab === "rate"
-                    ? "bg-sapphire text-white shadow-sm"
-                    : "text-ink-muted hover:text-ink"
-                }`}
-              >
-                <ClipboardCheck className="h-3.5 w-3.5" aria-hidden="true" />
-                Rate Interns
-              </button>
-              <button
-                type="button"
-                onClick={() => setTab("scorecard")}
-                className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold transition ${
-                  tab === "scorecard"
-                    ? "bg-sapphire text-white shadow-sm"
-                    : "text-ink-muted hover:text-ink"
-                }`}
-              >
-                <Award className="h-3.5 w-3.5" aria-hidden="true" />
-                Scorecard
-              </button>
-            </div>
+            <SegmentedControl
+              ariaLabel="Scoring mode"
+              value={tab}
+              onChange={setTab}
+              options={[
+                { value: "rate", label: "Rate Interns", icon: <ClipboardCheck className="h-4 w-4" /> },
+                { value: "scorecard", label: "Scorecard", icon: <Award className="h-4 w-4" /> },
+              ]}
+            />
           ) : undefined
         }
       />
@@ -192,10 +175,10 @@ export function ScoringPage() {
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
           <div className="surface-card space-y-3 lg:sticky lg:top-4 lg:col-span-4 lg:self-start">
             <div className="relative">
-              <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-ink-muted" />
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-muted" />
               <input
                 type="search"
-                className="field-input pl-9 text-xs"
+                className="field-input pl-9"
                 placeholder="Search intern name or ID..."
                 value={search}
                 onChange={(e) => {
@@ -205,49 +188,38 @@ export function ScoringPage() {
               />
             </div>
 
-            <div className="flex items-center justify-between gap-2 text-xs">
-              <div className="inline-flex rounded-lg border border-border-subtle bg-surface-subtle p-0.5">
-                {(["current", "exited"] as const).map((vm) => (
-                  <button
-                    key={vm}
-                    type="button"
-                    onClick={() => {
-                      setViewMode(vm);
-                      setSelectedInternId(null);
-                      setPage(1);
-                    }}
-                    className={`rounded-md px-2.5 py-1 text-[11px] font-semibold capitalize transition ${
-                      viewMode === vm
-                        ? "bg-sapphire text-white shadow-xs"
-                        : "text-ink-muted hover:text-ink"
-                    }`}
-                  >
-                    {vm}
-                  </button>
-                ))}
-              </div>
-              <div className="inline-flex rounded-lg border border-border-subtle bg-surface-subtle p-0.5">
-                {(["all", "scored", "pending"] as const).map((mode) => (
-                  <button
-                    key={mode}
-                    type="button"
-                    onClick={() => {
-                      setStatusFilter(mode);
-                      setPage(1);
-                    }}
-                    className={`rounded-md px-2 py-1 text-[11px] font-semibold capitalize transition ${
-                      statusFilter === mode
-                        ? "bg-sapphire text-white shadow-xs"
-                        : "text-ink-muted hover:text-ink"
-                    }`}
-                  >
-                    {mode}
-                  </button>
-                ))}
-              </div>
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+              <SegmentedControl
+                size="sm"
+                ariaLabel="Intern cohort filter"
+                value={viewMode}
+                onChange={(vm) => {
+                  setViewMode(vm);
+                  setSelectedInternId(null);
+                  setPage(1);
+                }}
+                options={[
+                  { value: "current", label: "Current" },
+                  { value: "exited", label: "Exited" },
+                ]}
+              />
+              <SegmentedControl
+                size="sm"
+                ariaLabel="Scoring status filter"
+                value={statusFilter}
+                onChange={(mode) => {
+                  setStatusFilter(mode);
+                  setPage(1);
+                }}
+                options={[
+                  { value: "all", label: "All" },
+                  { value: "scored", label: "Scored" },
+                  { value: "pending", label: "Pending" },
+                ]}
+              />
             </div>
 
-            <div className="scroll-thin max-h-[460px] space-y-1.5 overflow-y-auto pr-0.5">
+            <div className="max-h-96 space-y-1.5 overflow-y-auto pr-0.5">
               {loadingList ? (
                 <div className="space-y-2 py-2">
                   {Array.from({ length: 5 }).map((_, idx) => (
@@ -433,38 +405,40 @@ export function ScoringPage() {
                     Role fit is advisory only. The Manager decides.
                   </span>
                 </div>
-                <div className="scroll-thin overflow-x-auto">
+                <div className="overflow-x-auto">
                   <table className="w-full border-collapse text-xs">
-                    <thead className="bg-table-head text-left text-[11px] font-semibold uppercase tracking-wider text-table-head-ink">
+                    <thead className="h-table-head bg-table-head text-[11px] font-semibold uppercase tracking-wider text-table-head-ink">
                       <tr>
-                        <th className="px-3 py-2">Rank</th>
-                        <th className="px-3 py-2">Intern</th>
-                        <th className="px-3 py-2">Excel</th>
-                        <th className="px-3 py-2">SQL</th>
-                        <th className="px-3 py-2">Python</th>
-                        <th className="px-3 py-2">Fundamentals</th>
-                        <th className="px-3 py-2">Weighted Total</th>
-                        <th className="px-3 py-2">Role Fit (Advisory)</th>
+                        <th className="w-16 px-3 py-0 text-left align-middle">Rank</th>
+                        <th className="px-3 py-0 text-left align-middle">Intern</th>
+                        <th className="w-20 px-3 py-0 text-right align-middle">Excel</th>
+                        <th className="w-20 px-3 py-0 text-right align-middle">SQL</th>
+                        <th className="w-20 px-3 py-0 text-right align-middle">Python</th>
+                        <th className="w-28 px-3 py-0 text-right align-middle">Fundamentals</th>
+                        <th className="w-32 px-3 py-0 text-right align-middle">Weighted Total</th>
+                        <th className="w-status-col px-3 py-0 text-left align-middle">Role Fit (Advisory)</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-border-subtle bg-surface">
                       {scorecard.rows.map((r) => (
-                        <tr key={r.intern_id} className="hover:bg-ice/45">
-                          <td className="whitespace-nowrap px-3 py-2 font-semibold text-ink">
+                        <tr key={r.intern_id} className="h-row hover:bg-ice/45">
+                          <td className="w-16 whitespace-nowrap px-3 py-0 align-middle font-semibold text-ink">
                             {r.rank !== null ? <RankBadge rank={r.rank} /> : <span className="text-ink-muted">—</span>}
                           </td>
-                          <td className="px-3 py-2">
-                            <div className="font-semibold text-ink">{r.intern_name}</div>
+                          <td className="px-3 py-0 align-middle">
+                            <div className="max-w-xs truncate font-semibold text-ink" title={r.intern_name}>{r.intern_name}</div>
                             <div className="text-[11px] text-ink-muted">{r.intern_code || "—"}</div>
                           </td>
-                          <td className="px-3 py-2 tabular-nums">{r.excel ?? "—"}</td>
-                          <td className="px-3 py-2 tabular-nums">{r.sql ?? "—"}</td>
-                          <td className="px-3 py-2 tabular-nums">{r.python ?? "—"}</td>
-                          <td className="px-3 py-2 tabular-nums">{r.data_fundamentals ?? "—"}</td>
-                          <td className="whitespace-nowrap px-3 py-2 font-semibold tabular-nums text-ink">
-                            {r.weighted_total !== null ? `${formatScore(r.weighted_total)} / 5` : "N/A"}
+                          <td className="w-20 px-3 py-0 text-right align-middle tabular-nums">{r.excel ?? "—"}</td>
+                          <td className="w-20 px-3 py-0 text-right align-middle tabular-nums">{r.sql ?? "—"}</td>
+                          <td className="w-20 px-3 py-0 text-right align-middle tabular-nums">{r.python ?? "—"}</td>
+                          <td className="w-28 px-3 py-0 text-right align-middle tabular-nums">{r.data_fundamentals ?? "—"}</td>
+                          <td className="w-32 whitespace-nowrap px-3 py-0 text-right align-middle">
+                            <Chip kind="score">
+                              {r.weighted_total !== null ? `${formatScore(r.weighted_total)} / 5` : "N/A"}
+                            </Chip>
                           </td>
-                          <td className="px-3 py-2">
+                          <td className="w-status-col px-3 py-0 align-middle">
                             {r.role_fit?.suggested_role ? (
                               <StatusBadge
                                 label={r.role_fit.suggested_role}

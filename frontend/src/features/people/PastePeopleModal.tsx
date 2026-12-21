@@ -144,19 +144,19 @@ export function PastePeopleModal({
 
             <div className="scroll-thin max-h-60 overflow-y-auto rounded-lg border border-border-subtle">
               <table className="w-full border-collapse text-xs">
-                <thead className="sticky top-0 bg-table-head text-left text-[11px] font-semibold uppercase tracking-wider text-table-head-ink">
+                <thead className="sticky top-0 h-table-head bg-table-head text-left text-[11px] font-semibold uppercase tracking-wider text-table-head-ink">
                   <tr>
-                    <th className="px-2.5 py-1.5">Row</th>
-                    <th className="px-2.5 py-1.5">Name</th>
-                    <th className="px-2.5 py-1.5">Email</th>
-                    <th className="px-2.5 py-1.5">Role</th>
-                    <th className="px-2.5 py-1.5">Batch</th>
-                    <th className="px-2.5 py-1.5">Status</th>
+                    <th className="px-2.5 py-0 align-middle">Row</th>
+                    <th className="px-2.5 py-0 align-middle">Name</th>
+                    <th className="px-2.5 py-0 align-middle">Email</th>
+                    <th className="px-2.5 py-0 align-middle">Role</th>
+                    <th className="px-2.5 py-0 align-middle">Batch</th>
+                    <th className="px-2.5 py-0 align-middle">Status</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border-subtle bg-surface">
                   {preview.error_rows.map((er) => (
-                    <tr key={`err-${er.row_number}`} className="bg-danger-soft/50">
+                    <tr key={`err-${er.row_number}`} className="h-row-compact bg-danger-soft/50">
                       <td className="px-2.5 py-1.5">{er.row_number}</td>
                       <td className="px-2.5 py-1.5">{er.name || "—"}</td>
                       <td className="px-2.5 py-1.5">{er.email || "—"}</td>

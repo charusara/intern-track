@@ -30,7 +30,7 @@ import { FormField } from "../../components/FormField";
 import { Modal } from "../../components/Modal";
 import { StatusBadge, type BadgeVariant } from "../../components/StatusBadge";
 import { Select } from "../../components/Select";
-import { Chip, PageHeader } from "../../components/ui";
+import { Chip, PageHeader, RankBadge, SegmentedControl } from "../../components/ui";
 import { formatFileSize } from "../../lib/format";
 import {
   ApiError,
@@ -793,32 +793,15 @@ export function LearningCommunicationsPage() {
       )}
 
       {/* Sub-tabs: Weekly Plan | Use Cases */}
-      <div className="inline-flex max-w-full overflow-x-auto rounded-xl border border-border-subtle bg-surface p-1 shadow-card">
-        <button
-          type="button"
-          onClick={() => setMainTab("weekly")}
-          className={`inline-flex whitespace-nowrap items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition ${
-            mainTab === "weekly"
-              ? "bg-sapphire text-white font-semibold shadow-sm"
-              : "text-ink-muted hover:text-ink"
-          }`}
-        >
-          <Calendar className="h-3.5 w-3.5" />
-          Weekly Plan
-        </button>
-        <button
-          type="button"
-          onClick={() => setMainTab("use-cases")}
-          className={`inline-flex whitespace-nowrap items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition ${
-            mainTab === "use-cases"
-              ? "bg-sapphire text-white font-semibold shadow-sm"
-              : "text-ink-muted hover:text-ink"
-          }`}
-        >
-          <BookOpen className="h-3.5 w-3.5" />
-          Use Cases
-        </button>
-      </div>
+      <SegmentedControl
+        ariaLabel="Learning section"
+        value={mainTab}
+        onChange={setMainTab}
+        options={[
+          { value: "weekly", label: "Weekly Plan", icon: <Calendar className="h-4 w-4" /> },
+          { value: "use-cases", label: "Use Cases", icon: <BookOpen className="h-4 w-4" /> },
+        ]}
+      />
 
       {/* A) WEEKLY PLAN */}
       {mainTab === "weekly" && (
@@ -854,8 +837,8 @@ export function LearningCommunicationsPage() {
                   />
                 </FormField>
                 <div>
-                  <button type="submit" className="btn-primary-gradient h-[38px] w-full sm:w-auto px-4 text-xs">
-                    <RefreshCw className="h-3.5 w-3.5" />
+                  <button type="submit" className="btn-primary-gradient w-full sm:w-auto px-4">
+                    <RefreshCw className="h-4 w-4" strokeWidth={1.75} />
                     Update
                   </button>
                 </div>
@@ -876,7 +859,7 @@ export function LearningCommunicationsPage() {
                     className="inline-flex items-center gap-1 text-xs text-primary hover:underline whitespace-nowrap"
                     title="Download stored Week 1 workbook"
                   >
-                    <FileSpreadsheet className="h-3.5 w-3.5" />
+                    <FileSpreadsheet className="h-4 w-4" strokeWidth={1.75} />
                     {workbookInfo.filename}
                   </button>
                 )}
@@ -884,9 +867,9 @@ export function LearningCommunicationsPage() {
                   type="button"
                   disabled={uploadingWb}
                   onClick={() => wbFileInputRef.current?.click()}
-                  className="btn-secondary h-[38px] px-3 text-xs whitespace-nowrap"
+                  className="btn-secondary whitespace-nowrap"
                 >
-                  <Upload className="h-3.5 w-3.5" />
+                  <Upload className="h-4 w-4" strokeWidth={1.75} />
                   {uploadingWb ? "Uploading..." : "Replace workbook"}
                 </button>
               </div>
@@ -939,20 +922,20 @@ export function LearningCommunicationsPage() {
                   header: "Action",
                   cellClassName: "whitespace-nowrap text-right",
                   render: (w) => (
-                    <button
-                      type="button"
-                      className="btn-soft px-2.5 py-1 text-xs"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        openWeekModal(
-                          w.week_number,
-                          w.email_status === "not_scheduled" ? "schedule" : "topics"
-                        );
-                      }}
-                    >
-                      <Mail className="h-3.5 w-3.5" />
-                      {w.email_status === "not_scheduled" ? "Schedule" : "Configure"}
-                    </button>
+                  <button
+                    type="button"
+                    className="btn-soft !h-control-sm !px-3"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      openWeekModal(
+                        w.week_number,
+                        w.email_status === "not_scheduled" ? "schedule" : "topics"
+                      );
+                    }}
+                  >
+                    <Mail className="h-3.5 w-3.5" />
+                    {w.email_status === "not_scheduled" ? "Schedule" : "Configure"}
+                  </button>
                   ),
                 },
               ]}
@@ -981,46 +964,27 @@ export function LearningCommunicationsPage() {
                 </FormField>
               </div>
               <FormField label="Technology">
-                <div className="inline-flex gap-1 rounded-lg border border-border-subtle bg-surface-subtle p-1">
-                  {TECHNOLOGIES.map((t) => (
-                    <button
-                      key={t}
-                      type="button"
-                      onClick={() => setUcTech(t)}
-                      className={`rounded-md px-3.5 py-1.5 text-xs font-semibold transition ${
-                        ucTech === t
-                          ? "bg-primary text-white shadow-sm"
-                          : "text-ink-muted hover:text-ink"
-                      }`}
-                    >
-                      {t}
-                    </button>
-                  ))}
-                </div>
+                <SegmentedControl
+                  ariaLabel="Use case technology"
+                  value={ucTech}
+                  onChange={setUcTech}
+                  options={TECHNOLOGIES.map((t) => ({ value: t, label: t }))}
+                />
               </FormField>
             </div>
 
             <div className="flex flex-wrap items-center gap-2 text-xs">
-              <div className="inline-flex rounded-lg border border-border-subtle bg-surface-subtle p-1">
-                {[
-                  { step: 1 as const, label: "Library" },
-                  { step: 2 as const, label: "Assign" },
-                  { step: 3 as const, label: "Confirmed" },
-                ].map((s) => (
-                  <button
-                    key={s.step}
-                    type="button"
-                    onClick={() => setUcStep(s.step)}
-                    className={`rounded-md px-2.5 py-1 text-xs font-semibold transition ${
-                      ucStep === s.step
-                        ? "bg-primary text-white shadow-sm"
-                        : "text-ink-muted hover:text-ink"
-                    }`}
-                  >
-                    {s.label}
-                  </button>
-                ))}
-              </div>
+              <SegmentedControl
+                size="sm"
+                ariaLabel="Use case stage"
+                value={String(ucStep)}
+                onChange={(v) => setUcStep(Number(v) as 1 | 2 | 3)}
+                options={[
+                  { value: "1", label: "Library" },
+                  { value: "2", label: "Assign" },
+                  { value: "3", label: "Confirmed" },
+                ]}
+              />
             </div>
           </div>
 
@@ -1102,14 +1066,16 @@ export function LearningCommunicationsPage() {
                   {
                     key: "actions",
                     header: "Action",
-                    cellClassName: "whitespace-nowrap w-20",
+                    align: "right",
+                    headerClassName: "w-action-col",
+                    cellClassName: "w-action-col whitespace-nowrap",
                     render: (u) => (
                       <button
                         type="button"
-                        className="btn-secondary px-2 py-1 text-xs"
+                        className="btn-secondary !h-control-sm !px-3"
                         onClick={() => openEditUcModal(u)}
                       >
-                        <Edit3 className="h-3 w-3" /> Edit
+                        <Edit3 className="h-3.5 w-3.5" /> Edit
                       </button>
                     ),
                   },
@@ -1124,9 +1090,7 @@ export function LearningCommunicationsPage() {
               className={`flex flex-wrap items-center justify-between gap-2 border-b px-4 py-3 ${activeStyle.headerBg}`}
             >
               <div className="flex items-center gap-2">
-                <span className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-surface text-xs font-bold text-ink shadow-xs">
-                  2
-                </span>
+                <RankBadge rank={2} />
                 <h2 className="text-sm font-semibold text-ink">Assign ({ucEligibleCount} interns)</h2>
               </div>
               <div className="flex flex-wrap gap-2">
@@ -1246,9 +1210,7 @@ export function LearningCommunicationsPage() {
               className={`flex flex-wrap items-center justify-between gap-2 border-b px-4 py-3 ${activeStyle.headerBg}`}
             >
               <div className="flex items-center gap-2">
-                <span className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-surface text-xs font-bold text-ink shadow-xs">
-                  3
-                </span>
+                <RankBadge rank={3} />
                 <h2 className="text-sm font-semibold text-ink">
                   Confirmed Assignments ({ucAssignments.length})
                 </h2>
@@ -1340,7 +1302,7 @@ export function LearningCommunicationsPage() {
               <div className="flex flex-wrap gap-2">
                 <button
                   type="button"
-                  className="btn-secondary px-3 py-1.5 text-xs"
+                  className="btn-secondary !h-control-sm !px-3"
                   onClick={() => setWeekModalTab("schedule")}
                 >
                   Preview
@@ -1348,7 +1310,7 @@ export function LearningCommunicationsPage() {
                 <button
                   type="button"
                   disabled={sendingTest}
-                  className="btn-secondary px-3 py-1.5 text-xs"
+                  className="btn-secondary !h-control-sm !px-3"
                   onClick={handleSendTestToMe}
                 >
                   <Send className="h-3.5 w-3.5" />
@@ -1360,7 +1322,7 @@ export function LearningCommunicationsPage() {
                   <button
                     type="button"
                     disabled={savingWeekEmail}
-                    className="btn-danger px-3 py-1.5 text-xs"
+                    className="btn-danger !h-control-sm !px-3"
                     onClick={() => handleCancelSchedule(activeSchedule.id)}
                   >
                     Cancel Schedule
@@ -1369,7 +1331,7 @@ export function LearningCommunicationsPage() {
                 <button
                   type="button"
                   disabled={savingWeekEmail || activeSchedule?.status === "sent"}
-                  className="btn-secondary px-3 py-1.5 text-xs"
+                  className="btn-secondary !h-control-sm !px-3"
                   onClick={() => handleSaveWeekSchedule(false)}
                 >
                   Save schedule
@@ -1377,7 +1339,7 @@ export function LearningCommunicationsPage() {
                 <button
                   type="button"
                   disabled={savingWeekEmail || activeSchedule?.status === "sent"}
-                  className="btn-primary-gradient px-3.5 py-1.5 text-xs"
+                  className="btn-primary-gradient !h-control-sm !px-3.5"
                   onClick={() => handleSaveWeekSchedule(true)}
                 >
                   <Mail className="h-3.5 w-3.5" />
@@ -1392,29 +1354,18 @@ export function LearningCommunicationsPage() {
           <div className="space-y-3">
             {/* Section Tabs */}
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border-subtle pb-2.5">
-              <div className="inline-flex flex-wrap gap-1 rounded-lg border border-border-subtle bg-surface-subtle p-1">
-                {(
-                  [
-                    { key: "topics", label: "Topics" },
-                    { key: "schedule", label: "Schedule" },
-                    { key: "recipients", label: "Recipients" },
-                    { key: "attachment", label: "Attachment" },
-                  ] as const
-                ).map((t) => (
-                  <button
-                    key={t.key}
-                    type="button"
-                    onClick={() => setWeekModalTab(t.key)}
-                    className={`rounded-md px-3 py-1 text-xs font-semibold transition ${
-                      weekModalTab === t.key
-                        ? "bg-sapphire text-white shadow-sm"
-                        : "text-ink-muted hover:text-ink"
-                    }`}
-                  >
-                    {t.label}
-                  </button>
-                ))}
-              </div>
+              <SegmentedControl
+                size="sm"
+                ariaLabel="Week configuration tabs"
+                value={weekModalTab}
+                onChange={setWeekModalTab}
+                options={[
+                  { value: "topics", label: "Topics" },
+                  { value: "schedule", label: "Schedule" },
+                  { value: "recipients", label: "Recipients" },
+                  { value: "attachment", label: "Attachment" },
+                ]}
+              />
               {activeSchedule && renderEmailStatusBadge(activeSchedule.status, activeSchedule.last_error)}
             </div>
 
@@ -1570,7 +1521,7 @@ export function LearningCommunicationsPage() {
 
                 <FormField label="Email Preview" required>
                   <textarea
-                    className="field-input min-h-[190px] font-sans text-xs leading-relaxed"
+                    className="field-input min-h-48 font-sans text-xs leading-relaxed"
                     value={emailBody}
                     onChange={(e) => setEmailBody(e.target.value)}
                   />
@@ -1680,11 +1631,8 @@ export function LearningCommunicationsPage() {
                   {extraSelectedEmails.length > 0 && (
                     <div className="flex flex-wrap gap-1.5">
                       {extraSelectedEmails.map((em) => (
-                        <span
-                          key={em}
-                          className="inline-flex items-center gap-1 rounded-md border border-ice-border bg-ice px-2 py-0.5 text-[11px] font-medium text-sapphire"
-                        >
-                          {em}
+                        <Chip key={em} className="gap-1">
+                          <span>{em}</span>
                           <button
                             type="button"
                             aria-label={`Remove ${em}`}
@@ -1695,7 +1643,7 @@ export function LearningCommunicationsPage() {
                           >
                             <X className="h-3 w-3" />
                           </button>
-                        </span>
+                        </Chip>
                       ))}
                     </div>
                   )}
@@ -1761,7 +1709,7 @@ export function LearningCommunicationsPage() {
                 )}
 
                 {attachmentPreview && attachmentPreview.included_weeks.length > 0 && (
-                  <div className="max-h-[300px] overflow-auto scroll-thin rounded-lg border border-border-subtle">
+                  <div className="max-h-72 overflow-auto rounded-lg border border-border-subtle">
                     <table className="min-w-full border-collapse text-left text-[11px]">
                       <thead className="sticky top-0 bg-midnight text-white">
                         <tr>
@@ -1859,14 +1807,14 @@ export function LearningCommunicationsPage() {
           </FormField>
           <FormField label="Requirements">
             <textarea
-              className="field-input min-h-[84px]"
+              className="field-input min-h-24"
               value={ucFormRequirements}
               onChange={(e) => setUcFormRequirements(e.target.value)}
             />
           </FormField>
           <FormField label="Problem Statement">
             <textarea
-              className="field-input min-h-[72px]"
+              className="field-input min-h-20"
               value={ucFormProblem}
               onChange={(e) => setUcFormProblem(e.target.value)}
             />

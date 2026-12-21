@@ -42,7 +42,7 @@ const LearningCommunicationsPage = lazy(() =>
 
 function RouteFallback() {
   return (
-    <div className="flex min-h-[240px] flex-col items-center justify-center gap-2 p-8 text-xs text-ink-muted">
+    <div className="flex min-h-60 flex-col items-center justify-center gap-2 p-8 text-xs text-ink-muted">
       <div className="h-5 w-5 animate-spin rounded-full border-2 border-ice-border border-t-sapphire" />
       <span>Loading view...</span>
     </div>

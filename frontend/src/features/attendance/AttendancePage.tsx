@@ -15,7 +15,7 @@ import { FormField } from "../../components/FormField";
 import { Modal } from "../../components/Modal";
 import { Select } from "../../components/Select";
 import { StatusBadge, formatInternStatusLabel, internStatusVariant } from "../../components/StatusBadge";
-import { Button, Chip, Drawer, ErrorState, PageHeader } from "../../components/ui";
+import { Button, Chip, Drawer, ErrorState, PageHeader, SegmentedControl } from "../../components/ui";
 import { ApiError, api } from "../../lib/api";
 import { isHeadOrManager, useAuth } from "../../lib/auth";
 import { useBatch } from "../../lib/batch";
@@ -231,34 +231,27 @@ export function AttendancePage() {
         subtitle={`${selectedBatch ? selectedBatch.name : "All batches"} · Leave & WFH against working days so far`}
         action={
           <>
-            <div className="inline-flex rounded-lg border border-border-subtle bg-surface p-0.5">
-              {(["current", "exited"] as const).map((mode) => (
-                <button
-                  key={mode}
-                  type="button"
-                  onClick={() => setViewMode(mode)}
-                  className={`rounded-md px-3 py-1 text-xs font-semibold capitalize transition ${
-                    viewMode === mode
-                      ? "bg-sapphire text-white shadow-sm"
-                      : "text-ink-muted hover:text-ink"
-                  }`}
-                >
-                  {mode}
-                </button>
-              ))}
-            </div>
+            <SegmentedControl
+              ariaLabel="Attendance lifecycle view"
+              value={viewMode}
+              onChange={setViewMode}
+              options={[
+                { value: "current", label: "Current" },
+                { value: "exited", label: "Exited" },
+              ]}
+            />
             {adminAccess && (
               <>
-                <Button variant="secondary" size="sm" onClick={handleSyncNow} loading={syncing}>
-                  <RefreshCw className={`h-3.5 w-3.5 ${syncing ? "animate-spin" : ""}`} />
+                <Button variant="secondary" size="md" onClick={handleSyncNow} loading={syncing}>
+                  <RefreshCw className={`h-4 w-4 ${syncing ? "animate-spin" : ""}`} strokeWidth={1.75} />
                   {syncing ? "Syncing..." : "Sync now"}
                 </Button>
-                <Button variant="secondary" size="sm" onClick={() => setAddKind("wfh")}>
-                  <Plus className="h-3.5 w-3.5" />
+                <Button variant="secondary" size="md" onClick={() => setAddKind("wfh")}>
+                  <Plus className="h-4 w-4" strokeWidth={1.75} />
                   Add WFH
                 </Button>
-                <Button variant="primary" size="sm" onClick={() => setAddKind("leave")}>
-                  <Plus className="h-3.5 w-3.5" />
+                <Button variant="primary" size="md" onClick={() => setAddKind("leave")}>
+                  <Plus className="h-4 w-4" strokeWidth={1.75} />
                   Add Leave
                 </Button>
               </>
@@ -275,14 +268,14 @@ export function AttendancePage() {
       )}
 
       {/* Two small cards: On leave today & WFH today */}
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-        <div className="surface-card flex items-start justify-between gap-3 p-3.5">
+      <div className="grid grid-cols-1 items-stretch gap-4 sm:grid-cols-2">
+        <div className="surface-card flex items-start justify-between gap-3 p-4">
           <div className="min-w-0">
             <div className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-amber-ink">
-              <CalendarOff className="h-4 w-4 text-amber" />
+              <CalendarOff className="h-4 w-4 text-amber" strokeWidth={1.75} />
               <span>On Leave Today</span>
             </div>
-            <div className="mt-1 text-2xl font-bold text-ink">
+            <div className="mt-1 text-2xl font-bold tabular-nums text-ink">
               {data?.on_leave_today.count ?? 0}
             </div>
             {data && data.on_leave_today.items.length > 0 ? (
@@ -292,9 +285,11 @@ export function AttendancePage() {
                     key={item.intern_id}
                     type="button"
                     onClick={() => openDrawer(item.intern_id)}
-                    className="rounded-full border border-amber-border bg-amber-soft px-2 py-0.5 text-[11px] font-medium text-amber-ink hover:underline"
+                    className="rounded-full focus:outline-none"
                   >
-                    {item.intern_name}
+                    <Chip tone="warning" className="cursor-pointer hover:underline">
+                      {item.intern_name}
+                    </Chip>
                   </button>
                 ))}
               </div>
@@ -304,10 +299,10 @@ export function AttendancePage() {
           </div>
         </div>
 
-        <div className="surface-card flex items-start justify-between gap-3 p-3.5">
+        <div className="surface-card flex items-start justify-between gap-3 p-4">
           <div className="min-w-0">
             <div className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-steel">
-              <Home className="h-4 w-4 text-steel" />
+              <Home className="h-4 w-4 text-steel" strokeWidth={1.75} />
               <span>WFH Today</span>
             </div>
             <div className="mt-1 text-2xl font-semibold tabular-nums text-ink">
@@ -320,9 +315,11 @@ export function AttendancePage() {
                     key={item.intern_id}
                     type="button"
                     onClick={() => openDrawer(item.intern_id)}
-                    className="rounded-full border border-ice-border bg-ice px-2 py-0.5 text-[11px] font-medium text-sapphire hover:underline"
+                    className="rounded-full focus:outline-none"
                   >
-                    {item.intern_name}
+                    <Chip tone="neutral" className="cursor-pointer hover:underline">
+                      {item.intern_name}
+                    </Chip>
                   </button>
                 ))}
               </div>
@@ -337,10 +334,10 @@ export function AttendancePage() {
       <div className="surface-card space-y-3">
         <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
           <div className="relative sm:col-span-2">
-            <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-ink-muted" />
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-muted" strokeWidth={1.75} />
             <input
               type="search"
-              className="field-input pl-9 text-xs"
+              className="field-input pl-9"
               placeholder="Search intern name, ID, or email..."
               value={search}
               onChange={(e) => setSearch(e.target.value)}
@@ -368,11 +365,11 @@ export function AttendancePage() {
               header: "Intern",
               sortValue: (r) => r.intern_name,
               render: (r) => (
-                <div>
-                  <span className="font-semibold text-sapphire hover:underline">
+                <div className="min-w-0 max-w-xs">
+                  <div className="truncate font-semibold text-sapphire hover:underline" title={r.intern_name}>
                     {r.intern_name}
-                  </span>
-                  <div className="mt-0.5 font-mono text-[11px] text-ink-muted">
+                  </div>
+                  <div className="truncate font-mono text-[11px] text-ink-muted">
                     {r.intern_code || "—"}
                   </div>
                 </div>
@@ -381,6 +378,8 @@ export function AttendancePage() {
             {
               key: "status",
               header: "Status",
+              headerClassName: "w-status-col",
+              cellClassName: "w-status-col",
               sortValue: (r) => formatInternStatusLabel(r.status),
               render: (r) => (
                 <StatusBadge
@@ -392,36 +391,48 @@ export function AttendancePage() {
             {
               key: "working",
               header: "Working days so far",
+              align: "right",
+              headerClassName: "w-40",
+              cellClassName: "w-40 whitespace-nowrap",
               sortValue: (r) => r.working_days_elapsed,
               render: (r) => (
                 <span
-                  className="inline-flex items-center gap-1 text-xs tabular-nums text-ink-muted"
+                  className="inline-flex items-center justify-end gap-1 text-xs tabular-nums text-ink-muted"
                   title="Working days from the intern's start date until today (or until the exit date), excluding weekends and holidays."
                 >
                   {formatDays(r.working_days_elapsed)}
-                  <Info className="h-3 w-3 shrink-0 opacity-60" aria-hidden="true" />
+                  <Info className="h-3.5 w-3.5 shrink-0 opacity-60" aria-hidden="true" />
                 </span>
               ),
             },
             {
               key: "leave",
               header: "Leave taken",
+              align: "right",
+              headerClassName: "w-36",
+              cellClassName: "w-36 whitespace-nowrap",
               sortValue: (r) => r.leave_days,
               render: (r) => (
-                <Chip>{formatTakenOfWorking(r.leave_days, r.working_days_elapsed)}</Chip>
+                <Chip kind="ratio">{formatTakenOfWorking(r.leave_days, r.working_days_elapsed)}</Chip>
               ),
             },
             {
               key: "wfh",
               header: "WFH taken",
+              align: "right",
+              headerClassName: "w-36",
+              cellClassName: "w-36 whitespace-nowrap",
               sortValue: (r) => r.wfh_days,
               render: (r) => (
-                <Chip>{formatTakenOfWorking(r.wfh_days, r.working_days_elapsed)}</Chip>
+                <Chip kind="ratio">{formatTakenOfWorking(r.wfh_days, r.working_days_elapsed)}</Chip>
               ),
             },
             {
               key: "attendance_pct",
               header: "Attendance",
+              align: "right",
+              headerClassName: "w-28",
+              cellClassName: "w-28 whitespace-nowrap",
               sortValue: (r) =>
                 r.working_days_elapsed > 0 ? Math.max(0, 100 - r.leave_pct) : -1,
               render: (r) => (
@@ -449,26 +460,17 @@ export function AttendancePage() {
           ) : (
             <>
               {/* Plain Leave / WFH filter pills (no leave-category breakdown) */}
-              <div className="flex flex-wrap gap-1.5">
-                {[
-                  { key: "", label: "All days" },
-                  { key: "leave", label: "Leave" },
-                  { key: "wfh", label: "WFH" },
-                ].map((opt) => (
-                  <button
-                    key={opt.key || "all"}
-                    type="button"
-                    onClick={() => setDrawerTypeFilter(opt.key)}
-                    className={`rounded-full border px-2.5 py-1 text-[11px] font-semibold ${
-                      drawerTypeFilter === opt.key
-                        ? "border-sapphire bg-sapphire text-white"
-                        : "border-border-subtle bg-surface-subtle text-ink"
-                    }`}
-                  >
-                    {opt.label}
-                  </button>
-                ))}
-              </div>
+              <SegmentedControl
+                size="sm"
+                ariaLabel="Entry type filter"
+                value={drawerTypeFilter}
+                onChange={setDrawerTypeFilter}
+                options={[
+                  { value: "", label: "All days" },
+                  { value: "leave", label: "Leave" },
+                  { value: "wfh", label: "WFH" },
+                ]}
+              />
 
               {/* Entries grouped by month */}
               {drawerData.monthly_groups.length === 0 ? (
@@ -521,9 +523,9 @@ export function AttendancePage() {
                                   onClick={() =>
                                     handleDeleteEntry(entry.kind, entry.id, entry.date)
                                   }
-                                  className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-danger-ink hover:bg-danger-soft"
+                                  className="inline-flex h-control-sm w-control-sm shrink-0 items-center justify-center rounded-lg text-danger-ink hover:bg-danger-soft"
                                 >
-                                  <Trash2 className="h-3.5 w-3.5" />
+                                  <Trash2 className="h-4 w-4" strokeWidth={1.75} />
                                 </button>
                               )}
                             </div>
@@ -546,21 +548,12 @@ export function AttendancePage() {
         title={addKind === "wfh" ? "Add WFH Entry" : "Add Leave Entry"}
         footer={
           <>
-            <button
-              type="button"
-              className="btn-secondary px-3 py-1.5 text-xs"
-              onClick={() => setAddKind(null)}
-            >
+            <Button variant="secondary" size="md" onClick={() => setAddKind(null)}>
               Cancel
-            </button>
-            <button
-              type="submit"
-              form="add-att-form"
-              className="btn-primary-gradient px-4 py-1.5 text-xs"
-              disabled={savingEntry}
-            >
+            </Button>
+            <Button type="submit" form="add-att-form" variant="primary" size="md" loading={savingEntry}>
               {savingEntry ? "Saving..." : "Save Entry"}
-            </button>
+            </Button>
           </>
         }
       >
