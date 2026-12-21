@@ -14,8 +14,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 | App Shell (`Layout.tsx`) & Login (`LoginPage.tsx`) + `ErrorBoundary` / `404` | Navy gradient sidebar with Champagne left active marker, footer Sign out + version only, role shown once in topbar, secondary AI Assistant button, navy gradient Login backdrop | [x] Done |
 | Dashboard (`DashboardPage.tsx`, `dashboard_service.py`) | Top Attendance ranking by highest attendance %; 6 identical KPI cards + 4 same-size cards (`Top Attendance`, `Top WFH`, `Top Scores` with #1 Champagne badge, `Mentors`) | [x] Done |
 | Interns (`InternsPage.tsx`, `InternDetailModal.tsx`, `MentorAllocationModal.tsx`, `AddPersonModal.tsx`, `PastePeopleModal.tsx`) | Toolbar wrapping, `PageHeader`, `Select`, URL-driven modal tabs, `Exited` panel with read-only scorecard | [ ] Pending |
-| Scoring (`ScoringPage.tsx`, `InternScoringPanel.tsx`) | Master-detail split, `Select`, 0–5 segmented radiogroup, progress/avg, sticky Save/Cancel footer, Scorecard tab | [ ] Pending |
-| Attendance (`AttendancePage.tsx`) | `PageHeader`, `Select`, Leave/WFH tables, synced slide-over `Drawer` without duplication | [ ] Pending |
+| Scoring (`ScoringPage.tsx`, `InternScoringPanel.tsx`) | Master-detail split, `Select`, 0–5 segmented radiogroup with arrow keys & Clear, progress/avg, Save/Cancel controls, Scorecard tab with #1 Champagne rank | [x] Done |
+| Attendance (`AttendancePage.tsx`) | `PageHeader`, `Select`, Leave/WFH tables, synced slide-over `Drawer` without duplication, canonical `Upcoming` filter label | [x] Done |
 | Learning (`LearningCommunicationsPage.tsx`) | `PageHeader`, `Select`, today-or-later schedule validation, sent-week details popover, `Topics` count investigation, step numbers removed | [ ] Pending |
 | Users (`UsersPage.tsx`) | `PageHeader`, `Select`, role badges, active toggle confirm, Replace & Deactivate Mentor modal | [ ] Pending |
 | Drawers & Popovers (`AiAssistantDrawer.tsx`, `NotificationPopover.tsx`) | Migrated onto shared `Drawer`, `Button`, `ScrollArea`, navy tokens | [ ] Pending |

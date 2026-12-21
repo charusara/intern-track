@@ -306,13 +306,25 @@ export function InternScoringPanel({
             Subject Scores (0 to 5)
           </h4>
           {isSubjectDirty && (
-            <button
-              type="submit"
-              disabled={!isSubjectDirty}
-              className="btn-primary-gradient px-3.5 py-1.5 text-xs"
-            >
-              Save changes
-            </button>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setSubjectScores(initialScores);
+                  setSubjectComments(initialComments);
+                }}
+                className="btn-secondary !px-3 !py-1.5 !text-xs"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={!isSubjectDirty}
+                className="btn-primary-gradient !px-3.5 !py-1.5 !text-xs"
+              >
+                Save changes
+              </button>
+            </div>
           )}
         </div>
 
@@ -496,6 +508,24 @@ export function InternScoringPanel({
                             role="radio"
                             aria-checked={draft.score === n}
                             disabled={!canEdit}
+                            onKeyDown={(e) => {
+                              if (!canEdit) return;
+                              if (e.key === "ArrowRight" || e.key === "ArrowUp") {
+                                e.preventDefault();
+                                const next = n < 5 ? n + 1 : 0;
+                                setSubtopicDrafts((prev) => ({
+                                  ...prev,
+                                  [st.subtopic_id]: { ...draft, score: next },
+                                }));
+                              } else if (e.key === "ArrowLeft" || e.key === "ArrowDown") {
+                                e.preventDefault();
+                                const next = n > 0 ? n - 1 : 5;
+                                setSubtopicDrafts((prev) => ({
+                                  ...prev,
+                                  [st.subtopic_id]: { ...draft, score: next },
+                                }));
+                              }
+                            }}
                             onClick={() =>
                               canEdit &&
                               setSubtopicDrafts((prev) => ({
@@ -508,8 +538,8 @@ export function InternScoringPanel({
                             }
                             className={`h-6 w-6 rounded border text-[11px] font-semibold transition disabled:cursor-not-allowed ${
                               draft.score === n
-                                ? "border-primary bg-primary text-white"
-                                : "border-border-subtle bg-surface text-ink hover:border-primary"
+                                ? "border-sapphire bg-sapphire text-white"
+                                : "border-border-subtle bg-surface text-ink hover:border-sapphire"
                             }`}
                           >
                             {n}
