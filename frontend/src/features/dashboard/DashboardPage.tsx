@@ -242,13 +242,16 @@ export function DashboardPage() {
         {adminAccess && (
           <Card
             title={
-              <span className="inline-flex items-center gap-2">
+              <Link
+                to="/scoring?tab=scorecard"
+                className="inline-flex items-center gap-2 transition hover:text-sapphire"
+              >
                 <Award className="h-4 w-4 text-steel" strokeWidth={1.75} aria-hidden="true" />
-                Top Scores
-              </span>
+                <span>Top Scores</span>
+              </Link>
             }
             action={
-              <Link to="/scoring" className="text-xs font-medium text-link hover:underline">
+              <Link to="/scoring?tab=scorecard" className="text-xs font-medium text-link hover:underline">
                 View all
               </Link>
             }

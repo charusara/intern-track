@@ -9,6 +9,7 @@ import {
   Settings2,
 } from "lucide-react";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { useConfirm } from "../../components/ConfirmDialog";
 import { EmptyState } from "../../components/EmptyState";
 import { InternScoringPanel } from "../../components/InternScoringPanel";
@@ -28,8 +29,31 @@ export function ScoringPage() {
   const { selectedBatchId, selectedBatch } = useBatch();
   const adminAccess = isHeadOrManager(user?.role);
   const confirm = useConfirm();
+  const [searchParams, setSearchParams] = useSearchParams();
 
-  const [tab, setTab] = useState<"rate" | "scorecard">("rate");
+  const initialTab =
+    adminAccess && searchParams.get("tab") === "scorecard" ? "scorecard" : "rate";
+  const [tab, setTabState] = useState<"rate" | "scorecard">(initialTab);
+
+  useEffect(() => {
+    const requested = searchParams.get("tab");
+    if (requested === "scorecard" && adminAccess) {
+      setTabState("scorecard");
+    } else if (requested === "rate" || !requested) {
+      setTabState("rate");
+    }
+  }, [searchParams, adminAccess]);
+
+  function setTab(next: "rate" | "scorecard") {
+    setTabState(next);
+    const nextParams = new URLSearchParams(searchParams);
+    if (next === "scorecard") {
+      nextParams.set("tab", "scorecard");
+    } else {
+      nextParams.delete("tab");
+    }
+    setSearchParams(nextParams, { replace: true });
+  }
   const [viewMode, setViewMode] = useState<"current" | "exited">("current");
   const [interns, setInterns] = useState<ScoringInternListItem[]>([]);
   const [selectedInternId, setSelectedInternId] = useState<number | null>(null);

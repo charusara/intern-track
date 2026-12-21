@@ -24,6 +24,11 @@ test.describe("Refined Attendance, Role Fit Colours & Single-Page Week Configure
     await page.getByRole("button", { name: /Sign in \(Dev Mode\)/i }).click();
     await page.waitForSelector("nav", { timeout: 10000 });
 
+    // Top Scores link on Dashboard opens Scoring directly on Scorecard tab
+    await page.getByRole("link", { name: "Top Scores" }).click();
+    await page.waitForURL(/\/scoring\?tab=scorecard/);
+    await expect(page.getByText(/Weighted Totals & Ranking/i)).toBeVisible();
+
     // 0. Intern Overview removes Status History & Attendance shows total duration + Leave/WFH figures
     await page.getByRole("link", { name: "Interns", exact: true }).click();
     await page.waitForURL(/\/interns/);

@@ -83,6 +83,10 @@ describe("InternTrack v2 screens", () => {
     );
 
     expect(await screen.findByText("Top Scores")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Top Scores" })).toHaveAttribute(
+      "href",
+      "/scoring?tab=scorecard"
+    );
     expect(screen.getByText("Most leave taken")).toBeInTheDocument();
     expect(screen.getByText("2 days")).toBeInTheDocument();
     expect(screen.queryByText("Week 9 of 26")).not.toBeInTheDocument();
@@ -367,14 +371,13 @@ describe("InternTrack v2 screens", () => {
     });
 
     render(
-      <MemoryRouter>
+      <MemoryRouter initialEntries={["/scoring?tab=scorecard"]}>
         <ConfirmProvider>
           <ScoringPage />
         </ConfirmProvider>
       </MemoryRouter>
     );
 
-    fireEvent.click(screen.getByRole("tab", { name: /Scorecard/i }));
     expect(await screen.findByText("Aarav Sharma")).toBeInTheDocument();
     expect(screen.getByText("Diya Nair")).toBeInTheDocument();
     expect(screen.getByText("Kavya Reddy")).toBeInTheDocument();
