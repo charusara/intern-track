@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { FormField } from "../../components/FormField";
 import { Modal } from "../../components/Modal";
 import { Select } from "../../components/Select";
-import { ApiError, api } from "../../lib/api";
+import { api, formatErrorMessage, getFieldErrors } from "../../lib/api";
 import { useBatch } from "../../lib/batch";
 import type { InternStatus, PersonCreateRole } from "../../lib/types";
 
@@ -42,6 +42,7 @@ export function AddPersonModal({
 
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [notice, setNotice] = useState<string | null>(null);
 
   useEffect(() => {
@@ -51,6 +52,7 @@ export function AddPersonModal({
     setEmail("");
     setStatus("selected");
     setError(null);
+    setFieldErrors({});
     setNotice(null);
 
     const defId =
@@ -69,13 +71,17 @@ export function AddPersonModal({
 
   async function submitPerson(keepOpen: boolean) {
     setError(null);
+    setFieldErrors({});
     setNotice(null);
-    if (!name.trim() || !email.trim()) {
-      setError("Name and email are required.");
-      return;
-    }
+    const localErrors: Record<string, string> = {};
+    if (!name.trim()) localErrors.name = "Full name is required.";
+    if (!email.trim()) localErrors.email = "Email is required.";
     if (role === "intern" && endDate && startDate && endDate < startDate) {
-      setError("End date cannot be earlier than start date.");
+      localErrors.end_date = "End date cannot be earlier than start date.";
+    }
+    if (Object.keys(localErrors).length > 0) {
+      setFieldErrors(localErrors);
+      setError(Object.values(localErrors)[0]);
       return;
     }
     setSaving(true);
@@ -99,7 +105,8 @@ export function AddPersonModal({
         onClose();
       }
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Failed to save person.");
+      setFieldErrors(getFieldErrors(err));
+      setError(formatErrorMessage(err, "Failed to save person."));
     } finally {
       setSaving(false);
     }
@@ -164,7 +171,7 @@ export function AddPersonModal({
         </FormField>
 
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <FormField label="Full Name" required>
+          <FormField label="Full Name" required error={fieldErrors.name}>
             <input
               className="field-input"
               value={name}
@@ -173,7 +180,7 @@ export function AddPersonModal({
               required
             />
           </FormField>
-          <FormField label="Email" required>
+          <FormField label="Email" required error={fieldErrors.email}>
             <input
               type="email"
               className="field-input"

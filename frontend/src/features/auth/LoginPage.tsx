@@ -2,7 +2,7 @@ import { AlertCircle, Info, KeyRound } from "lucide-react";
 import React, { useEffect, useRef, useState } from "react";
 import { FormField } from "../../components/FormField";
 import { formatRoleLabel } from "../../components/StatusBadge";
-import { ApiError } from "../../lib/api";
+import { formatErrorMessage } from "../../lib/api";
 import { useAuth } from "../../lib/auth";
 
 declare global {
@@ -28,7 +28,7 @@ const FALLBACK_DEV_PRESETS = [
 ];
 
 export function LoginPage() {
-  const { authConfig, loginWithGoogleToken, loginDev } = useAuth();
+  const { authConfig, sessionNotice, clearSessionNotice, loginWithGoogleToken, loginDev } = useAuth();
   const [devEmail, setDevEmail] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -66,9 +66,10 @@ export function LoginPage() {
           setError(null);
           setSubmitting(true);
           try {
+            clearSessionNotice();
             await loginWithGoogleToken(response.credential);
           } catch (err) {
-            setError(err instanceof ApiError ? err.message : "Google sign-in failed.");
+            setError(formatErrorMessage(err, "Google sign-in failed."));
           } finally {
             setSubmitting(false);
           }
@@ -103,16 +104,16 @@ export function LoginPage() {
       return;
     }
     setSubmitting(true);
+    clearSessionNotice();
     try {
       await loginDev(devEmail.trim());
     } catch (err) {
-      if (err instanceof ApiError) {
-        setError(err.message);
-      } else {
-        setError(
-          "Could not reach the InternTrack backend. Ensure FastAPI is running on port 8000 and PostgreSQL is up."
-        );
-      }
+      setError(
+        formatErrorMessage(
+          err,
+          "Can't reach the server. Check your connection and try again."
+        )
+      );
     } finally {
       setSubmitting(false);
     }
@@ -143,13 +144,13 @@ export function LoginPage() {
           Sign in with an authorized account from the allow-list.
         </p>
 
-        {error && (
+        {(error || sessionNotice) && (
           <div
             role="alert"
             className="mb-4 flex items-start gap-2 rounded-lg border border-danger-border border-l-4 border-l-danger bg-danger-soft px-3 py-2.5 text-xs text-danger-ink"
           >
             <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
-            <span>{error}</span>
+            <span>{error || sessionNotice}</span>
           </div>
         )}
 

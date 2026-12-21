@@ -33,6 +33,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
   - Added cumulative workbook preview (`GET /learning-plan/weeks/{n}/attachment/preview`), live `.xlsx` download (`/attachment/download`), sent attachment snapshot download (`GET /learning-plan/emails/schedules/{id}/attachment`), rich table preview in the Week modal `Attachment` tab, and delivery log attachment download in the `Schedule` tab.
   - Empty weeks without topics are cleanly marked `Skipped: no content` during email dispatch without triggering Gmail.
   - Added `backend/tests/test_v111_group_f_weekly_xlsx.py` verifying hyperlinks, cumulative `.xlsx`, empty-week skipping, raw MIME multipart structure, 25 MB guard, unconfigured failure status, duplicate-send guard, and controlled clock dispatch.
+- **App-Wide Error System (`Group G`)**
+  - Standardized all FastAPI exception responses (`RequestValidationError`, `HTTPException`, `AuthenticationError`, `AuthorizationError`, `NotFoundError`, `InternExitedError`, `ConflictError`, `RotationInfeasibleError`, `ValueError`, `IntegrationNotConfiguredError`, `ExternalServiceError`, and unexpected `500` errors) to `{code, message, hint, field_errors, request_id, detail}` with matching `X-Request-ID` header and zero stack-trace leakage.
+  - Added centralized frontend translator `frontend/src/lib/errors.ts` wired into `frontend/src/lib/api.ts`, `auth.tsx`, `LoginPage.tsx`, `AddPersonModal.tsx`, and `ConfirmDialog.tsx`: auto-clears expired `401` sessions cleanly to `/login` with `"Your session expired. Please sign in again."`, renders inline field validation errors (`getFieldErrors`), translates offline network errors (`status 0`), and shows `request_id` references on `5xx` errors.
+  - Added `backend/tests/test_v111_group_g_errors.py` and `frontend/src/lib/errors.test.ts`.
 
 ### Removed
 - **Learning (`Group E`)**

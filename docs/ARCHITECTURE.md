@@ -87,7 +87,7 @@ intern-track/
 
 - **Authentication**: HS256 JWT issued after Google ID token verification (or dev login strictly when `APP_ENV=development`). Every request reloads the user from PostgreSQL so deactivation applies immediately (`403`).
 - **Authorization**: Deny-by-default FastAPI dependencies (`get_current_user`, `require_head_or_manager`) + centralized scoping in `services/access_control.py` and slot checks in `domain/scoring.py`.
-- **Headers & Traceability**: Middleware attaches `X-Request-ID`, `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: strict-origin-when-cross-origin`, and `Permissions-Policy`.
+- **Headers, Error Envelope & Traceability**: Middleware attaches `X-Request-ID`, `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: strict-origin-when-cross-origin`, and `Permissions-Policy`. All API exceptions (including Pydantic `422` validation and unhandled `500` errors) return `{code, message, hint, field_errors, request_id, detail}` without leaking stack traces; `frontend/src/lib/errors.ts` & `api.ts` map `401`/`403`/`404`/`409`/`422`/`5xx` and offline failures into plain user actions.
 - **Input & Query Safety**: Pydantic validation (`0–5` scores, length limits, enums), SQLAlchemy parameterized queries, `CHECK` and `UNIQUE` DB constraints, constant-time `hmac.compare_digest` comparison on `X-Job-Token`.
 - **Audit Logging**: Append-only `audit_logs` records user lifecycle changes, mentor slot changes (`old -> new`), score saves (`old -> new`), intern status transitions, and settings updates.
 

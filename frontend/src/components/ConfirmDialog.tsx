@@ -1,5 +1,6 @@
 import { AlertTriangle, CheckCircle2, HelpCircle, Loader2, X } from "lucide-react";
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
+import { formatErrorMessage } from "../lib/api";
 
 export interface ConfirmPayload {
   note: string;
@@ -92,7 +93,7 @@ export function ConfirmDialog({
     try {
       await onConfirm?.({ note: note.trim(), exitDate: exitDate.trim() });
     } catch (e) {
-      setErr(e instanceof Error ? e.message : "Action failed. Please try again.");
+      setErr(formatErrorMessage(e, "Action failed. Please try again."));
       setSaving(false);
       return;
     }
