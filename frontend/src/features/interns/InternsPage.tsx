@@ -85,6 +85,8 @@ export function InternsPage() {
   const [pasteOpen, setPasteOpen] = useState(false);
   const [batchModalOpen, setBatchModalOpen] = useState(false);
   const [moreMenuOpen, setMoreMenuOpen] = useState(false);
+  const [exitedOpen, setExitedOpen] = useState(false);
+  const [exitedInterns, setExitedInterns] = useState<Intern[]>([]);
 
   // Batch creation & editing state
   const [bName, setBName] = useState("");
@@ -200,6 +202,23 @@ export function InternsPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={async () => {
+              setExitedOpen(true);
+              try {
+                const qs = selectedBatchId !== null ? `?batch_id=${selectedBatchId}` : "";
+                const rows = await api.get<Intern[]>(`/people/interns/exited${qs}`);
+                setExitedInterns(rows);
+              } catch {
+                setExitedInterns([]);
+              }
+            }}
+            className="btn-secondary px-3 py-1.5 text-xs"
+          >
+            Exited interns
+          </button>
+
           {canViewHierarchy && (
             <button
               type="button"
@@ -665,6 +684,66 @@ export function InternsPage() {
         onClose={() => setAllocationModalOpen(false)}
         onUpdated={refreshAll}
       />
+
+      <Modal
+        open={exitedOpen}
+        onClose={() => setExitedOpen(false)}
+        title="Exited Interns"
+        subtitle="Resigned and terminated interns (excluded from active metrics, preserved for history)"
+        wide
+      >
+        {exitedInterns.length === 0 ? (
+          <p className="py-6 text-center text-xs text-ink-muted">No exited interns in this view.</p>
+        ) : (
+          <div className="overflow-x-auto rounded-lg border border-border-subtle">
+            <table className="w-full border-collapse text-xs">
+              <thead className="bg-table-head text-left text-[11px] font-semibold uppercase tracking-wider text-table-head-ink">
+                <tr>
+                  <th className="px-3 py-2">Intern</th>
+                  <th className="px-3 py-2">Status</th>
+                  <th className="px-3 py-2">Exit Date</th>
+                  <th className="px-3 py-2">Reason</th>
+                  <th className="px-3 py-2 text-right">Scorecard</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-border-subtle bg-surface">
+                {exitedInterns.map((ei) => (
+                  <tr key={ei.id} className="hover:bg-surface-hover">
+                    <td className="px-3 py-2 font-semibold text-ink">{ei.name}</td>
+                    <td className="px-3 py-2">
+                      <StatusBadge
+                        label={formatInternStatusLabel(ei.status)}
+                        variant={internStatusVariant(ei.status)}
+                        showIcon
+                      />
+                    </td>
+                    <td className="whitespace-nowrap px-3 py-2 text-ink-muted">
+                      {ei.exit_date || "—"}
+                    </td>
+                    <td className="px-3 py-2 text-ink">{ei.exit_note || "—"}</td>
+                    <td className="whitespace-nowrap px-3 py-2 text-right">
+                      <button
+                        type="button"
+                        className="btn-soft px-2.5 py-1 text-xs"
+                        onClick={() => {
+                          setExitedOpen(false);
+                          setSelectedInternId(ei.id);
+                          const next = new URLSearchParams(searchParams);
+                          next.set("open", String(ei.id));
+                          next.set("tab", "scoring");
+                          setSearchParams(next, { replace: true });
+                        }}
+                      >
+                        View scorecard
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </Modal>
     </div>
   );
 }

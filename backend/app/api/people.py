@@ -70,6 +70,26 @@ def create_user(
     )
 
 
+@router.get("/users/{user_id}/assigned-interns")
+def list_mentor_assigned_interns(
+    user_id: int,
+    _: User = Depends(require_head),
+    db: Session = Depends(get_db),
+):
+    return people_service.list_assigned_interns_for_mentor(db, user_id=user_id)
+
+
+@router.get("/interns/exited", response_model=list[InternResponse])
+def list_exited_interns(
+    batch_id: int | None = Query(default=None),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    return people_service.list_exited_interns(
+        db, requesting_user=current_user, batch_id=batch_id
+    )
+
+
 @router.patch("/users/{user_id}", response_model=UserResponse)
 def update_user(
     user_id: int,
@@ -85,6 +105,7 @@ def update_user(
         is_active=body.is_active,
         batch_ids=body.batch_ids,
         note=body.note,
+        replacements=[r.model_dump() for r in body.replacements] if body.replacements is not None else None,
         actor=actor,
     )
 

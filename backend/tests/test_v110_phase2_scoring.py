@@ -158,10 +158,27 @@ def test_scoring_permission_matrix_and_single_current_row(client, db_session):
     audits = db_session.query(AuditLog).filter(AuditLog.entity_type == "subject_score").all()
     assert len(audits) >= 3
 
-    # Deactivated mentor loses access immediately (403)
-    client.patch(
-        f"/people/users/{m1['id']}",
-        headers=auth_headers(head_jwt),
-        json={"is_active": False, "note": "Completed rotation"},
+    # Deactivating mentor with assigned intern requires replacement; afterwards mentor loses access immediately (403)
+    assert (
+        client.patch(
+            f"/people/users/{m1['id']}",
+            headers=auth_headers(head_jwt),
+            json={"is_active": False, "note": "Completed rotation"},
+        ).status_code
+        == 409
+    )
+    assert (
+        client.patch(
+            f"/people/users/{m1['id']}",
+            headers=auth_headers(head_jwt),
+            json={
+                "is_active": False,
+                "note": "Completed rotation",
+                "replacements": [
+                    {"intern_id": intern["id"], "slot": "primary", "replacement_mentor_id": m3["id"]}
+                ],
+            },
+        ).status_code
+        == 200
     )
     assert client.get(f"/scoring/interns/{intern['id']}", headers=auth_headers(m1_jwt)).status_code == 403

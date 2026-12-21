@@ -2,6 +2,8 @@ import { FileSpreadsheet, Plus, UserCheck, UserX } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useConfirm } from "../../components/ConfirmDialog";
 import { DataTable } from "../../components/DataTable";
+import { FormField } from "../../components/FormField";
+import { Modal } from "../../components/Modal";
 import { StatusBadge, formatRoleLabel } from "../../components/StatusBadge";
 import { TealSelect } from "../../components/TealSelect";
 import { ApiError, api } from "../../lib/api";
@@ -25,6 +27,13 @@ export function UsersPage() {
   const [error, setError] = useState<string | null>(null);
   const [addOpen, setAddOpen] = useState(false);
   const [pasteOpen, setPasteOpen] = useState(false);
+  const [deactivateTarget, setDeactivateTarget] = useState<User | null>(null);
+  const [assignedToReplace, setAssignedToReplace] = useState<
+    { intern_id: number; intern_code: string | null; intern_name: string; slot: "primary" | "secondary"; other_mentor_id: number | null }[]
+  >([]);
+  const [repMap, setRepMap] = useState<Record<string, string>>({});
+  const [deactivateNote, setDeactivateNote] = useState("");
+  const [deactivating, setDeactivating] = useState(false);
 
   async function loadUsers() {
     setLoading(true);
@@ -61,6 +70,22 @@ export function UsersPage() {
 
   async function handleToggleActive(u: User) {
     if (u.is_active) {
+      if (u.role === "mentor") {
+        try {
+          const assigned = await api.get<
+            { intern_id: number; intern_code: string | null; intern_name: string; slot: "primary" | "secondary"; other_mentor_id: number | null }[]
+          >(`/people/users/${u.id}/assigned-interns`);
+          if (assigned.length > 0) {
+            setDeactivateTarget(u);
+            setAssignedToReplace(assigned);
+            setRepMap({});
+            setDeactivateNote("");
+            return;
+          }
+        } catch {
+          // Fall through to standard confirm if lookup fails
+        }
+      }
       await confirm({
         title: `Deactivate ${u.name}?`,
         description: `${u.name} will lose portal access immediately until reactivated.`,
@@ -255,6 +280,130 @@ export function UsersPage() {
         onClose={() => setPasteOpen(false)}
         onImported={loadUsers}
       />
+
+      <Modal
+        open={deactivateTarget !== null}
+        onClose={() => setDeactivateTarget(null)}
+        title={deactivateTarget ? `Replace & Deactivate ${deactivateTarget.name}` : "Replace Mentor"}
+        subtitle="Assign an active replacement mentor for every intern before deactivation completes"
+        footer={
+          <>
+            <button
+              type="button"
+              className="btn-secondary px-3 py-1.5 text-xs"
+              onClick={() => setDeactivateTarget(null)}
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              disabled={
+                deactivating ||
+                !deactivateNote.trim() ||
+                assignedToReplace.some((a) => !repMap[`${a.intern_id}:${a.slot}`])
+              }
+              className="inline-flex items-center justify-center rounded-lg bg-danger px-3.5 py-1.5 text-xs font-semibold text-white transition hover:bg-danger-ink disabled:cursor-not-allowed disabled:opacity-50"
+              onClick={async () => {
+                if (!deactivateTarget) return;
+                setDeactivating(true);
+                setError(null);
+                try {
+                  await api.patch(`/people/users/${deactivateTarget.id}`, {
+                    is_active: false,
+                    note: deactivateNote.trim(),
+                    replacements: assignedToReplace.map((a) => ({
+                      intern_id: a.intern_id,
+                      slot: a.slot,
+                      replacement_mentor_id: Number(repMap[`${a.intern_id}:${a.slot}`]),
+                    })),
+                  });
+                  setDeactivateTarget(null);
+                  await loadUsers();
+                } catch (err) {
+                  setError(err instanceof ApiError ? err.message : "Failed to deactivate mentor.");
+                } finally {
+                  setDeactivating(false);
+                }
+              }}
+            >
+              {deactivating ? "Deactivating..." : "Replace & Deactivate"}
+            </button>
+          </>
+        }
+      >
+        {deactivateTarget && (
+          <div className="space-y-3 text-xs">
+            <FormField label="Apply one replacement mentor to all">
+              <TealSelect
+                ariaLabel="Replace all interns with mentor"
+                value=""
+                onChange={(val) => {
+                  if (!val) return;
+                  const next: Record<string, string> = {};
+                  for (const a of assignedToReplace) {
+                    if (String(a.other_mentor_id) !== val) {
+                      next[`${a.intern_id}:${a.slot}`] = val;
+                    }
+                  }
+                  setRepMap(next);
+                }}
+                options={[
+                  { value: "", label: "Choose a mentor for all..." },
+                  ...users
+                    .filter((m) => m.role === "mentor" && m.is_active && m.id !== deactivateTarget.id)
+                    .map((m) => ({ value: String(m.id), label: m.name })),
+                ]}
+              />
+            </FormField>
+
+            <div className="divide-y divide-border-subtle rounded-lg border border-border-subtle">
+              {assignedToReplace.map((a) => {
+                const key = `${a.intern_id}:${a.slot}`;
+                return (
+                  <div key={key} className="flex flex-wrap items-center justify-between gap-2 p-2.5">
+                    <div>
+                      <strong className="text-ink">{a.intern_name}</strong>
+                      <div className="text-[11px] text-ink-muted">
+                        {a.slot === "primary" ? "First mentor (Excel & SQL)" : "Second mentor (Python & Fundamentals)"}
+                      </div>
+                    </div>
+                    <div className="w-48">
+                      <TealSelect
+                        ariaLabel={`Replacement mentor for ${a.intern_name}`}
+                        compact
+                        value={repMap[key] || ""}
+                        onChange={(val) => setRepMap((prev) => ({ ...prev, [key]: val }))}
+                        options={[
+                          { value: "", label: "Select mentor..." },
+                          ...users
+                            .filter(
+                              (m) =>
+                                m.role === "mentor" &&
+                                m.is_active &&
+                                m.id !== deactivateTarget.id &&
+                                m.id !== a.other_mentor_id
+                            )
+                            .map((m) => ({ value: String(m.id), label: m.name })),
+                        ]}
+                      />
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            <FormField label="Reason for deactivation" required>
+              <textarea
+                rows={2}
+                className="field-input"
+                value={deactivateNote}
+                placeholder="Required note..."
+                onChange={(e) => setDeactivateNote(e.target.value)}
+              />
+            </FormField>
+          </div>
+        )}
+      </Modal>
     </div>
   );
 }

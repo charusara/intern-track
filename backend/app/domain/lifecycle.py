@@ -10,7 +10,22 @@ VALID_INTERN_STATUSES = (
 )
 
 EXIT_INTERN_STATUSES = {"completed", "resigned", "terminated"}
-MANDATORY_NOTE_EXIT_STATUSES = {"resigned", "terminated"}
+EXITED_STATUSES = frozenset({"resigned", "terminated"})
+MANDATORY_NOTE_EXIT_STATUSES = EXITED_STATUSES
+MIN_EXIT_REASON_LENGTH = 3
+
+
+def is_exited_status(status: str | None) -> bool:
+    """Return True if status represents an exited intern (resigned/withdrawn or terminated)."""
+    if not status:
+        return False
+    normalized = STATUS_ALIASES.get(status.strip().lower(), status.strip().lower())
+    return normalized in EXITED_STATUSES
+
+
+def is_active_in_programme(status: str | None) -> bool:
+    """Return True if intern is NOT exited (completed and on_hold remain visible)."""
+    return not is_exited_status(status)
 
 STATUS_ALIASES = {
     "upcoming": "selected",

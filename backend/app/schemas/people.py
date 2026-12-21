@@ -64,12 +64,19 @@ class UserCreate(BaseModel):
     batch_ids: list[int] = Field(default_factory=list)
 
 
+class MentorReplacementInput(BaseModel):
+    intern_id: int
+    slot: Literal["primary", "secondary"]
+    replacement_mentor_id: int
+
+
 class UserUpdate(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=255)
     role: RoleType | None = None
     is_active: bool | None = None
     batch_ids: list[int] | None = None
     note: str = ""
+    replacements: list[MentorReplacementInput] | None = None
 
 
 class UserResponse(BaseModel):

@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session, selectinload
 
 from app.config import settings
 from app.domain.dates import compute_week_working_dates, today_in_tz
-from app.domain.lifecycle import validate_status
+from app.domain.lifecycle import is_exited_status, validate_status
 from app.models.curriculum import LearningWeek
 from app.models.email_schedule import EmailSchedule
 from app.models.user import User
@@ -102,11 +102,15 @@ def get_dashboard_summary(
     else:
         batch_mentors = active_mentors
 
-    # Top 5 by average score: strictly visible to Head & Manager only
+    active_programme_interns = [i for i in scoped_interns if not is_exited_status(i.status)]
+
+    # Top 5 by average score: strictly visible to Head & Manager only (exited interns excluded)
     top_performers: list[dict] = []
-    intern_code_map = {i.id: i.intern_code for i in scoped_interns}
+    intern_code_map = {i.id: i.intern_code for i in active_programme_interns}
     if is_head_or_manager(user):
-        agg = compute_cohort_score_aggregates(db, interns=scoped_interns, requesting_user=user)
+        agg = compute_cohort_score_aggregates(
+            db, interns=active_programme_interns, requesting_user=user
+        )
         for r in agg["ranked"][:5]:
             if r["overall_average"] is None and r["subtopic_average"] is None:
                 continue
@@ -152,8 +156,8 @@ def get_dashboard_summary(
         )
     mentors_summary.sort(key=lambda r: r["mentor_name"].lower())
 
-    # Attendance counts today & Top 3 Leave / Top 3 WFH (handles ties; empty if all 0)
-    scoped_ids = {i.id for i in scoped_interns}
+    # Attendance counts today & Top 5 Leave / Top 5 WFH (exited interns excluded; handles ties)
+    scoped_ids = {i.id for i in active_programme_interns}
     all_leave = [r for r in leave_repo.list_records() if r.intern_id in scoped_ids]
     all_wfh = [r for r in wfh_repo.list_records() if r.intern_id in scoped_ids]
 

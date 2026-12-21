@@ -9,7 +9,10 @@ from sqlalchemy.orm import Session
 from app.domain.leave import compute_intern_attendance_stats
 from app.domain.lifecycle import (
     EXIT_INTERN_STATUSES,
+    EXITED_STATUSES,
     MANDATORY_NOTE_EXIT_STATUSES,
+    MIN_EXIT_REASON_LENGTH,
+    is_exited_status,
     validate_department_allocation,
     validate_intern_dates_and_status,
     validate_status,
@@ -100,6 +103,53 @@ def create_user(
     return _attach_user_batches(db, [user])[0]
 
 
+def list_assigned_interns_for_mentor(db: Session, *, user_id: int) -> list[dict]:
+    """Return active/non-exited interns occupying either slot for a mentor user."""
+    interns = InternRepository(db).list_interns(include_inactive=True)
+    out: list[dict] = []
+    for i in interns:
+        if is_exited_status(i.status):
+            continue
+        if i.mentor_id == user_id:
+            out.append(
+                {
+                    "intern_id": i.id,
+                    "intern_code": i.intern_code,
+                    "intern_name": i.name,
+                    "slot": "primary",
+                    "other_mentor_id": i.second_mentor_id,
+                }
+            )
+        elif i.second_mentor_id == user_id:
+            out.append(
+                {
+                    "intern_id": i.id,
+                    "intern_code": i.intern_code,
+                    "intern_name": i.name,
+                    "slot": "secondary",
+                    "other_mentor_id": i.mentor_id,
+                }
+            )
+    return out
+
+
+def list_exited_interns(
+    db: Session,
+    *,
+    requesting_user: User,
+    batch_id: int | None = None,
+) -> list[dict]:
+    """Return exited interns (resigned/terminated) with exit date and reason (data preserved)."""
+    interns = InternRepository(db).list_interns(include_inactive=True)
+    permitted = get_permitted_intern_ids(db, requesting_user)
+    if permitted is not None:
+        interns = [i for i in interns if i.id in permitted]
+    if batch_id is not None:
+        interns = [i for i in interns if i.batch_id == batch_id]
+    exited = [i for i in interns if i.status in EXITED_STATUSES]
+    return _enrich_interns(db, exited, requesting_user=requesting_user)
+
+
 def update_user(
     db: Session,
     *,
@@ -109,6 +159,7 @@ def update_user(
     is_active: bool | None = None,
     batch_ids: list[int] | None = None,
     note: str = "",
+    replacements: list[dict] | None = None,
     actor: User | None = None,
 ) -> User:
     repo = UserRepository(db)
@@ -160,6 +211,39 @@ def update_user(
             cleaned_note = note.strip()
             if not cleaned_note:
                 raise ValueError("A mandatory note is required when deactivating a user.")
+            if user.role == "mentor":
+                assigned = list_assigned_interns_for_mentor(db, user_id=user.id)
+                if assigned:
+                    rep_map = {
+                        (r["intern_id"], r["slot"]): r["replacement_mentor_id"]
+                        for r in (replacements or [])
+                    }
+                    missing = [
+                        a["intern_name"]
+                        for a in assigned
+                        if (a["intern_id"], a["slot"]) not in rep_map
+                    ]
+                    if missing:
+                        raise ConflictError(
+                            f"Assign a replacement mentor before deactivating {user.name}. "
+                            f"Unassigned: {', '.join(missing[:5])}"
+                        )
+                    from app.services.rotation_service import update_intern_mentor_slot
+
+                    for a in assigned:
+                        new_mid = rep_map[(a["intern_id"], a["slot"])]
+                        if new_mid == user.id:
+                            raise ValueError("Replacement mentor cannot be the mentor being deactivated.")
+                        update_intern_mentor_slot(
+                            db,
+                            intern_id=a["intern_id"],
+                            slot=a["slot"],
+                            mentor_id=new_mid,
+                            actor=actor,
+                            note=f"Replaced deactivated mentor {user.name}",
+                            record_history=True,
+                            commit=False,
+                        )
             update_fields["deactivated_at"] = datetime.now(timezone.utc)
             update_fields["deactivation_note"] = cleaned_note
         elif is_active is True and not user.is_active:
@@ -742,8 +826,10 @@ def update_intern(
             raise ValueError(
                 "An exit date is required when changing intern status to Completed, Resigned, or Terminated."
             )
-        if target_status in MANDATORY_NOTE_EXIT_STATUSES and not effective_exit_note.strip():
-            raise ValueError("A mandatory note is required for Resigned or Terminated status.")
+        if target_status in MANDATORY_NOTE_EXIT_STATUSES and len(effective_exit_note.strip()) < MIN_EXIT_REASON_LENGTH:
+            raise ValueError(
+                f"A reason of at least {MIN_EXIT_REASON_LENGTH} characters is required for Resigned or Terminated status."
+            )
 
     effective_start = start_date if start_date is not None else intern.start_date
     effective_end = None if clear_end_date else (end_date if end_date is not None else intern.end_date)
@@ -883,8 +969,10 @@ def transition_intern_status(
         raise ValueError(
             "An exit date is required when setting status to Completed, Resigned, or Terminated."
         )
-    if target_status in MANDATORY_NOTE_EXIT_STATUSES and not effective_note:
-        raise ValueError("A mandatory note is required for Resigned or Terminated status.")
+    if target_status in MANDATORY_NOTE_EXIT_STATUSES and len(effective_note) < MIN_EXIT_REASON_LENGTH:
+        raise ValueError(
+            f"A reason of at least {MIN_EXIT_REASON_LENGTH} characters is required for Resigned or Terminated status."
+        )
 
     effective_end = end_date if end_date is not None else intern.end_date
     if target_status == "completed" and effective_end is None:

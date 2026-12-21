@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session
 
 from app.config import settings
 from app.domain.dates import today_in_tz
+from app.domain.lifecycle import is_exited_status
 from app.domain.scoring import (
     DEFAULT_ROLE_FIT_WEIGHTS,
     DEFAULT_SCORE_WEIGHTS,
@@ -475,7 +476,7 @@ def get_batch_scoring_interns(
     elif batch_id is None and batches:
         selected_batch = next((b for b in batches if getattr(b, "is_current", False)), None)
 
-    interns = intern_repo.list_interns(include_inactive=True)
+    interns = [i for i in intern_repo.list_interns(include_inactive=True) if not is_exited_status(i.status)]
     permitted = get_permitted_intern_ids(db, requesting_user)
     if permitted is not None:
         interns = [i for i in interns if i.id in permitted]
@@ -537,7 +538,7 @@ def get_scorecard(
     elif batch_id is None and batches:
         selected_batch = next((b for b in batches if getattr(b, "is_current", False)), None)
 
-    interns = intern_repo.list_interns(include_inactive=True)
+    interns = [i for i in intern_repo.list_interns(include_inactive=True) if not is_exited_status(i.status)]
     if selected_batch is not None:
         interns = [i for i in interns if i.batch_id == selected_batch.id]
 
