@@ -213,6 +213,7 @@ export interface DashboardSummary {
     intern_code: string | null;
     intern_name: string;
     days: number;
+    attendance_pct?: number | null;
   }[];
   top_wfh_takers: {
     intern_id: number;

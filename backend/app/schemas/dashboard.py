@@ -24,6 +24,7 @@ class AttendanceLeaderOut(BaseModel):
     intern_code: str | None = None
     intern_name: str
     days: float
+    attendance_pct: float | None = None
 
 
 class WeekScheduleItemOut(BaseModel):
