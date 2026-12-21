@@ -1,54 +1,55 @@
-/* Single source of truth for InternTrack design tokens (navy -> blue -> cyan theme).
+/* Single source of truth for InternTrack design tokens (cohesive pure-blue theme).
  * Colours are stored as RGB channel triplets so Tailwind opacity modifiers (/15, /40, /70, etc.) work everywhere.
  */
 :root {
   color-scheme: light;
 
-  /* Deep Navy / Indigo sidebar & dark surfaces */
-  --rgb-sidebar-from: 42 40 77;       /* #2A284D */
-  --rgb-sidebar-to: 29 37 68;         /* #1D2544 */
-  --rgb-sidebar-accent: 0 142 167;    /* #008EA7 */
-  --rgb-sidebar-muted: 173 185 214;   /* #ADB9D6 */
-  --rgb-sidebar-light: 238 242 255;   /* #EEF2FF */
+  /* Classic deep navy-blue sidebar & dark surfaces */
+  --rgb-sidebar-from: 15 41 77;       /* #0F294D */
+  --rgb-sidebar-to: 23 58 107;        /* #173A6B */
+  --rgb-sidebar-accent: 96 165 250;   /* #60A5FA */
+  --rgb-sidebar-muted: 186 208 238;   /* #BAD0EE */
+  --rgb-sidebar-light: 239 246 255;   /* #EFF6FF */
 
-  /* Strong Blue primary action + Ocean Cyan accent */
-  --rgb-primary: 37 99 235;           /* #2563EB */
-  --rgb-primary-hover: 29 78 216;     /* #1D4ED8 */
-  --rgb-primary-pressed: 30 64 175;   /* #1E40AF */
+  /* Royal blue primary & harmonious cobalt/sky blue secondary accents */
+  --rgb-primary: 29 78 216;           /* #1D4ED8 */
+  --rgb-primary-hover: 30 64 175;     /* #1E40AF */
+  --rgb-primary-pressed: 30 58 138;   /* #1E3A8A */
   --rgb-primary-soft: 239 246 255;    /* #EFF6FF */
   --rgb-primary-border: 191 219 254;  /* #BFDBFE */
 
-  --rgb-secondary: 0 142 167;         /* #008EA7 */
-  --rgb-secondary-soft: 236 254 255;  /* #ECFEFF */
-  --rgb-secondary-border: 165 243 252;/* #A5F3FC */
-  --rgb-secondary-ink: 14 116 144;    /* #0E7490 */
+  --rgb-secondary: 37 99 235;         /* #2563EB */
+  --rgb-secondary-soft: 239 246 255;  /* #EFF6FF */
+  --rgb-secondary-border: 191 219 254;/* #BFDBFE */
+  --rgb-secondary-ink: 30 64 175;     /* #1E40AF */
 
-  --rgb-cyan-brand: 0 142 167;        /* #008EA7 */
-  --rgb-cyan-sky: 56 189 248;         /* #38BDF8 */
-  --rgb-cyan-soft: 236 254 255;       /* #ECFEFF */
-  --rgb-cyan-border: 165 243 252;     /* #A5F3FC */
-  --rgb-cyan-ink: 14 116 144;         /* #0E7490 */
+  /* Mapped to cohesive light blue (no teal/cyan clash) */
+  --rgb-cyan-brand: 59 130 246;       /* #3B82F6 */
+  --rgb-cyan-sky: 96 165 250;         /* #60A5FA */
+  --rgb-cyan-soft: 235 244 255;       /* #EBF4FF */
+  --rgb-cyan-border: 186 218 255;     /* #BADAFF */
+  --rgb-cyan-ink: 29 78 216;          /* #1D4ED8 */
 
-  /* Light blue-tinted neutral surfaces & WCAG AA text */
-  --rgb-page: 243 246 251;            /* #F3F6FB */
+  /* Airy blue-tinted neutral surfaces & WCAG AA text */
+  --rgb-page: 242 246 252;            /* #F2F6FC */
   --rgb-surface: 255 255 255;         /* #FFFFFF */
-  --rgb-surface-subtle: 248 250 253;  /* #F8FAFD */
-  --rgb-surface-hover: 239 244 252;   /* #EFF4FC */
-  --rgb-border-subtle: 218 226 238;   /* #DAE2EE */
-  --rgb-border-strong: 186 200 220;   /* #BAC8DC */
-  --rgb-ink: 23 32 51;                /* #172033 */
-  --rgb-ink-muted: 75 91 117;         /* #4B5B75 */
+  --rgb-surface-subtle: 247 250 254;  /* #F7FAFE */
+  --rgb-surface-hover: 237 244 252;   /* #EDF4FC */
+  --rgb-border-subtle: 216 226 240;   /* #D8E2F0 */
+  --rgb-border-strong: 182 200 226;   /* #B6C8E2 */
+  --rgb-ink: 18 35 61;                /* #12233D */
+  --rgb-ink-muted: 74 96 128;         /* #4A6080 */
 
   /* Table header */
-  --rgb-table-head: 239 244 252;      /* #EFF4FC */
-  --rgb-table-head-ink: 30 41 75;     /* #1E294B */
+  --rgb-table-head: 235 243 254;      /* #EBF3FE */
+  --rgb-table-head-ink: 23 58 107;    /* #173A6B */
 
   /* Neutral badge (slate) */
   --rgb-slate-soft: 241 245 249;      /* #F1F5F9 */
   --rgb-slate-border: 203 213 225;    /* #CBD5E1 */
   --rgb-slate-ink: 51 65 85;          /* #334155 */
 
-  /* Status colours (errors, warnings, success) */
+  /* Status colours (kept distinct for accessibility) */
   --rgb-amber: 217 119 6;             /* #D97706 */
   --rgb-amber-soft: 254 243 199;      /* #FEF3C7 */
   --rgb-amber-border: 253 230 138;    /* #FDE68A */
@@ -64,18 +65,18 @@
   --rgb-rose-border: 254 205 211;     /* #FECDD3 */
   --rgb-rose-ink: 159 18 57;          /* #9F1239 */
 
-  /* Primary navy -> blue -> cyan gradient */
+  /* Clean single-hue sapphire -> royal -> cobalt blue gradient */
   --gradient-brand: linear-gradient(
     135deg,
-    rgb(var(--rgb-sidebar-from)),
+    rgb(var(--rgb-sidebar-to)),
     rgb(var(--rgb-primary)) 55%,
-    rgb(var(--rgb-cyan-brand))
+    rgb(var(--rgb-secondary))
   );
 
   /* Radii & shadows */
   --radius-sm: 0.375rem;
   --radius-md: 0.5rem;
   --radius-lg: 0.75rem;
-  --shadow-card: 0 1px 2px 0 rgb(23 32 51 / 0.05), 0 1px 3px 0 rgb(23 32 51 / 0.04);
-  --shadow-modal: 0 12px 32px -4px rgb(42 40 77 / 0.28), 0 4px 12px -2px rgb(42 40 77 / 0.14);
+  --shadow-card: 0 1px 2px 0 rgb(15 41 77 / 0.05), 0 1px 3px 0 rgb(15 41 77 / 0.04);
+  --shadow-modal: 0 12px 32px -4px rgb(15 41 77 / 0.24), 0 4px 12px -2px rgb(15 41 77 / 0.12);
 }

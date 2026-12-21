@@ -635,10 +635,10 @@ def _render_clean_email_html(personalized_text: str) -> str:
     body_html = "<br>".join(escaped_lines)
     return (
         "<div style=\"font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;"
-        "max-width:600px;margin:0 auto;padding:24px;background:#ffffff;color:#1E1B39;"
-        "border:1px solid #DBEAFE;border-radius:10px;line-height:1.6;font-size:14px\">"
-        "<div style=\"border-bottom:2px solid #2563EB;padding-bottom:10px;margin-bottom:16px;"
-        "font-weight:700;font-size:16px;color:#2563EB\">InternTrack Weekly Learning Plan</div>"
+        "max-width:600px;margin:0 auto;padding:24px;background:#ffffff;color:#12233D;"
+        "border:1px solid #BFDBFE;border-radius:10px;line-height:1.6;font-size:14px\">"
+        "<div style=\"border-bottom:2px solid #1D4ED8;padding-bottom:10px;margin-bottom:16px;"
+        "font-weight:700;font-size:16px;color:#1D4ED8\">InternTrack Weekly Learning Plan</div>"
         f"<div>{body_html}</div>"
         "</div>"
     )
