@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { FormField } from "../../components/FormField";
 import { Modal } from "../../components/Modal";
-import { TealSelect } from "../../components/TealSelect";
+import { Select } from "../../components/Select";
 import { ApiError, api } from "../../lib/api";
 import { useBatch } from "../../lib/batch";
 import type { InternStatus, PersonCreateRole } from "../../lib/types";
@@ -14,7 +14,7 @@ const PERSON_ROLES: { value: PersonCreateRole; label: string }[] = [
 ];
 
 const INITIAL_INTERN_STATUSES: { value: InternStatus; label: string }[] = [
-  { value: "selected", label: "Selected" },
+  { value: "selected", label: "Upcoming" },
   { value: "active", label: "Active" },
 ];
 
@@ -155,7 +155,7 @@ export function AddPersonModal({
         )}
 
         <FormField label="Role" required>
-          <TealSelect
+          <Select
             ariaLabel="Person role"
             value={role}
             onChange={(v) => setRole(v as PersonCreateRole)}
@@ -189,7 +189,7 @@ export function AddPersonModal({
           <>
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <FormField label="Batch" required>
-                <TealSelect
+                <Select
                   ariaLabel="Intern batch"
                   value={batchId}
                   onChange={(v) => {
@@ -204,7 +204,7 @@ export function AddPersonModal({
                 />
               </FormField>
               <FormField label="Initial Status" required>
-                <TealSelect
+                <Select
                   ariaLabel="Initial status"
                   value={status}
                   onChange={(v) => setStatus(v as InternStatus)}
@@ -237,7 +237,7 @@ export function AddPersonModal({
 
         {role === "mentor" && (
           <FormField label="Assigned Batches">
-            <TealSelect
+            <Select
               multiple
               ariaLabel="Mentor batches"
               values={mentorBatchIds}

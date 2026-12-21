@@ -20,7 +20,8 @@ import {
   formatInternStatusLabel,
   internStatusVariant,
 } from "../../components/StatusBadge";
-import { TealSelect } from "../../components/TealSelect";
+import { Select } from "../../components/Select";
+import { Button, PageHeader } from "../../components/ui";
 import { ApiError, api } from "../../lib/api";
 import { useAuth } from "../../lib/auth";
 import { useBatch } from "../../lib/batch";
@@ -85,8 +86,19 @@ export function InternsPage() {
   const [pasteOpen, setPasteOpen] = useState(false);
   const [batchModalOpen, setBatchModalOpen] = useState(false);
   const [moreMenuOpen, setMoreMenuOpen] = useState(false);
-  const [exitedOpen, setExitedOpen] = useState(false);
+  const [exitedOpen, setExitedOpen] = useState(() => searchParams.get("view") === "exited");
   const [exitedInterns, setExitedInterns] = useState<Intern[]>([]);
+
+  useEffect(() => {
+    if (searchParams.get("view") === "exited") {
+      setExitedOpen(true);
+      const qs = selectedBatchId !== null ? `?batch_id=${selectedBatchId}` : "";
+      api
+        .get<Intern[]>(`/people/interns/exited${qs}`)
+        .then((rows) => setExitedInterns(rows))
+        .catch(() => setExitedInterns([]));
+    }
+  }, [searchParams, selectedBatchId]);
 
   // Batch creation & editing state
   const [bName, setBName] = useState("");
@@ -192,96 +204,84 @@ export function InternsPage() {
 
   return (
     <div className="space-y-4">
-      {/* Header & Compact Action Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-2.5">
-        <div>
-          <h1 className="text-xl font-bold tracking-tight text-ink">Interns</h1>
-          <p className="text-xs text-ink-muted">
-            {selectedBatch ? selectedBatch.name : "All batches"} · {paged.total} intern(s)
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={async () => {
-              setExitedOpen(true);
-              try {
-                const qs = selectedBatchId !== null ? `?batch_id=${selectedBatchId}` : "";
-                const rows = await api.get<Intern[]>(`/people/interns/exited${qs}`);
-                setExitedInterns(rows);
-              } catch {
-                setExitedInterns([]);
-              }
-            }}
-            className="btn-secondary px-3 py-1.5 text-xs"
-          >
-            Exited interns
-          </button>
-
-          {canViewHierarchy && (
-            <button
-              type="button"
-              onClick={() => setAllocationModalOpen(true)}
-              className="btn-secondary px-3 py-1.5 text-xs"
+      <PageHeader
+        title="Interns"
+        subtitle={`${selectedBatch ? selectedBatch.name : "All batches"} · ${paged.total} intern(s)`}
+        action={
+          <>
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={async () => {
+                setExitedOpen(true);
+                try {
+                  const qs = selectedBatchId !== null ? `?batch_id=${selectedBatchId}` : "";
+                  const rows = await api.get<Intern[]>(`/people/interns/exited${qs}`);
+                  setExitedInterns(rows);
+                } catch {
+                  setExitedInterns([]);
+                }
+              }}
             >
-              <Shuffle className="h-3.5 w-3.5 text-primary" />
-              <span>Shuffle / Allocation</span>
-            </button>
-          )}
+              Exited interns
+            </Button>
 
-          {isHeadOrManager && (
-            <>
-              <button
-                type="button"
-                onClick={() => setAddPersonOpen(true)}
-                className="btn-primary-gradient px-3.5 py-1.5 text-xs"
-              >
-                <Plus className="h-3.5 w-3.5" />
-                Add Person
-              </button>
+            {canViewHierarchy && (
+              <Button variant="secondary" size="sm" onClick={() => setAllocationModalOpen(true)}>
+                <Shuffle className="h-3.5 w-3.5 text-steel" aria-hidden="true" />
+                Shuffle / Allocation
+              </Button>
+            )}
 
-              <div className="relative">
-                <button
-                  type="button"
-                  onClick={() => setMoreMenuOpen((prev) => !prev)}
-                  title="More actions"
-                  aria-label="More actions"
-                  className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-border-strong bg-surface text-ink hover:border-primary hover:bg-primary-soft"
-                >
-                  <MoreVertical className="h-4 w-4" />
-                </button>
-                {moreMenuOpen && (
-                  <div className="absolute right-0 top-full z-30 mt-1.5 w-48 rounded-xl border border-border-subtle bg-surface p-1.5 shadow-dropdown text-xs">
-                    <button
-                      type="button"
-                      className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-ink hover:bg-surface-hover"
-                      onClick={() => {
-                        setMoreMenuOpen(false);
-                        setPasteOpen(true);
-                      }}
-                    >
-                      <FileSpreadsheet className="h-3.5 w-3.5 text-primary" />
-                      Paste from Excel
-                    </button>
-                    <button
-                      type="button"
-                      className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-ink hover:bg-surface-hover"
-                      onClick={() => {
-                        setMoreMenuOpen(false);
-                        setBatchModalOpen(true);
-                      }}
-                    >
-                      <Users className="h-3.5 w-3.5 text-primary" />
-                      Manage Batches
-                    </button>
-                  </div>
-                )}
-              </div>
-            </>
-          )}
-        </div>
-      </div>
+            {isHeadOrManager && (
+              <>
+                <Button variant="primary" size="sm" onClick={() => setAddPersonOpen(true)}>
+                  <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                  Add Person
+                </Button>
+
+                <div className="relative">
+                  <button
+                    type="button"
+                    onClick={() => setMoreMenuOpen((prev) => !prev)}
+                    title="More actions"
+                    aria-label="More actions"
+                    className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-border-strong bg-surface text-ink hover:border-sapphire hover:bg-ice"
+                  >
+                    <MoreVertical className="h-4 w-4" />
+                  </button>
+                  {moreMenuOpen && (
+                    <div className="absolute right-0 top-full z-30 mt-1.5 w-48 rounded-xl border border-border-subtle bg-surface p-1.5 text-xs shadow-modal">
+                      <button
+                        type="button"
+                        className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-ink hover:bg-ice/60"
+                        onClick={() => {
+                          setMoreMenuOpen(false);
+                          setPasteOpen(true);
+                        }}
+                      >
+                        <FileSpreadsheet className="h-3.5 w-3.5 text-steel" />
+                        Paste from Excel
+                      </button>
+                      <button
+                        type="button"
+                        className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-ink hover:bg-ice/60"
+                        onClick={() => {
+                          setMoreMenuOpen(false);
+                          setBatchModalOpen(true);
+                        }}
+                      >
+                        <Users className="h-3.5 w-3.5 text-steel" />
+                        Manage Batches
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </>
+            )}
+          </>
+        }
+      />
 
       {/* Unassigned Interns After Existing Shuffle Banner */}
       {isHeadOrManager &&
@@ -340,7 +340,7 @@ export function InternsPage() {
           </div>
 
           <div className="lg:col-span-2">
-            <TealSelect
+            <Select
               ariaLabel="Filter status"
               value={filterStatus}
               onChange={(v) => {
@@ -359,7 +359,7 @@ export function InternsPage() {
 
           <div className="flex items-center gap-1 lg:col-span-3">
             <div className="flex-1">
-              <TealSelect
+              <Select
                 ariaLabel="Sort by"
                 value={sortBy}
                 onChange={(v) => setSortBy(v)}
@@ -375,7 +375,8 @@ export function InternsPage() {
               type="button"
               onClick={() => setSortDir((d) => (d === "asc" ? "desc" : "asc"))}
               title={`Direction: ${sortDir.toUpperCase()}`}
-              className="inline-flex h-[38px] items-center gap-1 rounded-lg border border-border-strong bg-surface px-2.5 text-xs font-medium text-ink hover:border-primary"
+              aria-label={`Sort direction ${sortDir.toUpperCase()}`}
+              className="inline-flex h-[38px] items-center gap-1 rounded-lg border border-border-strong bg-surface px-2.5 text-xs font-medium text-ink hover:border-sapphire"
             >
               <ArrowDownUp className="h-3.5 w-3.5" />
               <span className="uppercase">{sortDir}</span>
@@ -384,7 +385,7 @@ export function InternsPage() {
 
           {isHeadOrManager && (
             <div className="lg:col-span-3">
-              <TealSelect
+              <Select
                 ariaLabel="Filter mentor"
                 value={filterMentorId}
                 onChange={(v) => {

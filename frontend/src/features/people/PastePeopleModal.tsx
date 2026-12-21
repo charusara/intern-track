@@ -142,7 +142,7 @@ export function PastePeopleModal({
               )}
             </div>
 
-            <div className="max-h-60 overflow-y-auto rounded-lg border border-border-subtle">
+            <div className="scroll-thin max-h-60 overflow-y-auto rounded-lg border border-border-subtle">
               <table className="w-full border-collapse text-xs">
                 <thead className="sticky top-0 bg-table-head text-left text-[11px] font-semibold uppercase tracking-wider text-table-head-ink">
                   <tr>

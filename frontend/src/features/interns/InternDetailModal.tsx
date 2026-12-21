@@ -9,7 +9,7 @@ import {
   formatInternStatusLabel,
   internStatusVariant,
 } from "../../components/StatusBadge";
-import { TealSelect } from "../../components/TealSelect";
+import { Select } from "../../components/Select";
 import { ApiError, api, formatIstDateTime } from "../../lib/api";
 import { isHeadOrManager, useAuth } from "../../lib/auth";
 import { useBatch } from "../../lib/batch";
@@ -372,7 +372,7 @@ export function InternDetailModal({
                     />
                   </FormField>
                   <FormField label="Batch">
-                    <TealSelect
+                    <Select
                       ariaLabel="Batch"
                       value={fBatchId}
                       onChange={setFBatchId}
@@ -383,7 +383,7 @@ export function InternDetailModal({
                     />
                   </FormField>
                   <FormField label="Status" required>
-                    <TealSelect
+                    <Select
                       ariaLabel="Intern status"
                       value={fStatus}
                       onChange={(v) => setFStatus(v as InternStatus)}
@@ -411,7 +411,7 @@ export function InternDetailModal({
                     />
                   </FormField>
                   <FormField label="Department Allocation">
-                    <TealSelect
+                    <Select
                       ariaLabel="Department allocation"
                       value={fDept}
                       onChange={setFDept}
@@ -524,7 +524,7 @@ export function InternDetailModal({
                               : "Select Second Mentor"
                           }
                         >
-                          <TealSelect
+                          <Select
                             ariaLabel="Select mentor"
                             searchable
                             value={pickedMentorId}

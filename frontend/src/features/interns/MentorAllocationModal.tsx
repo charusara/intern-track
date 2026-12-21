@@ -1,8 +1,8 @@
 import { CheckCircle2, Maximize2, Minimize2, Shuffle, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useConfirm } from "../../components/ConfirmDialog";
+import { Select } from "../../components/Select";
 import { StatusBadge } from "../../components/StatusBadge";
-import { TealSelect } from "../../components/TealSelect";
 import { ApiError, api } from "../../lib/api";
 import { isHeadOrManager, useAuth } from "../../lib/auth";
 import { useBatch } from "../../lib/batch";
@@ -144,10 +144,10 @@ export function MentorAllocationModal({
         onClick={(e) => e.stopPropagation()}
       >
         {/* Fixed Header */}
-        <div className="flex shrink-0 items-center justify-between gap-3 bg-gradient-to-r from-primary to-primary-hover px-4 py-3 text-white">
+        <div className="flex shrink-0 items-center justify-between gap-3 border-b border-border-subtle bg-surface px-4 py-3 text-ink sm:px-5">
           <div className="min-w-0">
-            <h3 className="truncate text-sm font-semibold">Mentor Shuffle &amp; Allocation</h3>
-            <p className="truncate text-[11px] text-primary-soft/90">
+            <h3 className="truncate text-base font-semibold text-ink">Mentor Shuffle &amp; Allocation</h3>
+            <p className="truncate text-xs text-ink-muted">
               No intern keeps the same mentor · Minimizes repeated pairings · Random seed saved
             </p>
           </div>
@@ -157,7 +157,7 @@ export function MentorAllocationModal({
               onClick={() => setFullscreen((v) => !v)}
               aria-label={fullscreen ? "Exit full screen" : "Expand to full screen"}
               title={fullscreen ? "Exit full screen" : "Expand to full screen"}
-              className="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-white/10 text-white hover:bg-white/20"
+              className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-ink-muted hover:bg-ice hover:text-ink"
             >
               {fullscreen ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
             </button>
@@ -165,7 +165,7 @@ export function MentorAllocationModal({
               type="button"
               onClick={onClose}
               aria-label="Close modal"
-              className="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-white/10 text-white hover:bg-white/20"
+              className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-ink-muted hover:bg-ice hover:text-ink"
             >
               <X className="h-4 w-4" />
             </button>
@@ -176,7 +176,7 @@ export function MentorAllocationModal({
         <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border-subtle bg-surface-subtle px-4 py-2.5 text-xs">
           <div className="flex flex-wrap items-center gap-2">
             <div className="w-48">
-              <TealSelect
+              <Select
                 ariaLabel="Batch"
                 compact
                 value={batchId}
@@ -267,7 +267,7 @@ export function MentorAllocationModal({
                         </td>
                         <td className="px-3 py-2">
                           <div className="w-48">
-                            <TealSelect
+                            <Select
                               ariaLabel={`Mentor for ${row.intern_name}`}
                               compact
                               value={String(row.mentor_id)}
