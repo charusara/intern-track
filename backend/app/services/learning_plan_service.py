@@ -425,26 +425,39 @@ def get_workbook_sheets(db: Session) -> dict:
     }
 
 
-def _format_week_detail(db: Session, week: LearningWeek) -> dict:
+def _format_week_detail(
+    db: Session,
+    week: LearningWeek,
+    *,
+    batch_id: int | None = None,
+) -> dict:
     topics = sorted(week.topics, key=lambda t: (t.display_order, t.id))
+    batch: Batch | None = db.get(Batch, batch_id) if batch_id is not None else None
+    if batch is None and batch_id is None:
+        batch = db.scalar(select(Batch).where(Batch.is_active.is_(True)).order_by(Batch.id.asc()))
+
+    eff_start = week.week_start_date
     working_days: list[date] = []
-    if week.week_start_date:
+    if batch is not None:
+        cal = compute_week_working_dates(batch.start_date, week.week_number)
+        eff_start = cal["week_start_date"]
+        working_days = cal["working_days"]
+    elif week.week_start_date:
         working_days = compute_week_working_dates(week.week_start_date, 1)["working_days"]
 
-    schedules = list(
-        db.scalars(
-            select(EmailSchedule)
-            .where(EmailSchedule.week_id == week.id)
-            .order_by(EmailSchedule.id.desc())
-        ).all()
-    )
+    sched_stmt = select(EmailSchedule).where(EmailSchedule.week_id == week.id)
+    if batch_id is not None:
+        sched_stmt = sched_stmt.where(
+            (EmailSchedule.batch_id == batch_id) | (EmailSchedule.batch_id.is_(None))
+        )
+    schedules = list(db.scalars(sched_stmt.order_by(EmailSchedule.id.desc())).all())
 
     return {
         "id": week.id,
         "week_number": week.week_number,
         "title": week.title,
-        "programme_year": week.programme_year,
-        "week_start_date": week.week_start_date,
+        "programme_year": batch.programme_year if batch else week.programme_year,
+        "week_start_date": eff_start,
         "working_days": working_days,
         "technologies": week.technologies,
         "learning_objectives": week.learning_objectives,
@@ -473,7 +486,12 @@ def _format_week_detail(db: Session, week: LearningWeek) -> dict:
     }
 
 
-def get_week_detail(db: Session, *, week_number: int) -> dict:
+def get_week_detail(
+    db: Session,
+    *,
+    week_number: int,
+    batch_id: int | None = None,
+) -> dict:
     ensure_curriculum_seeded(db)
     week = db.scalar(
         select(LearningWeek)
@@ -482,7 +500,7 @@ def get_week_detail(db: Session, *, week_number: int) -> dict:
     )
     if week is None:
         raise NotFoundError(f"Learning week {week_number} not found.")
-    return _format_week_detail(db, week)
+    return _format_week_detail(db, week, batch_id=batch_id)
 
 
 def update_week(
@@ -891,7 +909,12 @@ def get_schedule_attachment_file(
     raise NotFoundError("No downloadable attachment was recorded for this email schedule.")
 
 
-def _default_week_email_content(detail: dict) -> tuple[str, str]:
+def _default_week_email_content(
+    detail: dict,
+    *,
+    prior_weeks: list[dict] | None = None,
+) -> tuple[str, str]:
+    """Generate dynamic, week-specific email subject & body aligned with Week N learning topics."""
     week_num = detail["week_number"]
     subject = f"Week {week_num}: {detail['title']}"
 
@@ -911,10 +934,17 @@ def _default_week_email_content(detail: dict) -> tuple[str, str]:
     for t in detail["topics"]:
         tech = t["technology"]
         urls = [r["url"] for r in (t.get("resources") or []) if (r.get("url") or "").strip()]
-        bullet = f"  • {t['topic_name']}"
+        sub_txt = (t.get("subtopics_text") or "").strip()
+        comments_txt = (t.get("comments") or "").strip()
+
+        lines_for_topic = [f"  • {t['topic_name']}"]
+        if sub_txt:
+            lines_for_topic.append(f"    Sub-topics: {sub_txt}")
+        if comments_txt:
+            lines_for_topic.append(f"    Notes: {comments_txt}")
         if urls:
-            bullet += " — " + ", ".join(urls)
-        grouped.setdefault(tech, []).append(bullet)
+            lines_for_topic.append(f"    Resources: {', '.join(urls)}")
+        grouped.setdefault(tech, []).append("\n".join(lines_for_topic))
 
     topic_lines: list[str] = []
     for tech, bullets in grouped.items():
@@ -926,23 +956,36 @@ def _default_week_email_content(detail: dict) -> tuple[str, str]:
         if topic_lines
         else "  • No curriculum topics configured for this week (delivery will be skipped)."
     )
-    att_name = get_learning_attachment_filename()
+
+    sections: list[str] = []
     range_suffix = f" ({week_range})" if week_range else ""
-    workbook_line = (
-        f"Attached is {att_name}, containing your cumulative study topics and "
+    sections.append("Hi [Intern Name],")
+    sections.append(f"Welcome to Week {week_num}: {detail['title']}{range_suffix}.")
+
+    objectives = (detail.get("learning_objectives") or "").strip()
+    if objectives:
+        sections.append(f"Week {week_num} Focus:\n{objectives}")
+
+    sections.append(f"This week's topics:\n{topics_block}")
+
+    instructions = (detail.get("study_instructions") or "").strip()
+    if instructions:
+        sections.append(f"Study Guidance:\n{instructions}")
+
+    if prior_weeks:
+        prior_summary = ", ".join(
+            f"Week {pw['week_number']} ({pw['title']})" for pw in prior_weeks if pw.get("title")
+        )
+        if prior_summary:
+            sections.append(f"Curriculum Continuity:\nBuilds on prior weeks covered: {prior_summary}.")
+
+    att_name = get_learning_attachment_filename()
+    sections.append(
+        f"Attached is {att_name}, containing your cumulative study topics, descriptions, and "
         f"clickable resource links for Weeks 1 to {week_num}."
     )
-
-    body = (
-        f"Hi [Intern Name],\n\n"
-        f"Welcome to Week {week_num}: {detail['title']}{range_suffix}.\n\n"
-        f"This week's topics:\n"
-        f"{topics_block}\n\n"
-        f"{workbook_line}\n\n"
-        f"Best regards,\n"
-        f"InternTrack Team"
-    )
-    return subject, body
+    sections.append("Best regards,\nInternTrack Team")
+    return subject, "\n\n".join(sections)
 
 
 def _linkify_escaped_line(line: str) -> str:
@@ -986,8 +1029,21 @@ def preview_weekly_email(
     body: str | None = None,
     attach_material: bool | None = None,
 ) -> dict:
-    detail = get_week_detail(db, week_number=week_number)
-    default_subject, default_body = _default_week_email_content(detail)
+    detail = get_week_detail(db, week_number=week_number, batch_id=batch_id)
+    prior_weeks_rows = list(
+        db.scalars(
+            select(LearningWeek)
+            .where(LearningWeek.week_number < week_number)
+            .options(selectinload(LearningWeek.topics))
+            .order_by(LearningWeek.week_number.asc())
+        ).all()
+    )
+    prior_weeks = [
+        {"week_number": pw.week_number, "title": pw.title}
+        for pw in prior_weeks_rows
+        if len(pw.topics) > 0
+    ]
+    default_subject, default_body = _default_week_email_content(detail, prior_weeks=prior_weeks)
     eff_subject = subject.strip() if subject else default_subject
     eff_body = body if body else default_body
 
@@ -1031,6 +1087,8 @@ def preview_weekly_email(
         "week_start_date": week_start_eff,
         "subject": eff_subject,
         "body": eff_body,
+        "default_subject": default_subject,
+        "default_body": default_body,
         "recipient_emails": resolved_recipients,
         "attachments": attachments,
         "default_scheduled_for": default_sched,

@@ -114,6 +114,24 @@ export default {
           border: tok("rose-border"),
           ink: tok("rose-ink"),
         },
+        "role-de": {
+          DEFAULT: tok("role-de"),
+          soft: tok("role-de-soft"),
+          border: tok("role-de-border"),
+          ink: tok("role-de-ink"),
+        },
+        "role-pbi": {
+          DEFAULT: tok("role-pbi"),
+          soft: tok("role-pbi-soft"),
+          border: tok("role-pbi-border"),
+          ink: tok("role-pbi-ink"),
+        },
+        "role-ds": {
+          DEFAULT: tok("role-ds"),
+          soft: tok("role-ds-soft"),
+          border: tok("role-ds-border"),
+          ink: tok("role-ds-ink"),
+        },
       },
       boxShadow: {
         card: "var(--shadow-card)",

@@ -122,10 +122,11 @@ def list_weeks(
 @router.get("/weeks/{week_number}", response_model=LearningWeekDetail)
 def get_week_detail(
     week_number: int,
+    batch_id: int | None = Query(default=None),
     _: User = Depends(require_head),
     db: Session = Depends(get_db),
 ):
-    return learning_plan_service.get_week_detail(db, week_number=week_number)
+    return learning_plan_service.get_week_detail(db, week_number=week_number, batch_id=batch_id)
 
 
 @router.patch("/weeks/{week_number}", response_model=LearningWeekDetail)

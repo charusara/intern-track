@@ -2,7 +2,6 @@ import {
   Calendar,
   CalendarOff,
   Home,
-  Info,
   Plus,
   RefreshCw,
   Search,
@@ -19,7 +18,7 @@ import { Button, Chip, Drawer, ErrorState, PageHeader, SegmentedControl } from "
 import { ApiError, api } from "../../lib/api";
 import { isHeadOrManager, useAuth } from "../../lib/auth";
 import { useBatch } from "../../lib/batch";
-import { formatDate, formatDays, formatPercent, formatTakenOfWorking } from "../../lib/format";
+import { formatDate, formatDays } from "../../lib/format";
 import type { AttendanceSummaryPageResponse, AttendanceSummaryRow, Intern } from "../../lib/types";
 
 type LeaveType = "sick" | "casual" | "optional" | "planned" | "college" | "other";
@@ -212,7 +211,7 @@ export function AttendancePage() {
   async function handleDeleteEntry(kind: "leave" | "wfh", id: number, dateStr: string) {
     await confirm({
       title: `Remove ${kind === "leave" ? "leave" : "WFH"} entry on ${dateStr}?`,
-      description: "This deletes the recorded day from the intern's tracker and recalculates percentages.",
+      description: "This deletes the recorded day from the intern's tracker and updates days taken.",
       confirmLabel: "Remove entry",
       destructive: true,
       successMessage: "Entry removed.",
@@ -228,7 +227,7 @@ export function AttendancePage() {
     <div className="space-y-4">
       <PageHeader
         title="Attendance"
-        subtitle={`${selectedBatch ? selectedBatch.name : "All batches"} · Leave & WFH against working days so far`}
+        subtitle={`${selectedBatch ? selectedBatch.name : "All batches"} · Total leave & WFH days taken`}
         action={
           <>
             <SegmentedControl
@@ -389,59 +388,22 @@ export function AttendancePage() {
               ),
             },
             {
-              key: "working",
-              header: "Working days so far",
-              align: "right",
-              headerClassName: "w-40",
-              cellClassName: "w-40 whitespace-nowrap",
-              sortValue: (r) => r.working_days_elapsed,
-              render: (r) => (
-                <span
-                  className="inline-flex items-center justify-end gap-1 text-xs tabular-nums text-ink-muted"
-                  title="Working days from the intern's start date until today (or until the exit date), excluding weekends and holidays."
-                >
-                  {formatDays(r.working_days_elapsed)}
-                  <Info className="h-3.5 w-3.5 shrink-0 opacity-60" aria-hidden="true" />
-                </span>
-              ),
-            },
-            {
               key: "leave",
               header: "Leave taken",
               align: "right",
-              headerClassName: "w-36",
-              cellClassName: "w-36 whitespace-nowrap",
+              headerClassName: "w-32",
+              cellClassName: "w-32 whitespace-nowrap",
               sortValue: (r) => r.leave_days,
-              render: (r) => (
-                <Chip kind="ratio">{formatTakenOfWorking(r.leave_days, r.working_days_elapsed)}</Chip>
-              ),
+              render: (r) => <Chip kind="days">{formatDays(r.leave_days)}</Chip>,
             },
             {
               key: "wfh",
               header: "WFH taken",
               align: "right",
-              headerClassName: "w-36",
-              cellClassName: "w-36 whitespace-nowrap",
+              headerClassName: "w-32",
+              cellClassName: "w-32 whitespace-nowrap",
               sortValue: (r) => r.wfh_days,
-              render: (r) => (
-                <Chip kind="ratio">{formatTakenOfWorking(r.wfh_days, r.working_days_elapsed)}</Chip>
-              ),
-            },
-            {
-              key: "attendance_pct",
-              header: "Attendance",
-              align: "right",
-              headerClassName: "w-28",
-              cellClassName: "w-28 whitespace-nowrap",
-              sortValue: (r) =>
-                r.working_days_elapsed > 0 ? Math.max(0, 100 - r.leave_pct) : -1,
-              render: (r) => (
-                <span className="text-xs font-semibold tabular-nums text-ink">
-                  {r.working_days_elapsed > 0
-                    ? formatPercent(Math.max(0, 100 - r.leave_pct))
-                    : "—"}
-                </span>
-              ),
+              render: (r) => <Chip kind="days">{formatDays(r.wfh_days)}</Chip>,
             },
           ]}
         />

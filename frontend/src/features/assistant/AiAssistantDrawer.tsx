@@ -1,7 +1,7 @@
 import { AlertTriangle, Download, Sparkles, Target } from "lucide-react";
 import React, { useEffect, useState } from "react";
 import { Select } from "../../components/Select";
-import { StatusBadge } from "../../components/StatusBadge";
+import { RoleFitBadge, StatusBadge } from "../../components/StatusBadge";
 import { Button, Drawer, SegmentedControl } from "../../components/ui";
 import { ApiError, api, downloadReport, formatIstDateTime } from "../../lib/api";
 import { useAuth } from "../../lib/auth";
@@ -241,11 +241,11 @@ export function AiAssistantDrawer({
               {suitability && (
                 <div className="flex items-center justify-between gap-2 rounded-lg border border-border-subtle bg-surface-subtle p-3.5">
                   <strong className="text-sm text-ink">{suitability.intern_name}</strong>
-                  <StatusBadge
-                    label={suitability.suggested_role || "Needs 2+ subjects"}
-                    variant={suitability.suggested_role ? "upcoming" : "neutral"}
-                    showIcon={false}
-                  />
+                  {suitability.suggested_role ? (
+                    <RoleFitBadge role={suitability.suggested_role} />
+                  ) : (
+                    <StatusBadge label="Needs 2+ subjects" variant="neutral" showIcon={false} />
+                  )}
                 </div>
               )}
             </div>

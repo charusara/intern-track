@@ -145,10 +145,13 @@ describe("InternTrack v2 screens", () => {
       </MemoryRouter>
     );
 
-    expect(await screen.findByText("Working days so far")).toBeInTheDocument();
-    expect(screen.getByText("2 of 50 days")).toBeInTheDocument();
-    expect(screen.getByText("3 of 50 days")).toBeInTheDocument();
-    expect(screen.getByText("96%")).toBeInTheDocument();
+    expect(await screen.findByText("Leave taken")).toBeInTheDocument();
+    expect(screen.getByText("WFH taken")).toBeInTheDocument();
+    expect(screen.getByText("2 days")).toBeInTheDocument();
+    expect(screen.getByText("3 days")).toBeInTheDocument();
+    expect(screen.queryByText("Working days so far")).not.toBeInTheDocument();
+    expect(screen.queryByText("2 of 50 days")).not.toBeInTheDocument();
+    expect(screen.queryByText("96%")).not.toBeInTheDocument();
     expect(screen.queryByText("2 Sick · 3 WFH")).not.toBeInTheDocument();
   });
 

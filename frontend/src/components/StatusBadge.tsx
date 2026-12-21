@@ -143,3 +143,33 @@ export function formatRoleLabel(role: string): string {
       return role;
   }
 }
+
+export function roleFitBadgeClasses(role: string): string {
+  const norm = role.trim().toLowerCase();
+  if (norm.includes("power")) {
+    return "bg-role-pbi-soft text-role-pbi-ink border-role-pbi-border";
+  }
+  if (norm.includes("science") || norm.includes("scientist")) {
+    return "bg-role-ds-soft text-role-ds-ink border-role-ds-border";
+  }
+  if (norm.includes("engineer") || norm === "de") {
+    return "bg-role-de-soft text-role-de-ink border-role-de-border";
+  }
+  return "bg-ice text-ink border-ice-border";
+}
+
+export function RoleFitBadge({ role }: { role: string | null | undefined }) {
+  if (!role) {
+    return <span className="text-ink-muted">—</span>;
+  }
+  return (
+    <span
+      className={`inline-flex h-chip items-center gap-1.5 rounded-full border px-2.5 text-[11px] font-semibold leading-none whitespace-nowrap ${roleFitBadgeClasses(
+        role
+      )}`}
+    >
+      <span className="h-1.5 w-1.5 rounded-full bg-current opacity-75" aria-hidden="true" />
+      <span>{role}</span>
+    </span>
+  );
+}

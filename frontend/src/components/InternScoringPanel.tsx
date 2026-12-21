@@ -1,7 +1,7 @@
 import { Award, CheckCircle2, ClipboardCheck, Lock } from "lucide-react";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { useConfirm } from "./ConfirmDialog";
-import { StatusBadge } from "./StatusBadge";
+import { RoleFitBadge, StatusBadge } from "./StatusBadge";
 import { Chip } from "./ui";
 import { ApiError, api, formatIstDateTime } from "../lib/api";
 import { isHeadOrManager, useAuth } from "../lib/auth";
@@ -288,7 +288,7 @@ export function InternScoringPanel({
             <span>Role Fit</span>
           </div>
           {suitability.suggested_role ? (
-            <StatusBadge label={suitability.suggested_role} variant="upcoming" showIcon={false} />
+            <RoleFitBadge role={suitability.suggested_role} />
           ) : (
             <span className="text-ink-muted">Needs 2+ subjects</span>
           )}

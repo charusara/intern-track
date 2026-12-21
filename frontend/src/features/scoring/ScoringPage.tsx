@@ -13,6 +13,7 @@ import { useConfirm } from "../../components/ConfirmDialog";
 import { EmptyState } from "../../components/EmptyState";
 import { InternScoringPanel } from "../../components/InternScoringPanel";
 import { StatusBadge } from "../../components/StatusBadge";
+import { RoleFitBadge } from "../../components/StatusBadge";
 import { Button, Chip, PageHeader, RankBadge, SegmentedControl, Skeleton } from "../../components/ui";
 import { api } from "../../lib/api";
 import { isHeadOrManager, useAuth } from "../../lib/auth";
@@ -400,10 +401,17 @@ export function ScoringPage() {
                   <span className="font-semibold uppercase tracking-wider text-sapphire">
                     Weighted Totals &amp; Ranking
                   </span>
-                  <span className="inline-flex items-center gap-1 text-[11px] text-ink-muted">
-                    <CheckCircle2 className="h-3.5 w-3.5 text-steel" aria-hidden="true" />
-                    Role fit is advisory only. The Manager decides.
-                  </span>
+                  <div className="flex flex-wrap items-center gap-2 text-[11px] text-ink-muted">
+                    <span className="inline-flex items-center gap-1.5">
+                      <RoleFitBadge role="Data Engineering" />
+                      <RoleFitBadge role="Power BI" />
+                      <RoleFitBadge role="Data Science" />
+                    </span>
+                    <span className="inline-flex items-center gap-1">
+                      <CheckCircle2 className="h-3.5 w-3.5 text-steel" aria-hidden="true" />
+                      Role fit is advisory only. The Manager decides.
+                    </span>
+                  </div>
                 </div>
                 <div className="overflow-x-auto">
                   <table className="w-full border-collapse text-xs">
@@ -440,11 +448,7 @@ export function ScoringPage() {
                           </td>
                           <td className="w-40 whitespace-nowrap px-3 py-0 align-middle">
                             {r.role_fit?.suggested_role ? (
-                              <StatusBadge
-                                label={r.role_fit.suggested_role}
-                                variant="upcoming"
-                                showIcon={false}
-                              />
+                              <RoleFitBadge role={r.role_fit.suggested_role} />
                             ) : (
                               <span className="text-ink-muted">Needs 2+ subjects</span>
                             )}

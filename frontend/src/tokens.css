@@ -87,6 +87,22 @@
   --rgb-rose-border: 242 197 193;     /* #F2C5C1 */
   --rgb-rose-ink: 138 25 17;          /* #8A1911 */
 
+  /* Role Fit Palette (distinct, complementary corporate tones with WCAG AA contrast) */
+  --rgb-role-de: 30 64 122;           /* #1E407A — Data Engineering (Steel-Sapphire) */
+  --rgb-role-de-soft: 232 238 247;    /* #E8EEF7 */
+  --rgb-role-de-border: 184 203 227;  /* #B8CBE3 */
+  --rgb-role-de-ink: 20 48 95;        /* #14305F */
+
+  --rgb-role-pbi: 146 95 22;          /* #925F16 — Power BI (Warm Bronze-Champagne) */
+  --rgb-role-pbi-soft: 250 242 225;   /* #FAF2E1 */
+  --rgb-role-pbi-border: 226 204 160; /* #E2CCA0 */
+  --rgb-role-pbi-ink: 116 77 16;      /* #744D10 */
+
+  --rgb-role-ds: 23 105 84;           /* #176954 — Data Science (Calm Deep Pine) */
+  --rgb-role-ds-soft: 230 244 239;    /* #E6F4EF */
+  --rgb-role-ds-border: 176 218 203;  /* #B0DACB */
+  --rgb-role-ds-ink: 17 78 63;        /* #114E3F */
+
   /* ONE Signature Gradient: Midnight Navy -> Deep Sapphire (sidebar, login, primary buttons ONLY) */
   --gradient-brand: linear-gradient(
     135deg,

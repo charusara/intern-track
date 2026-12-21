@@ -39,6 +39,11 @@ const LearningCommunicationsPage = lazy(() =>
     default: m.LearningCommunicationsPage,
   }))
 );
+const WeekEmailConfigurePage = lazy(() =>
+  import("./features/learning/WeekEmailConfigurePage").then((m) => ({
+    default: m.WeekEmailConfigurePage,
+  }))
+);
 
 function RouteFallback() {
   return (
@@ -148,6 +153,14 @@ export function AppRoutes() {
                 element={
                   <RequireRoles allowed={["head", "manager"]}>
                     <LearningCommunicationsPage />
+                  </RequireRoles>
+                }
+              />
+              <Route
+                path="/learning/weeks/:weekNumber"
+                element={
+                  <RequireRoles allowed={["head", "manager"]}>
+                    <WeekEmailConfigurePage />
                   </RequireRoles>
                 }
               />

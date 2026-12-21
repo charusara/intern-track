@@ -5,6 +5,7 @@ import { FormField } from "../../components/FormField";
 import { InternScoringPanel } from "../../components/InternScoringPanel";
 import { Modal } from "../../components/Modal";
 import {
+  RoleFitBadge,
   StatusBadge,
   formatInternStatusLabel,
   internStatusVariant,
@@ -472,9 +473,13 @@ export function InternDetailModal({
                     {adminAccess && (
                       <div>
                         <div className="text-ink-muted">Department</div>
-                        <strong className="text-ink">
-                          {detail.intern.department_allocation || "Not allocated yet"}
-                        </strong>
+                        <div className="mt-0.5">
+                          {detail.intern.department_allocation ? (
+                            <RoleFitBadge role={detail.intern.department_allocation} />
+                          ) : (
+                            <strong className="text-ink">Not allocated yet</strong>
+                          )}
+                        </div>
                       </div>
                     )}
                     <div>
