@@ -33,6 +33,7 @@ test.describe("Refined Attendance, Role Fit Colours & Single-Page Week Configure
     await page.getByRole("link", { name: "Interns", exact: true }).click();
     await page.waitForURL(/\/interns/);
     await page.getByRole("button", { name: "Open" }).first().click();
+    await expect(page.getByRole("button", { name: "Mentors History", exact: true })).toBeVisible();
     await expect(page.getByText("Status History")).toHaveCount(0);
     await page.screenshot({ path: path.join(SCREENSHOT_DIR, "00_intern_overview.png") });
     await page.getByRole("button", { name: /^Attendance$/i }).click();

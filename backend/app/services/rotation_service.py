@@ -91,13 +91,40 @@ def preview_rotation(
     intern_by_id = {i.id: i for i in interns}
     mentor_by_id = {m.id: m for m in mentors}
 
+    # For phases > 1, avoid repeating any prior-phase mentor AND the intern's current primary
+    # mentor so Second Mentor never collides with First Mentor; fall back to excluding current
+    # primary mentor alone only if all active mentors were previously visited.
+    if phase > 1:
+        effective_exclusions: dict[int, set[int]] = {
+            i.id: set(prior_map.get(i.id, set())) | ({i.mentor_id} if i.mentor_id is not None else set())
+            for i in interns
+        }
+        current_only_exclusions: dict[int, set[int]] = {
+            i.id: ({i.mentor_id} if i.mentor_id is not None else set())
+            for i in interns
+        }
+    else:
+        effective_exclusions = prior_map
+        current_only_exclusions = {}
+
     seed = shuffle_seed if shuffle_seed is not None else random.SystemRandom().randint(1, 2_147_483_647)
-    pairs = compute_balanced_rotation(
-        intern_ids=[i.id for i in interns],
-        mentor_ids=[m.id for m in mentors],
-        excluded_mentor_by_intern=prior_map,
-        rng=random.Random(seed),
-    )
+    try:
+        pairs = compute_balanced_rotation(
+            intern_ids=[i.id for i in interns],
+            mentor_ids=[m.id for m in mentors],
+            excluded_mentor_by_intern=effective_exclusions,
+            rng=random.Random(seed),
+        )
+    except RotationInfeasibleError:
+        if phase > 1 and current_only_exclusions:
+            pairs = compute_balanced_rotation(
+                intern_ids=[i.id for i in interns],
+                mentor_ids=[m.id for m in mentors],
+                excluded_mentor_by_intern=current_only_exclusions,
+                rng=random.Random(seed),
+            )
+        else:
+            raise
 
     loads = Counter(mid for _, mid in pairs)
     preview_items = []

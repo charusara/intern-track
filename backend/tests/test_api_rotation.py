@@ -100,3 +100,59 @@ def test_rotation_preview_edit_approve_and_phase_two(client):
         },
     )
     assert a2.status_code == 201
+
+
+def test_phase_two_preview_excludes_current_primary_mentor_after_manual_swap(client):
+    """Phase 2 shuffle must exclude current mentor_id even when manually changed outside rotation history."""
+    head_jwt = login_head(client)
+    mentors = []
+    for idx in (1, 2, 3):
+        r = client.post(
+            "/people/users",
+            headers=auth_headers(head_jwt),
+            json={"email": f"swapm{idx}@example.com", "name": f"Swap Mentor {idx}", "role": "mentor"},
+        )
+        mentors.append(r.json())
+
+    intern = client.post(
+        "/people/interns",
+        headers=auth_headers(head_jwt),
+        json={
+            "name": "Swap Intern",
+            "email": "swapi@example.com",
+            "start_date": "2026-12-01",
+            "mentor_id": mentors[0]["id"],
+        },
+    ).json()
+
+    # Phase 1 recorded mentor 0
+    a1 = client.post(
+        "/rotation/approve",
+        headers=auth_headers(head_jwt),
+        json={
+            "phase": 1,
+            "period_start": "2026-12-01",
+            "period_end": "2027-02-28",
+            "assignments": [{"intern_id": intern["id"], "mentor_id": mentors[0]["id"], "source": "shuffled"}],
+        },
+    )
+    assert a1.status_code == 201
+
+    # Manually swap current primary mentor to mentor 1 without creating another rotation batch
+    patch_res = client.patch(
+        f"/people/interns/{intern['id']}",
+        headers=auth_headers(head_jwt),
+        json={"mentor_id": mentors[1]["id"]},
+    )
+    assert patch_res.status_code == 200
+
+    # Phase 2 shuffle must avoid BOTH mentor 0 (Phase 1) and mentor 1 (current primary) -> pick mentor 2
+    p2 = client.post(
+        "/rotation/preview",
+        headers=auth_headers(head_jwt),
+        json={"phase": 2, "period_start": "2027-03-01", "period_end": "2027-05-31"},
+    )
+    assert p2.status_code == 200
+    item = next(x for x in p2.json()["assignments"] if x["intern_id"] == intern["id"])
+    assert item["mentor_id"] == mentors[2]["id"]
+    assert item["no_repeated_mentor"] is True

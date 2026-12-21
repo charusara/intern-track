@@ -404,10 +404,10 @@ export function ScoringPage() {
                     {scorecard.subject_averages.map((s) => (
                       <div
                         key={s.subject}
-                        className="rounded-lg border border-border-subtle bg-surface-subtle p-2.5"
+                        className="rounded-lg border border-ice-border border-t-2 border-t-sapphire bg-ice/30 p-2.5"
                       >
-                        <div className="truncate text-[11px] font-medium text-ink-muted">{s.subject}</div>
-                        <div className="mt-0.5 text-base font-semibold tabular-nums text-ink">
+                        <div className="truncate text-[11px] font-semibold text-sapphire">{s.subject}</div>
+                        <div className="mt-0.5 text-base font-bold tabular-nums text-midnight">
                           {s.average_score !== null ? formatScore(s.average_score) : "N/A"}
                         </div>
                         <div className="text-[10px] text-ink-muted">

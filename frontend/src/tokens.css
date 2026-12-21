@@ -87,21 +87,21 @@
   --rgb-rose-border: 242 197 193;     /* #F2C5C1 */
   --rgb-rose-ink: 138 25 17;          /* #8A1911 */
 
-  /* Role Fit Palette (3 clearly distinct corporate tones, contrasting with Ice #E8EEF7) */
-  --rgb-role-de: 24 49 124;           /* #18317C — Data Engineering (Cobalt Indigo) */
-  --rgb-role-de-soft: 218 227 255;    /* #DAE3FF */
-  --rgb-role-de-border: 116 143 230;  /* #748FE6 */
-  --rgb-role-de-ink: 24 49 124;       /* #18317C */
+  /* Role Fit Palette (Cobalt Blue, Champagne Bronze, Ocean Teal — cohesive with Navy theme) */
+  --rgb-role-de: 13 56 130;           /* #0D3882 — Data Engineering (Cobalt Sapphire) */
+  --rgb-role-de-soft: 210 227 252;    /* #D2E3FC */
+  --rgb-role-de-border: 90 142 219;   /* #5A8EDB */
+  --rgb-role-de-ink: 13 56 130;       /* #0D3882 */
 
-  --rgb-role-pbi: 110 66 0;           /* #6E4200 — Power BI (Champagne Amber-Gold) */
-  --rgb-role-pbi-soft: 252 230 174;   /* #FCE6AE */
-  --rgb-role-pbi-border: 212 150 42;  /* #D4962A */
-  --rgb-role-pbi-ink: 110 66 0;       /* #6E4200 */
+  --rgb-role-pbi: 105 67 6;           /* #694306 — Power BI (Champagne Bronze) */
+  --rgb-role-pbi-soft: 249 234 202;   /* #F9EACA */
+  --rgb-role-pbi-border: 201 153 69;  /* #C99945 */
+  --rgb-role-pbi-ink: 105 67 6;       /* #694306 */
 
-  --rgb-role-ds: 9 74 50;             /* #094A32 — Data Science (Forest Emerald) */
-  --rgb-role-ds-soft: 198 241 220;    /* #C6F1DC */
-  --rgb-role-ds-border: 63 166 123;   /* #3FA67B */
-  --rgb-role-ds-ink: 9 74 50;         /* #094A32 */
+  --rgb-role-ds: 13 78 71;            /* #0D4E47 — Data Science (Ocean Mineral Teal) */
+  --rgb-role-ds-soft: 205 234 230;    /* #CDEAE6 */
+  --rgb-role-ds-border: 71 153 141;   /* #47998D */
+  --rgb-role-ds-ink: 13 78 71;        /* #0D4E47 */
 
   /* ONE Signature Gradient: Midnight Navy -> Deep Sapphire (sidebar, login, primary buttons ONLY) */
   --gradient-brand: linear-gradient(
