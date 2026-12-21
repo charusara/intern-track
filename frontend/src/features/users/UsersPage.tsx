@@ -178,38 +178,60 @@ export function UsersPage() {
             {
               key: "role",
               header: "Role",
+              align: "left",
               headerClassName: "w-status-col",
-              cellClassName: "w-status-col",
+              cellClassName: "w-status-col whitespace-nowrap",
               sortValue: (u) => u.role,
               filterOptions: ROLE_OPTIONS,
               filterMatch: (u, val) => u.role === val,
               render: (u) => (
-                <div className="space-y-0.5">
-                  <StatusBadge
-                    label={formatRoleLabel(u.role)}
-                    variant={
-                      u.role === "head"
-                        ? "active"
-                        : u.role === "manager"
-                        ? "info"
-                        : u.role === "mentor"
-                        ? "cyan"
-                        : "neutral"
-                    }
-                  />
-                  {u.role === "mentor" && (u.batch_ids?.length ?? 0) > 0 && (
-                    <div className="text-[11px] text-ink-muted">
-                      {u.batch_ids?.map((id) => batchNameById[id] || `Batch ${id}`).join(", ")}
-                    </div>
-                  )}
-                </div>
+                <StatusBadge
+                  label={formatRoleLabel(u.role)}
+                  variant={
+                    u.role === "head"
+                      ? "active"
+                      : u.role === "manager"
+                      ? "info"
+                      : u.role === "mentor"
+                      ? "cyan"
+                      : "neutral"
+                  }
+                />
               ),
+            },
+            {
+              key: "batches",
+              header: "Batches",
+              align: "left",
+              headerClassName: "w-40",
+              cellClassName: "w-40 whitespace-nowrap",
+              sortValue: (u) =>
+                u.role === "mentor" && (u.batch_ids?.length ?? 0) > 0
+                  ? u.batch_ids?.map((id) => batchNameById[id] || `Batch ${id}`).join(", ") || ""
+                  : "",
+              render: (u) => {
+                if (u.role !== "mentor" || (u.batch_ids?.length ?? 0) === 0) {
+                  return <span className="text-xs text-ink-muted">—</span>;
+                }
+                const batchText = u.batch_ids
+                  ?.map((id) => batchNameById[id] || `Batch ${id}`)
+                  .join(", ");
+                return (
+                  <span
+                    className="block max-w-36 truncate text-xs text-ink-muted"
+                    title={batchText}
+                  >
+                    {batchText}
+                  </span>
+                );
+              },
             },
             {
               key: "status",
               header: "Status",
+              align: "left",
               headerClassName: "w-status-col",
-              cellClassName: "w-status-col",
+              cellClassName: "w-status-col whitespace-nowrap",
               sortValue: (u) => (u.is_active ? "active" : "inactive"),
               filterOptions: [
                 { value: "active", label: "Active" },
@@ -217,20 +239,15 @@ export function UsersPage() {
               ],
               filterMatch: (u, val) => (u.is_active ? "active" : "inactive") === val,
               render: (u) => (
-                <div>
+                <span
+                  className="inline-flex items-center"
+                  title={!u.is_active && u.deactivation_note ? u.deactivation_note : undefined}
+                >
                   <StatusBadge
                     label={u.is_active ? "Active" : "Inactive"}
                     variant={u.is_active ? "active" : "danger"}
                   />
-                  {!u.is_active && u.deactivation_note && (
-                    <div
-                      className="mt-0.5 max-w-44 truncate text-[11px] text-ink-muted"
-                      title={u.deactivation_note}
-                    >
-                      {u.deactivation_note}
-                    </div>
-                  )}
-                </div>
+                </span>
               ),
             },
             {

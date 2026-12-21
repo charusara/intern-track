@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "lint": "node scripts/check-ui-consistency.mjs",
     "build": "tsc && vite build",
     "preview": "vite preview",
     "test": "vitest run",

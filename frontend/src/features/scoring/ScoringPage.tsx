@@ -415,8 +415,8 @@ export function ScoringPage() {
                         <th className="w-20 px-3 py-0 text-right align-middle">SQL</th>
                         <th className="w-20 px-3 py-0 text-right align-middle">Python</th>
                         <th className="w-28 px-3 py-0 text-right align-middle">Fundamentals</th>
-                        <th className="w-32 px-3 py-0 text-right align-middle">Weighted Total</th>
-                        <th className="w-status-col px-3 py-0 text-left align-middle">Role Fit (Advisory)</th>
+                        <th className="w-36 whitespace-nowrap px-3 py-0 text-right align-middle">Weighted Total</th>
+                        <th className="w-40 whitespace-nowrap px-3 py-0 text-left align-middle">Role Fit (Advisory)</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-border-subtle bg-surface">
@@ -433,12 +433,12 @@ export function ScoringPage() {
                           <td className="w-20 px-3 py-0 text-right align-middle tabular-nums">{r.sql ?? "—"}</td>
                           <td className="w-20 px-3 py-0 text-right align-middle tabular-nums">{r.python ?? "—"}</td>
                           <td className="w-28 px-3 py-0 text-right align-middle tabular-nums">{r.data_fundamentals ?? "—"}</td>
-                          <td className="w-32 whitespace-nowrap px-3 py-0 text-right align-middle">
+                          <td className="w-36 whitespace-nowrap px-3 py-0 text-right align-middle">
                             <Chip kind="score">
                               {r.weighted_total !== null ? `${formatScore(r.weighted_total)} / 5` : "N/A"}
                             </Chip>
                           </td>
-                          <td className="w-status-col px-3 py-0 align-middle">
+                          <td className="w-40 whitespace-nowrap px-3 py-0 align-middle">
                             {r.role_fit?.suggested_role ? (
                               <StatusBadge
                                 label={r.role_fit.suggested_role}

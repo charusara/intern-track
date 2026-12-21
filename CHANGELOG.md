@@ -20,6 +20,19 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 | Scoring (`ScoringPage.tsx`, `InternScoringPanel.tsx`) | Custom tab buttons & list height `max-h-[460px]`; `h-6 w-6` score buttons; inline lock pill (`349`) | `SegmentedControl`, `Chip`, `h-control-sm` score buttons, shared `DataTable` / scorecard column alignment | [x] Done |
 | Learning & Users (`LearningCommunicationsPage.tsx`, `UsersPage.tsx`) | `h-[38px]` buttons, ad-hoc step `h-6 w-6 rounded-full` circles, `py-1` action buttons, `min-h-[84px]` | `Button`, `Chip`, `SegmentedControl`, `h-control-md`/`h-control-sm`, fixed column widths | [x] Done |
 | Shell & Overlays (`Layout.tsx`, `LoginPage.tsx`, `AiAssistantDrawer.tsx`, `NotificationPopover.tsx`, `ConfirmDialog.tsx`, `PastePeopleModal.tsx`) | `h-7 w-7` buttons, ad-hoc segmented pills, custom prompt pills | Uniform `h-control-sm`/`h-control-md` controls, `SegmentedControl`, `Chip`, uniform modal/drawer chrome | [x] Done |
+| CI Guard & Playwright Geometry Check (`check-ui-consistency.mjs`, `ui-consistency.spec.ts`) | Manual audit only | Added `npm run lint` (`check-ui-consistency.mjs`) wired into `.github/workflows/ci.yml` + Playwright DOM box & overflow check (`ui-consistency.spec.ts`) | [x] Done |
+
+### Changed
+- **Design Tokens & Size Scale** (`frontend/src/tokens.css`, `tailwind.config.js`, `index.css`): Added canonical control heights (`32px`/`36px`/`44px`), table row heights (`48px` / `40px` compact), header heights (`40px` table / `48px` card), fixed value-chip widths (`84px` days, `116px` ratios, `72px` score `/ 5`, `48px` short score/count), fixed status (`136px`) and action (`104px`) columns, and global arrow-free thin scrollbars across WebKit and Firefox.
+- **Unified Shared Primitives** (`ui.tsx`, `StatusBadge.tsx`, `DataTable.tsx`, `Select.tsx`, `EmptyState.tsx`): Introduced shared `Chip`, `SegmentedControl`, `RankBadge`, `Avatar`, and normalized `Button`/`StatusBadge`/`DataTable` column alignment across all routes and overlays.
+- **Scoring & Users Tables**: Widened `Weighted Total` (`w-36`) and `Role Fit (Advisory)` (`w-40`) Scorecard headers to stay single-line (`ScoringPage.tsx`), and moved mentor batch lists into a dedicated single-line `Batches` column plus inactive-note tooltip (`UsersPage.tsx`) so every row holds an exact `48px` height.
+
+### Fixed
+- Eliminated phantom overflow and clipped first rows in 5-row dashboard list cards (`h-list-card-body` = `256px` with `py-2` inside the scroll body).
+- Eliminated jagged right edges on value chips (`Most leave taken`, `Top WFH`, `Top Scores`, `Attendance`) and two-line wrapping in `UsersPage` mentor rows.
+
+### Assumptions
+- Fixed `Batches` truncation width (`max-w-36`) and `title` tooltip on `UsersPage` preserves single-line `48px` rows without hiding full multi-batch assignments from hover inspection.
 
 ## [1.1.1] - 2026-12-21
 
