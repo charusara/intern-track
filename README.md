@@ -126,6 +126,7 @@ See [CHANGELOG.md](CHANGELOG.md) for the **1.1.1** and **1.1.0** Before/After ta
 
 ## Documentation
 
+- [Real-Time Setup, Google Auth/Gmail/Sheets & Database Guide](docs/REALTIME_SETUP_AND_OPERATIONS_GUIDE.md)
 - [Architecture & Design System](docs/ARCHITECTURE.md)
 - [User Guide & Scoring Matrix](docs/USER_GUIDE.md)
 - [Deployment & Operations](docs/DEPLOYMENT.md)
