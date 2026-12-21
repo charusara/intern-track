@@ -77,8 +77,9 @@ SYNTHETIC_INTERNS = [
     ("INT-2027-022", "Nandita Sen", "nandita.sen@example.com", "Data & Analytics Intern", "completed", "BATCH-1", "Power BI", "sneha.mentor@example.com", -200, -20),
     ("INT-2027-023", "Yashwant Rao", "yashwant.rao@example.com", "Data & Analytics Intern", "completed", "BATCH-1", "Data Science", "rohan.mentor@example.com", -195, -15),
     ("INT-2027-024", "Aishwarya Pillai", "aishwarya.pillai@example.com", "Data & Analytics Intern", "completed", "BATCH-1", "Power BI", "priya.mentor@example.com", -190, -10),
-    # 1 resigned intern
+    # 1 resigned + 1 terminated intern (Exited view samples)
     ("INT-2027-025", "Gaurav Tiwari", "gaurav.tiwari@example.com", "Data & Analytics Intern", "resigned", "BATCH-1", None, "rohan.mentor@example.com", -80, -12),
+    ("INT-2027-026", "Kabir Mehta", "kabir.mehta@example.com", "Data & Analytics Intern", "terminated", "BATCH-1", None, "karthik.mentor@example.com", -65, -18),
 ]
 
 
@@ -263,7 +264,11 @@ def run_demo_seed() -> None:
                     exit_note=(
                         "Completed 6-month evaluation"
                         if status_val == "completed"
-                        else ("Accepted external offer" if status_val == "resigned" else "")
+                        else (
+                            "Accepted external offer"
+                            if status_val == "resigned"
+                            else ("Insufficient milestone attendance" if status_val == "terminated" else "")
+                        )
                     ),
                 )
                 lc_repo.add_status_history(
@@ -289,7 +294,11 @@ def run_demo_seed() -> None:
                         reason=(
                             "Completed 6-month evaluation"
                             if status_val == "completed"
-                            else "Accepted external offer"
+                            else (
+                                "Accepted external offer"
+                                if status_val == "resigned"
+                                else "Insufficient milestone attendance"
+                            )
                         ),
                         changed_by=admin_actor.id,
                     )

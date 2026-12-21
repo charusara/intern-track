@@ -54,6 +54,24 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ### Corrections
 - **Most leave taken card (`A2`)**: Reversed an earlier `v1.1.0` UI change that ranked `Top Attendance` by highest attendance percentage; `dashboard_service.py` now ranks by **most leave days taken** (`days > 0`, descending with ties broken alphabetically) and `DashboardPage.tsx` titles the card **`Most leave taken`** displaying leave days in neutral chips.
 
+### Before / After
+
+| Area | Before (`v1.1.0`) | After (`v1.1.1`) |
+| --- | --- | --- |
+| Dashboard Navigation & Cards | In-page intern modal lost scroll/filter state on close; `Top Attendance` ranked by attendance % with slight card overflow | Modal-route `/interns/:internId?tab=...` preserves origin scroll/filters/sort; `Most leave taken` ranks by leave days desc; fixed 5-row height (`h-[262px]`) with no scrollbar when `<= 5` |
+| Attendance & Dates | Mixed date strings, `"elapsed days"` wording, Sick/Casual breakdown rows | Unified `"29 Oct 2026"` / `"29 Oct 2026, 9:30 am"` IST formatter, `"Working days so far"` with tooltip, `"X of Y days"`, leave-first default sort, no category clutter |
+| Exited Interns | Modal toggle on Interns only; no hard exit write-lock | Unified `Current \| Exited` toggle across Interns, Attendance & Scoring; `409 intern_exited` write lock; post-exit sheet sync dates ignored; exports exclude exited by default |
+| Role Fit & Weights | Role fit showed confidence/strengths/improvements text | Role fit displays only department chip (`Data Engineering`, `Power BI`, `Data Science`); scorecard includes `"How is this calculated?"` popover |
+| Learning & Weekly Plan | Week 1-only attachment (`Learning_Material.docx` default), `Topics` count column, `Workbook Sheets` sub-tab | 4-tab Week modal (`Topics`, `Schedule` 9:00 am IST, `Recipients` active checklist, `Attachment` table preview), cumulative `Learning_Material.xlsx` with clickable hyperlinks, HTML `<a href>` links in emails, `Skipped: no content` for empty weeks |
+| Error Handling | Mixed `{detail}` strings; raw network errors; inconsistent 401 behavior | Standardized `{code, message, hint, field_errors, request_id, detail}` + `X-Request-ID` header; centralized `errors.ts` translator, inline `fieldErrors`, auto-redirect to `/login` on 401 |
+
+### Database migrations
+- `0012_schedule_attachment_blob.py` — Adds nullable `attachment_filename`, `attachment_size`, and `attachment_bytes` columns on `email_schedules` to retain cumulative `.xlsx` delivery snapshots (**non-destructive**, preserves all existing rows).
+
+### Assumptions
+- **Preserved curriculum endpoints**: Removing the `Workbook` UI sub-tab in Group E keeps the `/learning-plan/sheets` and `/learning-plan/workbook*` API endpoints active in the backend so automation/API callers remain unbroken while manual admins view topics and cumulative previews directly in the Week popup.
+- **Role-fit weights & staff split**: `head` and `manager` continue sharing `require_head_or_manager`, and role-fit target weights remain editable via `app_settings` (`GET/PUT /scoring/role-fit-weights`).
+
 ## [1.1.0] - 2026-12-21
 
 ### UI Coverage Checklist (Midnight Navy & Champagne Redesign)

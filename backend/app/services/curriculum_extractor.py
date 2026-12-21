@@ -623,12 +623,12 @@ def seed_synthetic_demo_curriculum(
     demo_specs = [
         (1, SHEET_PRE_INDUCTION, "Pre-Induction & Orientation", "Excel, SQL, Python", [("Excel", "Lookup Formulas", "XLOOKUP, INDEX/MATCH", ["https://example.org/excel"])]),
         (2, SHEET_SQL_PYTHON, "SQL Filtering & Joins", "SQL", [("SQL", "Joins & Aggregations", "INNER JOIN, LEFT JOIN, GROUP BY", ["https://example.org/sql-joins"])]),
-        (3, SHEET_SQL_PYTHON, "Window Functions & Views", "SQL", [("SQL", "Window Functions", "ROW_NUMBER, RANK", [])]),
-        (4, SHEET_SQL_PYTHON, "CTEs & Subqueries", "SQL", [("SQL", "CTE Patterns", "Common table expressions", [])]),
+        (3, SHEET_SQL_PYTHON, "Window Functions & Views", "SQL", [("SQL", "Window Functions", "ROW_NUMBER, RANK", ["https://example.org/sql-windows"])]),
+        (4, SHEET_SQL_PYTHON, "CTEs & Subqueries", "SQL", [("SQL", "CTE Patterns", "Common table expressions", ["https://example.org/sql-ctes"])]),
         (6, SHEET_SQL_PYTHON, "Python Collections & Control Flow", "Python", [("Python", "Lists & Dictionaries", "Comprehensions and iteration", ["https://example.org/python-dict"])]),
-        (7, SHEET_SQL_PYTHON, "Pandas & Data Wrangling", "Python", [("Python", "Pandas DataFrames", "Filtering and grouping", [])]),
-        (8, SHEET_SQL_PYTHON, "File Handling & Plotting", "Python", [("Python", "File Handling", "CSV and JSON IO", [])]),
-        (10, SHEET_DATA_FUND, "Data Modeling & Normalization", "Data Fundamentals", [("Data Fundamentals", "Dimensional Modeling", "Star schema basics", [])]),
+        (7, SHEET_SQL_PYTHON, "Pandas & Data Wrangling", "Python", [("Python", "Pandas DataFrames", "Filtering and grouping", ["https://example.org/pandas-df"])]),
+        (8, SHEET_SQL_PYTHON, "File Handling & Plotting", "Python", [("Python", "File Handling", "CSV and JSON IO", ["https://example.org/python-files"])]),
+        (10, SHEET_DATA_FUND, "Data Modeling & Normalization", "Data Fundamentals", [("Data Fundamentals", "Dimensional Modeling", "Star schema basics", ["https://example.org/data-modeling"])]),
     ]
     for wk_num, sheet_name, title, techs, topics in demo_specs:
         cal = compute_week_working_dates(anchor, wk_num)

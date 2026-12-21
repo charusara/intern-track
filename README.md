@@ -1,4 +1,4 @@
-# InternTrack (v1.1.0)
+# InternTrack (v1.1.1)
 
 InternTrack is a production-grade internship programme management platform built with **React + TypeScript + Vite + Tailwind CSS** on the frontend and **FastAPI + SQLAlchemy 2 + Alembic + PostgreSQL 16** on the backend. It manages batches, staff accounts, intern records, mentor allocations, attendance (Leave & WFH), slot-based 0–5 scoring, weekly curriculum emails, practical use cases, and an AI Assistant.
 
@@ -122,7 +122,7 @@ npm run test:e2e   # Playwright Chrome E2E (requires running PostgreSQL)
 
 ## Upgrading
 
-See [CHANGELOG.md](CHANGELOG.md) for the **1.1.0** Before/After table, database migrations, breaking changes, and upgrade steps. Always back up PostgreSQL before running `alembic upgrade head`.
+See [CHANGELOG.md](CHANGELOG.md) for the **1.1.1** and **1.1.0** Before/After tables, database migrations, breaking changes, and upgrade steps. Always back up PostgreSQL before running `alembic upgrade head`.
 
 ## Documentation
 

@@ -1763,7 +1763,7 @@ export function LearningCommunicationsPage() {
                 {attachmentPreview && attachmentPreview.included_weeks.length > 0 && (
                   <div className="max-h-[300px] overflow-auto scroll-thin rounded-lg border border-border-subtle">
                     <table className="min-w-full border-collapse text-left text-[11px]">
-                      <thead className="sticky top-0 bg-navy text-white">
+                      <thead className="sticky top-0 bg-midnight text-white">
                         <tr>
                           <th className="px-2.5 py-2 font-semibold">Technology</th>
                           <th className="px-2.5 py-2 font-semibold">Topic</th>
@@ -1775,7 +1775,7 @@ export function LearningCommunicationsPage() {
                       <tbody>
                         {attachmentPreview.included_weeks.map((sec) => (
                           <React.Fragment key={sec.week_number}>
-                            <tr className="bg-ice font-semibold text-navy">
+                            <tr className="bg-ice font-semibold text-midnight">
                               <td colSpan={5} className="px-2.5 py-1.5 border-y border-border-subtle">
                                 Week {sec.week_number}: {sec.title}
                                 {sec.date_range ? `, ${sec.date_range}` : ""}

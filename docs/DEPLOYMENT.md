@@ -1,4 +1,4 @@
-# InternTrack — Deployment & Operations (`v1.1.0`)
+# InternTrack — Deployment & Operations (`v1.1.1`)
 
 ## 1. Architecture Overview
 

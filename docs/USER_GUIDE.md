@@ -1,4 +1,4 @@
-# InternTrack — User Guide (`v1.1.0`)
+# InternTrack — User Guide (`v1.1.1`)
 
 ## 1. Staff Roles vs Intern Records
 
