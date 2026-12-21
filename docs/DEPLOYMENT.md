@@ -25,6 +25,7 @@ Configure these in your hosting provider (never commit `.env`):
 - `GEMINI_API_KEY`, `GEMINI_MODEL` *(optional)*
 - `JOB_TOKEN` *(random secret matching GitHub Actions `X-Job-Token`)*
 - `TRAINING_MATERIAL_PATH` *(optional external `.xlsx` path; leave empty on PaaS and upload via UI)*
+- `LEARNING_ATTACHMENT_FILENAME` *(default: `Learning_Material.docx`)*
 
 ### Frontend (`interntrack-web`)
 - `VITE_API_URL` *(public URL of deployed FastAPI backend, e.g. `https://interntrack-api.onrender.com`)*
@@ -34,7 +35,7 @@ Configure these in your hosting provider (never commit `.env`):
 Set repository secrets **`BACKEND_URL`** and **`JOB_TOKEN`** in GitHub Settings → Secrets and variables → Actions:
 
 - **Daily Leave Sync** ([.github/workflows/leave-sync.yml](../.github/workflows/leave-sync.yml)): Runs daily at `13:30 UTC` (`19:00 IST`) calling `POST /jobs/leave-sync`.
-- **Weekly Learning Plan Email** ([.github/workflows/weekly-email.yml](../.github/workflows/weekly-email.yml)): Runs Fridays at `04:00 UTC` (`09:30 IST`) calling `POST /jobs/dispatch-emails`.
+- **Weekly Learning Plan Email** ([.github/workflows/weekly-email.yml](../.github/workflows/weekly-email.yml)): Runs weekdays (Mon–Fri) at `03:30 UTC` (`09:00 IST`) calling `POST /jobs/dispatch-emails`.
 
 ## 4. Database Backups & Rollback
 
@@ -53,4 +54,4 @@ Get-Content backup_before_upgrade.sql | docker exec -i intern-track-db-1 psql -U
 cd backend
 .\.venv\Scripts\alembic.exe downgrade -1
 ```
-*(Always test downgrades on a backup copy first. Note that `0011_phase2_scoring_slots_no_phase` removes older duplicate history rows when upgrading.)*
+*(Always test downgrades on a backup copy first. Note that `0011_scoring_slots_no_phase` removes older duplicate history rows when upgrading.)*

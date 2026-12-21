@@ -93,7 +93,7 @@ intern-track/
 
 ## 6. Design System
 
-- **Single Tokens File**: `frontend/src/tokens.css` defines all colours as RGB channel triplets (`--rgb-primary`, `--rgb-secondary`, `--rgb-sidebar-from`, etc.), primary teal-to-blue gradient (`--gradient-brand`), radii, and shadows. `frontend/tailwind.config.js` maps directly to `rgb(var(--rgb-*) / <alpha-value>)`.
+- **Single Tokens File**: `frontend/src/tokens.css` defines all colours as RGB channel triplets (`--rgb-primary`, `--rgb-secondary`, `--rgb-sidebar-from`, `--rgb-slate-*`, etc.), deep navy/indigo → strong blue → ocean cyan gradient (`--gradient-brand`), radii, and shadows. `frontend/tailwind.config.js` maps directly to `rgb(var(--rgb-*) / <alpha-value>)`.
 - **No Hardcoded Colours**: Verified via codebase grep that zero hex colours appear inside `.ts`/`.tsx` components.
 - **Shared Components**: `Layout`, `ConfirmDialog` (`useConfirm`), `DataTable`, `TealSelect`, `InternScoringPanel`, `Modal`, `StatusBadge`, `FormField`, `EmptyState`.
 - **Performance**: Route-level lazy code-splitting (`React.lazy` + `Suspense`) in `frontend/src/App.tsx`.

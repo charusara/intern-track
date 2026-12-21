@@ -11,7 +11,7 @@
 ## 2. Managing Users vs Interns
 
 - **Create a staff user**: Open **My access → Manage Users → + Add Person**, choose `Mentor`, `Manager`, or `Intern Head`, fill name and email, then save. A mentor must exist as an active staff user before they can be assigned to an intern.
-- **Deactivate a staff user**: Click **Deactivate** on the Users page. A mandatory reason note is required. Deactivated users lose login access immediately and cannot be chosen for new mentor allocations, while historical records remain intact.
+- **Deactivate a staff user**: Click **Deactivate** on the Users page. A mandatory reason note is required. If the mentor still has assigned interns, the **Replace & Deactivate Mentor** dialog lets you reassign them (one mentor for all or per intern) in a single transaction before deactivation completes. Deactivated users lose login access immediately and cannot be chosen for new mentor allocations, while historical records remain intact.
 - **Create an intern record**: Open **Interns → + Add Person**, choose **Intern (Record Only — No Login)**, pick the batch and dates, and click **Save** or **Save and add another**. Duplicate emails return a clear conflict error.
 
 ## 3. Changing Mentors
@@ -44,5 +44,6 @@ InternTrack uses a **0 to 5** scale with **one current score** per `(intern, sub
 - **Interns (`/interns`)**: Search, status/mentor filters, sorting, **Shuffle / Allocation**, single **Open** action, and unified profile modal (`Overview`, `Mentors History`, `Attendance`, `Scores`, `Notes`).
 - **Attendance (`/attendance`)**: Per-intern Leave days/%, WFH days/% over elapsed Mon–Fri working days (excluding fixed public holidays), `"On Leave Today"` & `"WFH Today"` cards, Google Sheets sync, and monthly-grouped slide-over detail drawer.
 - **Scoring (`/scoring`)**: Split-pane scoring workspace with `All / Scored / Pending` filter, pagination, slot-enforced forms, and Head/Manager-only **Scorecard** tab with editable weights and advisory Role Fit.
-- **Learning (`/learning`)**: Head/Manager-only 26-week plan, one-screen weekly email composer, 4-tab Workbook browser, and 3-step Use Cases (`1 · Library`, `2 · Assign`, `3 · Confirmed`).
+- **Learning (`/learning`)**: Head/Manager-only 26-week plan, one-screen weekly email composer, 4-tab Workbook browser, and 3-step Use Cases (`Library`, `Assign`, `Confirmed`).
+- **Exited Interns**: From **Interns → Exited interns**, view `withdrawn` (Resigned) and `terminated` records with exit date, reason, and read-only scorecard modal. Exited interns are excluded by default from leaderboards, scoring lists, and email recipients.
 - **Users (`/users`)**: Head/Manager-only staff account management with role changes, **Paste from Excel**, and mandatory-note deactivation.

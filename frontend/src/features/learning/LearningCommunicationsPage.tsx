@@ -733,7 +733,6 @@ export function LearningCommunicationsPage() {
   }
 
   const includedUseCases = useMemo(() => useCases.filter((u) => u.is_active), [useCases]);
-  const neededCount = ucEligibleCount > 0 ? ucEligibleCount + 2 : 0;
   const activeStyle = TECH_STYLE[ucTech];
 
   const recipientOptionsList = useMemo(() => {
@@ -1256,7 +1255,9 @@ export function LearningCommunicationsPage() {
                       type="button"
                       onClick={() => setUcTech(t)}
                       className={`rounded-md px-3.5 py-1.5 text-xs font-semibold transition ${
-                        ucTech === t ? TECH_STYLE[t].pillActive : "text-ink-muted hover:text-ink"
+                        ucTech === t
+                          ? "bg-primary text-white shadow-sm"
+                          : "text-ink-muted hover:text-ink"
                       }`}
                     >
                       {t}
@@ -1269,9 +1270,9 @@ export function LearningCommunicationsPage() {
             <div className="flex flex-wrap items-center gap-2 text-xs">
               <div className="inline-flex rounded-lg border border-border-subtle bg-surface-subtle p-1">
                 {[
-                  { step: 1 as const, label: "1 · Library" },
-                  { step: 2 as const, label: "2 · Assign" },
-                  { step: 3 as const, label: "3 · Confirmed" },
+                  { step: 1 as const, label: "Library" },
+                  { step: 2 as const, label: "Assign" },
+                  { step: 3 as const, label: "Confirmed" },
                 ].map((s) => (
                   <button
                     key={s.step}
@@ -1287,32 +1288,15 @@ export function LearningCommunicationsPage() {
                   </button>
                 ))}
               </div>
-              <span
-                className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 font-medium ${
-                  includedUseCases.length < neededCount && neededCount > 0
-                    ? "border-amber-border bg-amber-soft text-amber-ink"
-                    : "border-primary-border bg-primary-soft text-primary-pressed"
-                }`}
-              >
-                {includedUseCases.length < neededCount && neededCount > 0 && (
-                  <AlertTriangle className="h-3.5 w-3.5" />
-                )}
-                {includedUseCases.length} included, {neededCount} needed
-              </span>
             </div>
           </div>
 
-          {/* Step 1: Use Case Library */}
-          {ucStep === 1 && <div className={`surface-card p-0 overflow-hidden border ${activeStyle.border}`}>
-            <div
-              className={`flex flex-wrap items-center justify-between gap-2 border-b px-4 py-3 ${activeStyle.headerBg}`}
-            >
+          {/* Use Case Library */}
+          {ucStep === 1 && <div className="surface-card overflow-hidden p-0">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border-subtle bg-surface-subtle px-4 py-3">
               <div className="flex items-center gap-2">
-                <span className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-surface text-xs font-bold text-ink shadow-xs">
-                  1
-                </span>
                 <h2 className="text-sm font-semibold text-ink">{ucTech} Use Case Library</h2>
-                <StatusBadge label={ucTech} variant={activeStyle.badge} />
+                <StatusBadge label={ucTech} variant="info" />
               </div>
               <div className="flex flex-wrap gap-2">
                 {useCases.length === 0 && (

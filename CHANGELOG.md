@@ -16,8 +16,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 | Mentor Visibility | Current slot OR prior rotation history | Strictly `intern.mentor_id == user.id` OR `intern.second_mentor_id == user.id` |
 | Scoring Model | Phase-based, append-only version history, `1–5`, 3 subjects | No phases, no version history, **one current score** per `(intern, subject)` / `(intern, subtopic)` with `saved_by` & `updated_at` + audit logs, `0–5` CHECK constraint, **4 subjects** (`Excel`, `SQL`, `Python`, `Data Fundamentals`) |
 | Score Ownership | Mentor sees only own rows | Slot-based (`MENTOR_SLOT_SUBJECTS`): first mentor owns `Excel` & `SQL`; second mentor owns `Python` & `Data Fundamentals` (`403` otherwise); Head/Manager edit all |
-| Dashboard | Weekly learning panel + top 3 varied cards | No weekly learning panel; KPI strip with teal-to-blue accent + 3 fixed-size ranked cards (**Top Attendance**, **Top WFH**, **Top Scores**) & **Mentors** card (`h-[270px]`, 5 rows, internal scroll, deep links) |
-| Design System | Inline hex palette in `tailwind.config.js` | Single CSS variables file (`frontend/src/tokens.css`) shared by CSS & Tailwind with teal-to-blue primary gradient (`--gradient-brand`) |
+| Dashboard | Weekly learning panel + top 3 varied cards | No weekly learning panel; KPI strip with blue gradient accent + 3 fixed-size ranked cards (**Top Attendance**, **Top WFH**, **Top Scores** with compact progress bar) & **Mentors** card (`h-[270px]`, 5 rows, internal scroll, deep links) |
+| Design System | Inline hex palette in `tailwind.config.js` | Single RGB-channel CSS variables file (`frontend/src/tokens.css`) shared by CSS & Tailwind with deep navy/indigo (`#2A284D`) → strong blue (`#2563EB`) → ocean cyan (`#008EA7`) gradient (`--gradient-brand`) and subtle SVG page background pattern |
+| Exited Interns | Counted in leaderboards/scoring lists | Shared `EXITED_STATUSES` helper (`domain/lifecycle.py`), excluded by default from leaderboards, scoring lists, and email recipients; accessible via **Interns → Exited interns** modal with read-only scorecard |
+| Mentor Deactivation | Blocked without replacement UI | Transactional **Replace & Deactivate Mentor** flow (`GET /people/users/{id}/assigned-interns`, `replacements` on `PATCH /people/users/{id}`, `409` if missing) |
+| Weekly Email Cron | Fridays at `04:00 UTC` (`09:30 IST`) | Weekdays (Mon–Fri) at `03:30 UTC` (`09:00 IST`) + configurable `LEARNING_ATTACHMENT_FILENAME` (default `Learning_Material.docx`) |
 | Version Metadata | FastAPI `2.0.0`, Frontend `1.0.0` | Synchronized `1.1.0` across FastAPI metadata, `frontend/package.json`, and sidebar footer |
 
 ### Added
@@ -33,7 +36,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
   - Fourth subject **`Data Fundamentals`** added across `SUBJECTS`, default subtopic catalog (`seed_service.py`), `DEFAULT_SCORE_WEIGHTS`, `DEFAULT_ROLE_FIT_WEIGHTS`, Scorecard, and UI.
   - `MENTOR_SLOT_SUBJECTS` constant and `get_editable_subjects_for_user` in `domain/scoring.py` defining slot-based ownership (`primary`: Excel & SQL; `secondary`: Python & Data Fundamentals).
   - URL-driven tabs in **Intern Detail** (`/interns?open=ID&tab=scoring`, `attendance`, `overview`, `mentors`, `notes`).
-  - Phase 2 permission matrix tests in `backend/tests/test_v110_phase2_scoring.py`.
+  - Phase 2 permission matrix tests and `0011` deduplication migration test in `backend/tests/test_v110_phase2_scoring.py`.
+  - Scoring UX enhancements in `InternScoringPanel.tsx`: `"X of Y scored"`, live average, `role="radiogroup"` + `aria-checked`, and `"Clear"` button on subtopic rows.
+- **Interns and Mentors**
+  - Shared lifecycle helper (`EXITED_STATUSES`, `is_exited_status`, `is_active_in_programme`, `MIN_EXIT_REASON_LENGTH = 3`) in `backend/app/domain/lifecycle.py`, plus `GET /people/interns/exited` and **Exited interns** modal (with read-only scorecard) in `InternsPage.tsx`.
+  - Transactional mentor replacement on deactivation (`GET /people/users/{user_id}/assigned-interns`, `replacements` payload on `PATCH /people/users/{user_id}`) and **Replace & Deactivate Mentor** modal in `UsersPage.tsx`.
 - **Interns and Mentors**
   - `PATCH /people/interns/{intern_id}/mentors` endpoint (`ChangeMentorSlotRequest`) backed by shared transactional helper `rotation_service.update_intern_mentor_slot(...)`.
   - **Change mentor** action in **Intern Detail → Overview** for both First Mentor (`mentor_id`) and Second Mentor (`second_mentor_id`) slots with searchable `TealSelect` and confirmation dialog.
@@ -63,6 +70,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - **Database & Seed**
   - Shortened Alembic revision ID `0011_scoring_slots_no_phase` (27 chars) to fit PostgreSQL `alembic_version.version_num` (`VARCHAR(32)`), verified on a fresh throwaway PostgreSQL 16 database (`0001` → `0011`).
   - Fixed `backend/app/seed_demo.py` rotation eligibility to match active overlapping interns cleanly for any date and updated scoring seeding to insert one current row per `(intern, subject)` and `(intern, subtopic)` across all 4 subjects (`BATCHES=2, USERS=7, INTERNS=25, SUBJ_SCORES=84, SUBTOPIC_SCORES=252`, verified idempotent across 2 runs).
+  - Removed step numbers (`1 · `, `2 · `, `3 · `), numbered circle, and page-level `"X included, Y needed"` pill on `LearningCommunicationsPage.tsx`; unified Technology button styling to `bg-primary text-white`.
+  - Updated `learning_plan_service.py` inline HTML email accent colors from teal (`#0F766E`) to primary blue (`#2563EB`) and added `LEARNING_ATTACHMENT_FILENAME=Learning_Material.docx` config/env placeholder.
+  - Updated `.github/workflows/weekly-email.yml` cron to Mon–Fri `03:30 UTC` (`09:00 IST`).
   - Frontend route-level code-splitting (`React.lazy` + `Suspense`) in `App.tsx`, splitting the main bundle down to `224.76 kB` (`70.82 kB` gzip).
 
 ### Security
