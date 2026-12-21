@@ -5,9 +5,15 @@ from math import ceil
 from xml.sax.saxutils import escape
 import zipfile
 
-from openpyxl import Workbook
+from openpyxl import Workbook, load_workbook
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.utils import get_column_letter
+
+from app.domain.email_merge import (
+    detect_email_columns,
+    extract_available_placeholders,
+    extract_contacts_from_sheet,
+)
 
 
 def _col_letter(idx: int) -> str:
@@ -225,6 +231,179 @@ def build_cumulative_learning_xlsx_bytes(*, week_sections: list[dict]) -> bytes:
         for idx in range(max_links):
             ws.column_dimensions[get_column_letter(4 + idx)].width = 38
         ws.column_dimensions[get_column_letter(total_cols)].width = 28
+
+        buf = BytesIO()
+        wb.save(buf)
+        return buf.getvalue()
+    finally:
+        wb.close()
+
+
+def _unique_column_headers(raw_headers: list[str]) -> list[str]:
+    seen: dict[str, int] = {}
+    resolved: list[str] = []
+    for idx, raw in enumerate(raw_headers, start=1):
+        base = raw.strip() or f"Column {idx}"
+        count = seen.get(base.lower(), 0) + 1
+        seen[base.lower()] = count
+        resolved.append(base if count == 1 else f"{base} ({count})")
+    return resolved
+
+
+def parse_workbook_to_grid(xlsx_bytes: bytes) -> list[dict]:
+    """Parse `.xlsx` bytes into editable `{name, columns, rows, ...}` structures per worksheet."""
+    wb = load_workbook(filename=BytesIO(xlsx_bytes), data_only=True, read_only=False)
+    try:
+        sheets_out: list[dict] = []
+        for ws in wb.worksheets:
+            all_rows = list(ws.iter_rows(values_only=False))
+            header_idx = None
+            for idx, r in enumerate(all_rows):
+                if any(c.value is not None and str(c.value).strip() for c in r):
+                    header_idx = idx
+                    break
+            if header_idx is None:
+                columns = ["Column 1", "Column 2"]
+                rows: list[dict[str, str]] = []
+            else:
+                header_cells = all_rows[header_idx]
+                max_col = max(
+                    len(header_cells),
+                    max((len(r) for r in all_rows[header_idx + 1 :]), default=0),
+                )
+                raw_headers = [
+                    str(header_cells[c_i].value or "").strip() if c_i < len(header_cells) else ""
+                    for c_i in range(max_col)
+                ]
+                while len(raw_headers) > 1 and not raw_headers[-1]:
+                    # Drop trailing completely empty columns unless data exists beneath them
+                    last_idx = len(raw_headers) - 1
+                    has_data_below = any(
+                        last_idx < len(r)
+                        and (
+                            r[last_idx].value is not None
+                            or (getattr(r[last_idx], "hyperlink", None) and r[last_idx].hyperlink.target)
+                        )
+                        for r in all_rows[header_idx + 1 :]
+                    )
+                    if has_data_below:
+                        break
+                    raw_headers.pop()
+
+                columns = _unique_column_headers(raw_headers)
+                rows = []
+                for r in all_rows[header_idx + 1 :]:
+                    row_dict: dict[str, str] = {}
+                    has_any = False
+                    for c_i, col_name in enumerate(columns):
+                        val_str = ""
+                        if c_i < len(r):
+                            cell_obj = r[c_i]
+                            link_target = (
+                                cell_obj.hyperlink.target.strip()
+                                if getattr(cell_obj, "hyperlink", None) and cell_obj.hyperlink.target
+                                else ""
+                            )
+                            cell_val = str(cell_obj.value).strip() if cell_obj.value is not None else ""
+                            if link_target and (
+                                not cell_val or cell_val.lower() in {"click here", "link", "reference"}
+                            ):
+                                val_str = link_target
+                            else:
+                                val_str = cell_val or link_target
+                        if val_str:
+                            has_any = True
+                        row_dict[col_name] = val_str
+                    if has_any:
+                        rows.append(row_dict)
+
+            email_columns = detect_email_columns(columns, rows)
+            contacts = extract_contacts_from_sheet(columns, rows)
+            placeholders = extract_available_placeholders(columns)
+            sheets_out.append(
+                {
+                    "name": ws.title,
+                    "columns": columns,
+                    "rows": rows,
+                    "email_columns": email_columns,
+                    "detected_contacts": [
+                        {"name": c["name"], "email": c["email"], "row_index": c["row_index"]}
+                        for c in contacts
+                    ],
+                    "placeholders": placeholders,
+                }
+            )
+        return sheets_out
+    finally:
+        wb.close()
+
+
+def build_grid_xlsx_bytes(*, sheets: list[dict]) -> bytes:
+    """Serialize edited worksheet grids `{name, columns, rows}` into a styled `.xlsx` binary."""
+    wb = Workbook()
+    try:
+        # Remove the default sheet only after creating edited sheets cleanly
+        default_ws = wb.active
+        header_fill = PatternFill(start_color="0B1F3F", end_color="0B1F3F", fill_type="solid")
+        header_font = Font(name="Calibri", size=10, bold=True, color="FFFFFF")
+        body_font = Font(name="Calibri", size=10, color="0F1E36")
+        link_font = Font(name="Calibri", size=10, color="2B5797", underline="single")
+        thin_side = Side(style="thin", color="D5E3E6")
+        cell_border = Border(left=thin_side, right=thin_side, top=thin_side, bottom=thin_side)
+
+        used_titles: set[str] = set()
+        for idx, sheet_spec in enumerate(sheets):
+            raw_title = str(sheet_spec.get("name") or f"Sheet {idx + 1}").strip()[:31] or f"Sheet {idx + 1}"
+            safe_title = raw_title
+            suffix = 2
+            while safe_title.lower() in used_titles:
+                tag = f" ({suffix})"
+                safe_title = f"{raw_title[: 31 - len(tag)]}{tag}"
+                suffix += 1
+            used_titles.add(safe_title.lower())
+
+            ws = default_ws if idx == 0 else wb.create_sheet(title=safe_title)
+            if idx == 0:
+                ws.title = safe_title
+            ws.views.sheetView[0].showGridLines = True
+
+            columns = [str(c).strip() or f"Column {c_i + 1}" for c_i, c in enumerate(sheet_spec.get("columns") or [])]
+            if not columns:
+                columns = ["Column 1"]
+
+            ws.append(columns)
+            ws.row_dimensions[1].height = 24
+            for c_idx in range(1, len(columns) + 1):
+                hcell = ws.cell(row=1, column=c_idx)
+                hcell.fill = header_fill
+                hcell.font = header_font
+                hcell.alignment = Alignment(horizontal="left", vertical="center", wrap_text=True)
+                hcell.border = cell_border
+            ws.freeze_panes = "A2"
+
+            rows = sheet_spec.get("rows") or []
+            col_max_lens = [max(14, min(42, len(col) + 4)) for col in columns]
+            for r_idx, row_dict in enumerate(rows, start=2):
+                max_wrapped = 1
+                for c_idx, col_name in enumerate(columns, start=1):
+                    val = str((row_dict or {}).get(col_name, "") or "")
+                    cell = ws.cell(row=r_idx, column=c_idx, value=val)
+                    cell.alignment = Alignment(horizontal="left", vertical="top", wrap_text=True)
+                    cell.border = cell_border
+                    if val.startswith(("http://", "https://")) and "\n" not in val:
+                        cell.hyperlink = val
+                        cell.font = link_font
+                    else:
+                        cell.font = body_font
+                    if val:
+                        longest_line = max((len(line) for line in val.splitlines()), default=0)
+                        col_max_lens[c_idx - 1] = max(col_max_lens[c_idx - 1], min(44, longest_line + 4))
+                        est_lines = sum(max(1, ceil(len(ln) / 36)) for ln in val.splitlines())
+                        max_wrapped = max(max_wrapped, est_lines)
+                ws.row_dimensions[r_idx].height = max(20, min(120, max_wrapped * 14 + 6))
+
+            for c_idx, width in enumerate(col_max_lens, start=1):
+                ws.column_dimensions[get_column_letter(c_idx)].width = width
 
         buf = BytesIO()
         wb.save(buf)

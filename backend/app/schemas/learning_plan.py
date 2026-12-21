@@ -96,10 +96,15 @@ class EmailPreviewRequest(BaseModel):
 
 
 class EmailTestSendRequest(BaseModel):
-    week_number: int
+    week_number: int | None = None
     batch_id: int | None = None
     subject: str | None = None
     body: str | None = None
+    attach_material: bool = True
+    attachment_source: Literal["workbook", "weekly_cumulative"] | None = None
+    preview_row_data: dict[str, str] | None = None
+    sheet_columns: list[str] = Field(default_factory=list)
+    sheet_rows: list[dict[str, str]] = Field(default_factory=list)
 
 
 class WorkbookUploadRequest(BaseModel):
@@ -108,6 +113,56 @@ class WorkbookUploadRequest(BaseModel):
         default="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
     )
     content_base64: str = Field(..., min_length=4)
+
+
+class WorkbookGridSheetIn(BaseModel):
+    name: str = Field(..., min_length=1, max_length=31)
+    columns: list[str] = Field(..., min_length=1)
+    rows: list[dict[str, str]] = Field(default_factory=list)
+
+
+class WorkbookGridSaveRequest(BaseModel):
+    filename: str | None = Field(default=None, max_length=255)
+    sheets: list[WorkbookGridSheetIn] = Field(..., min_length=1)
+
+
+class BulkRecipientImportItem(BaseModel):
+    name: str = Field(default="", max_length=255)
+    email: str = Field(..., min_length=3, max_length=255)
+    recipient_type: Literal["head", "intern", "custom"] = "custom"
+
+
+class BulkRecipientImportRequest(BaseModel):
+    recipients: list[BulkRecipientImportItem] = Field(..., min_length=1)
+
+
+class UnifiedEmailPreviewRequest(BaseModel):
+    week_number: int | None = None
+    batch_id: int | None = None
+    subject: str = ""
+    body: str = ""
+    recipient_emails: list[str] = Field(default_factory=list)
+    preview_recipient_email: str | None = None
+    preview_row_data: dict[str, str] | None = None
+    sheet_columns: list[str] = Field(default_factory=list)
+    sheet_rows: list[dict[str, str]] = Field(default_factory=list)
+    attach_material: bool = True
+    attachment_source: Literal["workbook", "weekly_cumulative"] = "workbook"
+
+
+class UnifiedEmailSendRequest(BaseModel):
+    week_number: int | None = None
+    batch_id: int | None = None
+    subject: str = Field(..., min_length=1, max_length=255)
+    body: str = Field(..., min_length=1)
+    recipient_emails: list[str] = Field(..., min_length=1)
+    scheduled_for: datetime | None = None
+    send_immediately: bool = True
+    attach_material: bool = True
+    attachment_source: Literal["workbook", "weekly_cumulative"] = "workbook"
+    sheet_columns: list[str] = Field(default_factory=list)
+    sheet_rows: list[dict[str, str]] = Field(default_factory=list)
+    fallback_row_data: dict[str, str] | None = None
 
 
 class EmailScheduleCreateRequest(BaseModel):

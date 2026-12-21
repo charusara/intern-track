@@ -152,6 +152,7 @@ export function AppRoutes() {
                 }
               />
               <Route path="/learning-plan" element={<Navigate to="/learning" replace />} />
+              <Route path="/emails" element={<Navigate to="/learning" replace />} />
               <Route path="*" element={<NotFoundPage />} />
             </Route>
           </Routes>

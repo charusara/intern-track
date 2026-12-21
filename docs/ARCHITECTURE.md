@@ -62,9 +62,9 @@ intern-track/
 | `subtopics` | Editable rubric catalog across **4 subjects**: `Excel`, `SQL`, `Python`, `Data Fundamentals` |
 | `subtopic_scores` | **Single current score** per `(intern_id, subtopic_id)` (`UNIQUE`), `CHECK (score >= 0 AND score <= 5)`, `saved_by`, `updated_at` |
 | `subject_scores` | **Single current score** per `(intern_id, subject)` (`UNIQUE`), `CHECK (score >= 0 AND score <= 5)`, `saved_by`, `updated_at` |
-| `learning_weeks`, `learning_topics`, `learning_resources`, `learning_workbooks` | 26-week schedule, topic resource links, and stored `.xlsx` syllabus workbooks |
+| `learning_weeks`, `learning_topics`, `learning_resources`, `learning_workbooks` | 26-week schedule, topic resource links, and editable `.xlsx` workbooks (`/learning-plan/workbook/grid`) |
 | `use_cases`, `use_case_assignments` | Batch-scoped use-case bank (`seq` 1, 2, 3) and confirmed assignments |
-| `email_schedules`, `email_recipients`, `email_delivery_logs` | Scheduled email queue with duplicate protection, cumulative `.xlsx` attachment snapshot (`attachment_filename`, `attachment_size`, `attachment_bytes`), and per-recipient delivery logs |
+| `email_schedules`, `email_recipients`, `email_delivery_logs` | Scheduled & custom email queue with duplicate protection, `merge_context_json` for per-recipient Excel placeholder substitution, cumulative/workbook `.xlsx` attachment snapshot, and per-recipient delivery logs |
 | `app_settings`, `audit_logs`, `notifications`, `internship_status_history`, `internship_activities`, `intern_notes`, `assistant_logs` | Persistent settings (`score_weights`, `role_fit_weights`), append-only audit trail, notifications, status/activity history, and AI query logs |
 
 ## 4. Role & Permission Matrix

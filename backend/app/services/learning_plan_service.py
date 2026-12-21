@@ -13,6 +13,13 @@ from app.domain.dates import (
     first_working_day_of_february,
     format_ist_date,
 )
+from app.domain.email_merge import (
+    build_context_lookup_from_rows,
+    extract_available_placeholders,
+    extract_contacts_from_sheet,
+    is_valid_email,
+    render_template_with_context,
+)
 from app.models.batch import Batch
 from app.models.curriculum import LearningResource, LearningTopic, LearningWeek, LearningWorkbook
 from app.models.email_schedule import EmailDeliveryLog, EmailRecipient, EmailSchedule
@@ -31,7 +38,12 @@ from app.services.curriculum_extractor import (
     seed_workbook_curriculum,
 )
 from app.services.exceptions import ConflictError, NotFoundError
-from app.services.xlsx_builder import build_cumulative_learning_xlsx_bytes, build_xlsx_bytes
+from app.services.xlsx_builder import (
+    build_cumulative_learning_xlsx_bytes,
+    build_grid_xlsx_bytes,
+    build_xlsx_bytes,
+    parse_workbook_to_grid,
+)
 
 MAX_EMAIL_RETRIES = 3
 
@@ -169,6 +181,73 @@ def replace_workbook_file(
         "file_size": wb.file_size,
         "updated_at": wb.updated_at,
     }
+
+
+def get_workbook_grid(db: Session) -> dict:
+    """Return editable worksheet grids parsed from the active stored `.xlsx` workbook."""
+    ensure_curriculum_seeded(db)
+    wb = ensure_workbook_stored(db)
+    parsed_from_file = True
+    try:
+        sheets = parse_workbook_to_grid(bytes(wb.file_bytes))
+    except Exception:
+        parsed_from_file = False
+        fallback_bytes = _build_default_workbook_bytes(db)
+        sheets = parse_workbook_to_grid(fallback_bytes)
+
+    return {
+        "id": wb.id,
+        "filename": wb.filename,
+        "file_size": wb.file_size,
+        "updated_at": wb.updated_at,
+        "parsed_from_file": parsed_from_file,
+        "external_source_status": check_external_workbook_status(),
+        "sheets": sheets,
+    }
+
+
+def save_workbook_grid(
+    db: Session,
+    *,
+    sheets: list[dict],
+    filename: str | None = None,
+    actor: User,
+) -> dict:
+    """Serialize edited Excel sheets (`{name, columns, rows}`) back into `learning_workbooks`."""
+    if not sheets:
+        raise ValueError("At least one worksheet is required.")
+    xlsx_bytes = build_grid_xlsx_bytes(sheets=sheets)
+    wb = db.scalar(select(LearningWorkbook).order_by(LearningWorkbook.id.desc()))
+    clean_filename = (filename or (wb.filename if wb else DEFAULT_WORKBOOK_FILENAME)).strip()
+    if not clean_filename.lower().endswith(".xlsx"):
+        clean_filename = f"{clean_filename}.xlsx"
+
+    if wb is None:
+        wb = LearningWorkbook(
+            filename=clean_filename,
+            content_type=WORKBOOK_MIME_TYPE,
+            file_bytes=xlsx_bytes,
+            file_size=len(xlsx_bytes),
+            uploaded_by=actor.id,
+        )
+        db.add(wb)
+    else:
+        wb.filename = clean_filename
+        wb.content_type = WORKBOOK_MIME_TYPE
+        wb.file_bytes = xlsx_bytes
+        wb.file_size = len(xlsx_bytes)
+        wb.uploaded_by = actor.id
+    db.commit()
+    db.refresh(wb)
+    LifecycleRepository(db).add_audit_log(
+        actor_id=actor.id,
+        actor_email=actor.email,
+        entity_type="learning_workbook",
+        entity_id=str(wb.id),
+        action="grid_saved",
+        details=f"Edited spreadsheet grid: {wb.filename} ({len(sheets)} sheet(s), {wb.file_size} bytes)",
+    )
+    return get_workbook_grid(db)
 
 
 def ensure_curriculum_seeded(db: Session) -> None:
@@ -603,6 +682,69 @@ def delete_recipient(db: Session, *, recipient_id: int) -> None:
         raise NotFoundError(f"Recipient {recipient_id} not found.")
     db.delete(rec)
     db.commit()
+
+
+def bulk_import_recipients(
+    db: Session,
+    *,
+    recipients: list[dict],
+    actor: User,
+) -> dict:
+    """Upsert contacts extracted from the editable Excel grid without failing on duplicates."""
+    existing_map = {
+        r.email.strip().lower(): r for r in db.scalars(select(EmailRecipient)).all()
+    }
+    created = 0
+    updated = 0
+    skipped = 0
+    for item in recipients:
+        clean_email = str(item.get("email") or "").strip().lower()
+        clean_name = str(item.get("name") or "").strip()
+        rec_type = str(item.get("recipient_type") or "custom").strip() or "custom"
+        if not is_valid_email(clean_email):
+            skipped += 1
+            continue
+        existing = existing_map.get(clean_email)
+        if existing is None:
+            rec = EmailRecipient(
+                name=clean_name,
+                email=clean_email,
+                recipient_type=rec_type if rec_type in {"head", "intern", "custom"} else "custom",
+                is_active=True,
+            )
+            db.add(rec)
+            existing_map[clean_email] = rec
+            created += 1
+        else:
+            changed = False
+            if not existing.is_active:
+                existing.is_active = True
+                changed = True
+            if clean_name and not existing.name:
+                existing.name = clean_name
+                changed = True
+            if changed:
+                updated += 1
+            else:
+                skipped += 1
+    db.commit()
+    if created or updated:
+        LifecycleRepository(db).add_audit_log(
+            actor_id=actor.id,
+            actor_email=actor.email,
+            entity_type="email_recipient",
+            entity_id="bulk",
+            action="imported_from_sheet",
+            details=f"Imported recipients from sheet (created={created}, updated={updated}, skipped={skipped})",
+        )
+    listing = list_recipients(db)
+    return {
+        "created": created,
+        "updated": updated,
+        "skipped": skipped,
+        "saved_recipients": listing["saved_recipients"],
+        "eligible_interns": listing["eligible_interns"],
+    }
 
 
 def _format_week_date_range_for_export(
@@ -1110,7 +1252,7 @@ def dispatch_schedule_by_id(
             .where(LearningWeek.id == sched.week_id)
             .options(selectinload(LearningWeek.topics))
         )
-        if week is not None and len(week.topics) == 0:
+        if week is not None and sched.schedule_type == "weekly" and len(week.topics) == 0:
             sched.status = "skipped"
             sched.last_error = "Skipped: no content"
             sched.sent_at = None
@@ -1134,7 +1276,19 @@ def dispatch_schedule_by_id(
             return _serialize_schedule(db, sched)
 
     attachments: list[tuple[str, bytes, str]] = []
-    if week is not None and (attachment_names or week.week_number == 1):
+    if sched.attachment_bytes and (
+        sched.schedule_type == "custom"
+        or attachment_names == ["workbook"]
+        or (sched.attachment_filename and sched.attachment_filename in attachment_names and sched.week_id is None)
+    ):
+        attachments.append(
+            (
+                sched.attachment_filename or get_learning_attachment_filename(),
+                bytes(sched.attachment_bytes),
+                WORKBOOK_MIME_TYPE,
+            )
+        )
+    elif week is not None and (attachment_names or week.week_number == 1):
         att_name, att_bytes, att_mime = build_cumulative_attachment_file(
             db, week_number=week.week_number, batch_id=sched.batch_id
         )
@@ -1144,19 +1298,46 @@ def dispatch_schedule_by_id(
         db.commit()
         attachments.append((att_name, att_bytes, att_mime))
 
+    merge_ctx: dict = {}
+    if getattr(sched, "merge_context_json", None):
+        try:
+            merge_ctx = json.loads(sched.merge_context_json or "{}")
+        except Exception:
+            merge_ctx = {}
+    by_email_ctx: dict[str, dict[str, str]] = merge_ctx.get("by_email") or {}
+    fallback_ctx: dict[str, str] = merge_ctx.get("fallback") or {}
+    sheet_names_by_email: dict[str, str] = merge_ctx.get("names_by_email") or {}
+
     name_map = _lookup_recipient_names(db)
+    for k, v in sheet_names_by_email.items():
+        if v and k.lower() not in name_map:
+            name_map[k.lower()] = v
+
     sent_count = 0
     failed_count = 0
     errors: list[str] = []
 
     for email in recipients:
-        r_name = name_map.get(email.lower(), "Intern")
-        personalized_text = sched.body.replace("[Intern Name]", r_name)
+        norm_email = email.strip().lower()
+        r_name = name_map.get(norm_email, "Intern")
+        row_data = by_email_ctx.get(norm_email) or fallback_ctx
+        personalized_subject = render_template_with_context(
+            sched.subject,
+            recipient_name=r_name,
+            recipient_email=email,
+            row_data=row_data,
+        )
+        personalized_text = render_template_with_context(
+            sched.body,
+            recipient_name=r_name,
+            recipient_email=email,
+            row_data=row_data,
+        )
         body_html = _render_clean_email_html(personalized_text)
         try:
             send_res = gmail_adapter.send_email(
                 to_emails=[email],
-                subject=sched.subject,
+                subject=personalized_subject,
                 body_text=personalized_text,
                 body_html=body_html,
                 use_bcc=False,
@@ -1217,36 +1398,72 @@ def dispatch_schedule_by_id(
 def send_test_weekly_email(
     db: Session,
     *,
-    week_number: int,
+    week_number: int | None,
     actor: User,
     gmail_adapter: GmailAdapter,
     subject: str | None = None,
     body: str | None = None,
     batch_id: int | None = None,
+    attach_material: bool = True,
+    attachment_source: str | None = None,
+    preview_row_data: dict[str, str] | None = None,
+    sheet_columns: list[str] | None = None,
+    sheet_rows: list[dict[str, str]] | None = None,
 ) -> dict:
-    """Send an immediate test copy of a weekly email to the signed-in user."""
-    preview = preview_weekly_email(
-        db,
-        week_number=week_number,
-        batch_id=batch_id,
-        subject=subject,
-        body=body,
+    """Send an immediate test copy of a weekly or custom sheet email to the signed-in user."""
+    eff_source = attachment_source or ("weekly_cumulative" if week_number is not None else "workbook")
+    if week_number is not None and not (subject and body):
+        preview = preview_weekly_email(
+            db,
+            week_number=week_number,
+            batch_id=batch_id,
+            subject=subject,
+            body=body,
+        )
+        eff_subject = preview["subject"]
+        eff_body = preview["body"]
+    else:
+        eff_subject = (subject or "InternTrack Update").strip()
+        eff_body = body or ""
+
+    ctx_lookup = build_context_lookup_from_rows(sheet_columns or [], sheet_rows or [])
+    row_data = (
+        ctx_lookup.get(actor.email.strip().lower())
+        or preview_row_data
+        or (sheet_rows[0] if sheet_rows else {})
     )
-    personalized_text = preview["body"].replace("[Intern Name]", actor.name or "Intern Head")
+    resolved_subject = render_template_with_context(
+        eff_subject,
+        recipient_name=actor.name or "Intern Head",
+        recipient_email=actor.email,
+        row_data=row_data,
+    )
+    personalized_text = render_template_with_context(
+        eff_body,
+        recipient_name=actor.name or "Intern Head",
+        recipient_email=actor.email,
+        row_data=row_data,
+    )
     body_html = _render_clean_email_html(personalized_text)
     attachments: list[tuple[str, bytes, str]] = []
     att_name: str | None = None
     att_size: int | None = None
-    if preview["attachments"]:
-        att_name, att_bytes, att_mime = build_cumulative_attachment_file(
-            db, week_number=week_number, batch_id=batch_id
-        )
-        att_size = len(att_bytes)
-        attachments.append((att_name, att_bytes, att_mime))
+    if attach_material:
+        if week_number is not None and eff_source == "weekly_cumulative":
+            att_name, att_bytes, att_mime = build_cumulative_attachment_file(
+                db, week_number=week_number, batch_id=batch_id
+            )
+            att_size = len(att_bytes)
+            attachments.append((att_name, att_bytes, att_mime))
+        else:
+            wb = ensure_workbook_stored(db)
+            att_name = wb.filename
+            att_size = wb.file_size
+            attachments.append((att_name, bytes(wb.file_bytes), WORKBOOK_MIME_TYPE))
 
     res = gmail_adapter.send_email(
         to_emails=[actor.email],
-        subject=f"[TEST] {preview['subject']}",
+        subject=f"[TEST] {resolved_subject}",
         body_text=personalized_text,
         body_html=body_html,
         use_bcc=False,
@@ -1261,6 +1478,185 @@ def send_test_weekly_email(
         "attachment_filename": att_name,
         "attachment_size": att_size,
     }
+
+
+def preview_unified_email(
+    db: Session,
+    *,
+    week_number: int | None,
+    batch_id: int | None,
+    subject: str,
+    body: str,
+    recipient_emails: list[str],
+    preview_recipient_email: str | None,
+    preview_row_data: dict[str, str] | None,
+    sheet_columns: list[str],
+    sheet_rows: list[dict[str, str]],
+    attach_material: bool,
+    attachment_source: str,
+) -> dict:
+    """Resolve dynamic placeholders, HTML body, and live attachment info for the unified email studio."""
+    name_map = _lookup_recipient_names(db)
+    contacts = extract_contacts_from_sheet(sheet_columns, sheet_rows)
+    for c in contacts:
+        if c["name"] and c["email"] not in name_map:
+            name_map[c["email"]] = c["name"]
+
+    ctx_lookup = build_context_lookup_from_rows(sheet_columns, sheet_rows)
+    cleaned_emails = list(dict.fromkeys(e.strip().lower() for e in recipient_emails if e.strip()))
+    chosen_email = (preview_recipient_email or "").strip().lower() or (
+        cleaned_emails[0] if cleaned_emails else (contacts[0]["email"] if contacts else "")
+    )
+    chosen_name = name_map.get(chosen_email, "Intern" if chosen_email else "Preview Recipient")
+    row_data = (
+        ctx_lookup.get(chosen_email)
+        or preview_row_data
+        or (sheet_rows[0] if sheet_rows else {})
+    )
+
+    resolved_subject = render_template_with_context(
+        subject or (f"Week {week_number}" if week_number else "InternTrack Update"),
+        recipient_name=chosen_name,
+        recipient_email=chosen_email or "intern@example.com",
+        row_data=row_data,
+    )
+    resolved_body = render_template_with_context(
+        body,
+        recipient_name=chosen_name,
+        recipient_email=chosen_email or "intern@example.com",
+        row_data=row_data,
+    )
+    resolved_html = _render_clean_email_html(resolved_body)
+
+    att_filename: str | None = None
+    att_size: int | None = None
+    if attach_material:
+        if week_number is not None and attachment_source == "weekly_cumulative":
+            try:
+                fname, fbytes, _mime, _meta = build_cumulative_attachment_data(
+                    db, week_number=week_number, batch_id=batch_id
+                )
+                att_filename = fname
+                att_size = len(fbytes)
+            except NotFoundError:
+                att_filename = None
+                att_size = None
+        else:
+            wb = ensure_workbook_stored(db)
+            att_filename = wb.filename
+            att_size = wb.file_size
+
+    return {
+        "resolved_subject": resolved_subject,
+        "resolved_body": resolved_body,
+        "resolved_html": resolved_html,
+        "preview_recipient_name": chosen_name,
+        "preview_recipient_email": chosen_email,
+        "recipient_count": len(cleaned_emails),
+        "attachment_filename": att_filename,
+        "attachment_size": att_size,
+        "available_placeholders": extract_available_placeholders(sheet_columns),
+    }
+
+
+def send_or_schedule_unified_email(
+    db: Session,
+    *,
+    week_number: int | None,
+    batch_id: int | None,
+    subject: str,
+    body: str,
+    recipient_emails: list[str],
+    scheduled_for: datetime | None,
+    send_immediately: bool,
+    attach_material: bool,
+    attachment_source: str,
+    sheet_columns: list[str],
+    sheet_rows: list[dict[str, str]],
+    fallback_row_data: dict[str, str] | None,
+    actor: User,
+    gmail_adapter: GmailAdapter,
+) -> dict:
+    """Create and immediately dispatch or schedule a custom or weekly email from the unified workspace."""
+    ensure_curriculum_seeded(db)
+    cleaned_recipients = list(
+        dict.fromkeys(e.strip().lower() for e in recipient_emails if is_valid_email(e))
+    )
+    if not cleaned_recipients:
+        raise ValueError("At least one valid recipient email is required.")
+
+    week: LearningWeek | None = None
+    if week_number is not None:
+        week = db.scalar(select(LearningWeek).where(LearningWeek.week_number == week_number))
+        if week is None:
+            raise NotFoundError(f"Learning week {week_number} not found.")
+
+    use_weekly_cumulative = (
+        week is not None and attach_material and attachment_source == "weekly_cumulative"
+    )
+    schedule_type = "weekly" if (week is not None and attachment_source == "weekly_cumulative") else "custom"
+
+    contacts = extract_contacts_from_sheet(sheet_columns, sheet_rows)
+    merge_ctx = {
+        "by_email": build_context_lookup_from_rows(sheet_columns, sheet_rows),
+        "fallback": fallback_row_data or (sheet_rows[0] if sheet_rows else {}),
+        "names_by_email": {c["email"]: c["name"] for c in contacts},
+    }
+
+    att_filename: str | None = None
+    att_size: int | None = None
+    att_bytes: bytes | None = None
+    attachments_meta: list[str] = []
+
+    if attach_material:
+        if use_weekly_cumulative and week is not None:
+            att_filename = get_learning_attachment_filename()
+            attachments_meta = [att_filename]
+        else:
+            wb = ensure_workbook_stored(db)
+            att_filename = wb.filename
+            att_size = wb.file_size
+            att_bytes = bytes(wb.file_bytes)
+            attachments_meta = [att_filename]
+
+    eff_sched_dt = scheduled_for or datetime.now(timezone.utc)
+    if eff_sched_dt.tzinfo is None:
+        eff_sched_dt = eff_sched_dt.replace(tzinfo=timezone.utc)
+
+    sched = EmailSchedule(
+        schedule_type=schedule_type,
+        week_id=week.id if week else None,
+        batch_id=batch_id,
+        subject=subject.strip(),
+        body=body,
+        attachments_json=json.dumps(attachments_meta),
+        attachment_filename=att_filename,
+        attachment_size=att_size,
+        attachment_bytes=att_bytes,
+        merge_context_json=json.dumps(merge_ctx),
+        recipient_emails_json=json.dumps(cleaned_recipients),
+        scheduled_for=eff_sched_dt,
+        status="scheduled",
+        created_by=actor.id,
+    )
+    db.add(sched)
+    db.commit()
+    db.refresh(sched)
+
+    LifecycleRepository(db).add_audit_log(
+        actor_id=actor.id,
+        actor_email=actor.email,
+        entity_type="email_schedule",
+        entity_id=str(sched.id),
+        action="scheduled" if not send_immediately else "queued_immediate",
+        details=f"Unified {schedule_type} email #{sched.id} ({len(cleaned_recipients)} recipients)",
+    )
+
+    if send_immediately:
+        return dispatch_schedule_by_id(
+            db, schedule_id=sched.id, gmail_adapter=gmail_adapter, actor=actor
+        )
+    return _serialize_schedule(db, sched)
 
 
 def dispatch_due_email_schedules(

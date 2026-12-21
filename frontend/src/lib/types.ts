@@ -421,6 +421,47 @@ export interface EmailRecipient {
   created_at: string;
 }
 
+export interface WorkbookGridContact {
+  name: string;
+  email: string;
+  row_index: number;
+}
+
+export interface WorkbookGridSheet {
+  name: string;
+  columns: string[];
+  rows: Record<string, string>[];
+  email_columns: string[];
+  detected_contacts: WorkbookGridContact[];
+  placeholders: string[];
+}
+
+export interface WorkbookGridResponse {
+  id: number;
+  filename: string;
+  file_size: number;
+  updated_at: string;
+  parsed_from_file: boolean;
+  external_source_status?: {
+    configured: boolean;
+    available: boolean;
+    status_message: string;
+  } | null;
+  sheets: WorkbookGridSheet[];
+}
+
+export interface UnifiedEmailPreviewResponse {
+  resolved_subject: string;
+  resolved_body: string;
+  resolved_html: string;
+  preview_recipient_name: string;
+  preview_recipient_email: string;
+  recipient_count: number;
+  attachment_filename: string | null;
+  attachment_size: number | null;
+  available_placeholders: string[];
+}
+
 export interface UseCaseItem {
   id: number;
   seq?: number;

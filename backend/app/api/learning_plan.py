@@ -9,6 +9,7 @@ from app.api.deps import get_gmail_adapter, require_head
 from app.database import get_db
 from app.models.user import User
 from app.schemas.learning_plan import (
+    BulkRecipientImportRequest,
     CalendarRecalculateRequest,
     EmailPreviewRequest,
     EmailRecipientCreate,
@@ -21,6 +22,8 @@ from app.schemas.learning_plan import (
     LearningWeekDetail,
     LearningWeekSummary,
     LearningWeekUpdate,
+    UnifiedEmailPreviewRequest,
+    UnifiedEmailSendRequest,
     UseCaseConfirmRequest,
     UseCaseCreateRequest,
     UseCaseGenerateRequest,
@@ -29,6 +32,7 @@ from app.schemas.learning_plan import (
     UseCaseShuffleRequest,
     UseCaseTemplateUpdateRequest,
     UseCaseUpdateRequest,
+    WorkbookGridSaveRequest,
     WorkbookUploadRequest,
 )
 from app.services import learning_plan_service, use_case_service
@@ -80,6 +84,28 @@ def replace_workbook_file(
         filename=body.filename,
         content_type=body.content_type,
         file_bytes=content,
+        actor=actor,
+    )
+
+
+@router.get("/workbook/grid")
+def get_workbook_grid(
+    _: User = Depends(require_head),
+    db: Session = Depends(get_db),
+):
+    return learning_plan_service.get_workbook_grid(db)
+
+
+@router.put("/workbook/grid")
+def save_workbook_grid(
+    body: WorkbookGridSaveRequest,
+    actor: User = Depends(require_head),
+    db: Session = Depends(get_db),
+):
+    return learning_plan_service.save_workbook_grid(
+        db,
+        sheets=[s.model_dump() for s in body.sheets],
+        filename=body.filename,
         actor=actor,
     )
 
@@ -221,6 +247,19 @@ def delete_recipient(
     learning_plan_service.delete_recipient(db, recipient_id=recipient_id)
 
 
+@router.post("/recipients/import-sheet")
+def import_recipients_from_sheet(
+    body: BulkRecipientImportRequest,
+    actor: User = Depends(require_head),
+    db: Session = Depends(get_db),
+):
+    return learning_plan_service.bulk_import_recipients(
+        db,
+        recipients=[r.model_dump() for r in body.recipients],
+        actor=actor,
+    )
+
+
 @router.post("/emails/preview")
 def preview_weekly_email(
     body: EmailPreviewRequest,
@@ -235,6 +274,54 @@ def preview_weekly_email(
         subject=body.subject,
         body=body.body,
         attach_material=body.attach_material,
+    )
+
+
+@router.post("/emails/unified-preview")
+def preview_unified_email(
+    body: UnifiedEmailPreviewRequest,
+    _: User = Depends(require_head),
+    db: Session = Depends(get_db),
+):
+    return learning_plan_service.preview_unified_email(
+        db,
+        week_number=body.week_number,
+        batch_id=body.batch_id,
+        subject=body.subject,
+        body=body.body,
+        recipient_emails=body.recipient_emails,
+        preview_recipient_email=body.preview_recipient_email,
+        preview_row_data=body.preview_row_data,
+        sheet_columns=body.sheet_columns,
+        sheet_rows=body.sheet_rows,
+        attach_material=body.attach_material,
+        attachment_source=body.attachment_source,
+    )
+
+
+@router.post("/emails/unified-send", response_model=EmailScheduleResponse, status_code=status.HTTP_201_CREATED)
+def send_or_schedule_unified_email(
+    body: UnifiedEmailSendRequest,
+    actor: User = Depends(require_head),
+    db: Session = Depends(get_db),
+    gmail_adapter: GmailAdapter = Depends(get_gmail_adapter),
+):
+    return learning_plan_service.send_or_schedule_unified_email(
+        db,
+        week_number=body.week_number,
+        batch_id=body.batch_id,
+        subject=body.subject,
+        body=body.body,
+        recipient_emails=body.recipient_emails,
+        scheduled_for=body.scheduled_for,
+        send_immediately=body.send_immediately,
+        attach_material=body.attach_material,
+        attachment_source=body.attachment_source,
+        sheet_columns=body.sheet_columns,
+        sheet_rows=body.sheet_rows,
+        fallback_row_data=body.fallback_row_data,
+        actor=actor,
+        gmail_adapter=gmail_adapter,
     )
 
 
@@ -253,6 +340,11 @@ def send_test_weekly_email(
         subject=body.subject,
         body=body.body,
         batch_id=body.batch_id,
+        attach_material=body.attach_material,
+        attachment_source=body.attachment_source,
+        preview_row_data=body.preview_row_data,
+        sheet_columns=body.sheet_columns,
+        sheet_rows=body.sheet_rows,
     )
 
 
@@ -310,6 +402,17 @@ def send_schedule_now(
 ):
     return learning_plan_service.dispatch_schedule_by_id(
         db, schedule_id=schedule_id, gmail_adapter=gmail_adapter, actor=actor
+    )
+
+
+@router.post("/emails/schedules/{schedule_id}/cancel", response_model=EmailScheduleResponse)
+def cancel_email_schedule(
+    schedule_id: int,
+    actor: User = Depends(require_head),
+    db: Session = Depends(get_db),
+):
+    return learning_plan_service.update_email_schedule(
+        db, schedule_id=schedule_id, actor=actor, status="cancelled"
     )
 
 

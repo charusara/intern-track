@@ -1,366 +1,148 @@
-import {
-  AlertCircle,
-  AlertTriangle,
-  BookOpen,
-  Calendar,
-  CalendarCheck,
-  CalendarPlus,
-  Check,
-  CheckCircle2,
-  Download,
-  Edit3,
-  ExternalLink,
-  FileSpreadsheet,
-  Layers,
-  Mail,
-  Paperclip,
-  Plus,
-  RefreshCw,
-  Search,
-  Send,
-  Shuffle,
-  SkipForward,
-  Upload,
-  X,
-} from "lucide-react";
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import { BookOpen, Mail } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useConfirm } from "../../components/ConfirmDialog";
-import { DataTable } from "../../components/DataTable";
-import { FormField } from "../../components/FormField";
-import { Modal } from "../../components/Modal";
-import { StatusBadge, type BadgeVariant } from "../../components/StatusBadge";
-import { Select } from "../../components/Select";
-import { Chip, PageHeader, RankBadge, SegmentedControl } from "../../components/ui";
-import { formatFileSize } from "../../lib/format";
-import {
-  ApiError,
-  api,
-  downloadScheduleAttachment,
-  downloadUseCasesCsv,
-  downloadWeekAttachment,
-  downloadWorkbookFile,
-  formatIstDateTime,
-} from "../../lib/api";
+import { PageHeader, SegmentedControl } from "../../components/ui";
+import { ApiError, api, downloadWeekAttachment, downloadWorkbookFile } from "../../lib/api";
 import type {
   Batch,
-  CumulativeAttachmentPreview,
   EmailRecipient,
   EmailSchedule,
-  LearningWeekDetail,
   LearningWeekSummary,
-  UseCaseAssignmentItem,
-  UseCaseItem,
-  WorkbookFileInfo,
+  WorkbookGridResponse,
+  WorkbookGridSheet,
 } from "../../lib/types";
+import { EmailComposerPreviewPanel } from "./EmailComposerPreviewPanel";
+import { RecipientManagerPanel } from "./RecipientManagerPanel";
+import { UseCasesSection } from "./UseCasesSection";
+import { WorkbookSheetEditor } from "./WorkbookSheetEditor";
+import { extractSheetContacts, toIstInputDateTime } from "./emailMergeUtils";
 
-type TechType = "Excel" | "SQL" | "Python";
-const TECHNOLOGIES: TechType[] = ["Excel", "SQL", "Python"];
-
-const UNIFIED_TECH_STYLE = {
-  headerBg: "bg-ice/60 border-ice-border",
-  border: "border-border-subtle",
-  rowTint: "odd:bg-surface even:bg-surface-subtle",
-  pillActive: "bg-sapphire text-white shadow-sm",
-  badge: "info" as BadgeVariant,
-};
-
-const TECH_STYLE: Record<
-  TechType,
-  { headerBg: string; border: string; rowTint: string; pillActive: string; badge: BadgeVariant }
-> = {
-  Excel: UNIFIED_TECH_STYLE,
-  SQL: UNIFIED_TECH_STYLE,
-  Python: UNIFIED_TECH_STYLE,
-};
-
-function renderEmailStatusBadge(status: string, reason?: string) {
-  switch (status) {
-    case "sent":
-      return (
-        <StatusBadge
-          label="Sent"
-          variant="success"
-          icon={<CheckCircle2 className="h-3 w-3 shrink-0" aria-hidden="true" />}
-        />
-      );
-    case "scheduled":
-      return (
-        <StatusBadge
-          label="Scheduled"
-          variant="info"
-          icon={<CalendarCheck className="h-3 w-3 shrink-0" aria-hidden="true" />}
-        />
-      );
-    case "skipped":
-      return (
-        <StatusBadge
-          label={reason ? `Skipped: ${reason}` : "Skipped"}
-          variant="neutral"
-          icon={<SkipForward className="h-3 w-3 shrink-0" aria-hidden="true" />}
-        />
-      );
-    case "failed":
-      return (
-        <StatusBadge
-          label="Failed"
-          variant="danger"
-          icon={<AlertCircle className="h-3 w-3 shrink-0" aria-hidden="true" />}
-        />
-      );
-    case "processing":
-      return <StatusBadge label="Processing" variant="warning" />;
-    default:
-      return (
-        <StatusBadge
-          label="Not scheduled"
-          variant="neutral"
-          icon={<CalendarPlus className="h-3 w-3 shrink-0" aria-hidden="true" />}
-        />
-      );
-  }
-}
-
-function toIstInputDateTime(iso: string): { date: string; time: string } {
-  const d = new Date(iso);
-  const parts = new Intl.DateTimeFormat("en-CA", {
-    timeZone: "Asia/Kolkata",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-    hour12: false,
-  }).formatToParts(d);
-  const map = Object.fromEntries(parts.map((p) => [p.type, p.value]));
+function buildCustomStarterEmail(sheet?: WorkbookGridSheet): { subject: string; body: string } {
+  const firstDataCol = sheet?.columns.find(
+    (c) => !["email", "e-mail", "mail", "name", "full name"].includes(c.trim().toLowerCase())
+  );
+  const subjectToken = firstDataCol ? `{{${firstDataCol}}}` : "{{Name}}";
   return {
-    date: `${map.year}-${map.month}-${map.day}`,
-    time: `${map.hour}:${map.minute}`,
+    subject: `InternTrack Update: ${subjectToken}`,
+    body:
+      "Hi [Intern Name],\n\n" +
+      "Please review your latest curriculum details and the attached Excel workbook.\n\n" +
+      "Best regards,\nInternTrack Team",
   };
-}
-
-function extractDomain(url: string): string {
-  try {
-    return new URL(url).hostname.replace(/^www\./, "");
-  } catch {
-    return url;
-  }
 }
 
 export function LearningCommunicationsPage() {
   const confirm = useConfirm();
-  const [mainTab, setMainTab] = useState<"weekly" | "use-cases">("weekly");
-  const [ucStep, setUcStep] = useState<1 | 2 | 3>(1);
+  const [mainTab, setMainTab] = useState<"workspace" | "use-cases">("workspace");
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
 
-  // Batches & Weekly Plan state
+  // Batches & Curriculum Schedule state
   const [batches, setBatches] = useState<Batch[]>([]);
-  const [planBatchId, setPlanBatchId] = useState<string>("");
+  const [selectedBatchId, setSelectedBatchId] = useState<string>("");
   const [batchStartDate, setBatchStartDate] = useState("");
   const [weeks, setWeeks] = useState<LearningWeekSummary[]>([]);
-  const [loadingWeeks, setLoadingWeeks] = useState(false);
-  const [workbookInfo, setWorkbookInfo] = useState<WorkbookFileInfo | null>(null);
-  const [uploadingWb, setUploadingWb] = useState(false);
-  const wbFileInputRef = useRef<HTMLInputElement | null>(null);
+  const [updatingCalendar, setUpdatingCalendar] = useState(false);
 
-  // Week Configuration Modal state (Topics | Schedule | Recipients | Attachment)
-  const [weekModalOpen, setWeekModalOpen] = useState(false);
-  const [weekModalTab, setWeekModalTab] = useState<"topics" | "schedule" | "recipients" | "attachment">("topics");
-  const [weekDetail, setWeekDetail] = useState<LearningWeekDetail | null>(null);
-  const [attachmentPreview, setAttachmentPreview] = useState<CumulativeAttachmentPreview | null>(null);
+  // Unified Editable Excel Workbook state
+  const [workbookFilename, setWorkbookFilename] = useState("Learning_Material.xlsx");
+  const [workbookSize, setWorkbookSize] = useState(0);
+  const [externalSourceNotice, setExternalSourceNotice] = useState<string | null>(null);
+  const [sheets, setSheets] = useState<WorkbookGridSheet[]>([]);
+  const [activeSheetIndex, setActiveSheetIndex] = useState(0);
+  const [previewRowIndex, setPreviewRowIndex] = useState(0);
+  const [workbookDirty, setWorkbookDirty] = useState(false);
+  const [savingWorkbook, setSavingWorkbook] = useState(false);
+  const [uploadingWorkbook, setUploadingWorkbook] = useState(false);
+
+  // Recipients & Queue state
   const [eligibleInterns, setEligibleInterns] = useState<
     { id: number; name: string; email: string; batch_id: number | null; batch_name: string | null }[]
   >([]);
   const [savedRecipients, setSavedRecipients] = useState<EmailRecipient[]>([]);
   const [selectedEmails, setSelectedEmails] = useState<string[]>([]);
-  const [recipientSearch, setRecipientSearch] = useState("");
-  const [extraEmailInput, setExtraEmailInput] = useState("");
-  const [emailSubject, setEmailSubject] = useState("");
-  const [emailBody, setEmailBody] = useState("");
-  const [attachWorkbook, setAttachWorkbook] = useState(false);
-  const [schedDate, setSchedDate] = useState("");
-  const [schedTime, setSchedTime] = useState("09:00");
-  const [activeSchedule, setActiveSchedule] = useState<EmailSchedule | null>(null);
+  const [previewRecipientEmail, setPreviewRecipientEmail] = useState("");
+  const [importingContacts, setImportingContacts] = useState(false);
+  const [schedules, setSchedules] = useState<EmailSchedule[]>([]);
+
+  // Composer & Sending Configuration state
+  const [campaignMode, setCampaignMode] = useState<"custom" | "week">("custom");
+  const [selectedWeekNumber, setSelectedWeekNumber] = useState("1");
+  const [subject, setSubject] = useState("InternTrack Update: {{Name}}");
+  const [body, setBody] = useState(
+    "Hi [Intern Name],\n\nPlease review your latest curriculum details and the attached Excel workbook.\n\nBest regards,\nInternTrack Team"
+  );
+  const [attachMaterial, setAttachMaterial] = useState(true);
+  const [attachmentSource, setAttachmentSource] = useState<"workbook" | "weekly_cumulative">("workbook");
+  const [sendTiming, setSendTiming] = useState<"now" | "schedule">("now");
+  const [schedDate, setSchedDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [schedTime, setSchedTime] = useState("09:30");
+  const [sending, setSending] = useState(false);
   const [sendingTest, setSendingTest] = useState(false);
-  const [savingWeekEmail, setSavingWeekEmail] = useState(false);
+  const [lastSendResult, setLastSendResult] = useState<EmailSchedule | null>(null);
 
-  // Use Cases state
-  const [ucBatchId, setUcBatchId] = useState<string>("");
-  const [ucTech, setUcTech] = useState<TechType>("Excel");
-  const [ucEligibleCount, setUcEligibleCount] = useState(0);
-  const [useCases, setUseCases] = useState<UseCaseItem[]>([]);
-  const [ucAssignments, setUcAssignments] = useState<UseCaseAssignmentItem[]>([]);
-  const [shuffleDrafts, setShuffleDrafts] = useState<
-    {
-      intern_id: number;
-      intern_code: string | null;
-      intern_name: string;
-      use_case_id: number;
-      source: "shuffled" | "edited";
-    }[]
-  >([]);
-  const [spareUseCases, setSpareUseCases] = useState<{ id: number; code: string; title: string }[]>([]);
-  const [shuffleWarning, setShuffleWarning] = useState<string | null>(null);
+  const focusedFieldRef = useRef<"subject" | "body">("body");
+  const subjectInputRef = useRef<HTMLInputElement>(null);
+  const bodyTextareaRef = useRef<HTMLTextAreaElement>(null);
 
-  const [ucModalOpen, setUcModalOpen] = useState(false);
-  const [editingUc, setEditingUc] = useState<UseCaseItem | null>(null);
-  const [ucFormTitle, setUcFormTitle] = useState("");
-  const [ucFormTech, setUcFormTech] = useState<TechType>("Excel");
-  const [ucFormRequirements, setUcFormRequirements] = useState("");
-  const [ucFormProblem, setUcFormProblem] = useState("");
+  const activeSheet = sheets[activeSheetIndex] ?? sheets[0];
+  const sheetContacts = useMemo(
+    () => (activeSheet ? extractSheetContacts(activeSheet.columns, activeSheet.rows) : []),
+    [activeSheet]
+  );
 
-  const [ucEmailModalOpen, setUcEmailModalOpen] = useState(false);
-  const [ucEmailPreviews, setUcEmailPreviews] = useState<
-    {
-      intern_id: number;
-      intern_name: string;
-      intern_email: string;
-      use_case_code: string;
-      use_case_title: string;
-      subject: string;
-      body: string;
-    }[]
-  >([]);
+  const recipientNamesByEmail = useMemo(() => {
+    const map: Record<string, string> = {};
+    for (const c of sheetContacts) {
+      map[c.email.toLowerCase()] = c.name;
+    }
+    for (const r of savedRecipients) {
+      if (r.name) map[r.email.trim().toLowerCase()] = r.name;
+    }
+    for (const intern of eligibleInterns) {
+      map[intern.email.trim().toLowerCase()] = intern.name;
+    }
+    return map;
+  }, [sheetContacts, savedRecipients, eligibleInterns]);
 
-  async function loadBatchesAndWeeks(selectedBatchId = planBatchId) {
-    setLoadingWeeks(true);
+  async function refreshRecipientsAndSchedules() {
+    const [recRes, schedRes] = await Promise.all([
+      api.get<{
+        saved_recipients: EmailRecipient[];
+        eligible_interns: {
+          id: number;
+          name: string;
+          email: string;
+          batch_id: number | null;
+          batch_name: string | null;
+        }[];
+      }>("/learning-plan/recipients"),
+      api.get<EmailSchedule[]>("/learning-plan/emails/schedules"),
+    ]);
+    setSavedRecipients(recRes.saved_recipients);
+    setEligibleInterns(recRes.eligible_interns);
+    setSchedules(schedRes);
+    return recRes;
+  }
+
+  async function loadWorkspace(preferredBatchId = selectedBatchId, initialLoad = false) {
+    if (initialLoad) setLoading(true);
     setError(null);
     try {
       const bList = await api.get<Batch[]>("/people/batches?include_inactive=false");
       setBatches(bList);
-      const effectiveId = selectedBatchId || (bList[0] ? String(bList[0].id) : "");
-      if (effectiveId && !selectedBatchId) {
-        setPlanBatchId(effectiveId);
+      const effBatchId = preferredBatchId || (bList[0] ? String(bList[0].id) : "");
+      if (effBatchId && !preferredBatchId) {
+        setSelectedBatchId(effBatchId);
       }
-      if (!ucBatchId && effectiveId) {
-        setUcBatchId(effectiveId);
-      }
-      const chosenBatch = bList.find((b) => String(b.id) === effectiveId) || bList[0];
-      if (chosenBatch?.start_date) {
-        setBatchStartDate(chosenBatch.start_date);
-      }
+      const chosenBatch = bList.find((b) => String(b.id) === effBatchId) || bList[0];
+      if (chosenBatch?.start_date) setBatchStartDate(chosenBatch.start_date);
 
-      const qs = effectiveId ? `?batch_id=${encodeURIComponent(effectiveId)}` : "";
-      const [wList, wbMeta] = await Promise.all([
+      const qs = effBatchId ? `?batch_id=${encodeURIComponent(effBatchId)}` : "";
+      const [wList, gridRes, recRes, schedList] = await Promise.all([
         api.get<LearningWeekSummary[]>(`/learning-plan/weeks${qs}`),
-        api.get<WorkbookFileInfo>("/learning-plan/workbook").catch(() => null),
-      ]);
-      setWeeks(wList);
-      if (wbMeta) setWorkbookInfo(wbMeta);
-    } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Unable to load learning plan.");
-    } finally {
-      setLoadingWeeks(false);
-    }
-  }
-
-  async function loadUseCases(batchVal = ucBatchId, tech = ucTech) {
-    const params = new URLSearchParams({ technology: tech });
-    if (batchVal) params.set("batch_id", batchVal);
-    const res = await api.get<{
-      eligible_interns_count: number;
-      use_cases: UseCaseItem[];
-      assignments: UseCaseAssignmentItem[];
-    }>(`/learning-plan/use-cases?${params.toString()}`);
-    setUcEligibleCount(res.eligible_interns_count);
-    setUseCases(res.use_cases);
-    setUcAssignments(res.assignments);
-    setShuffleDrafts([]);
-    setSpareUseCases([]);
-    setShuffleWarning(null);
-  }
-
-  useEffect(() => {
-    loadBatchesAndWeeks("");
-  }, []);
-
-  useEffect(() => {
-    if (planBatchId) {
-      const chosen = batches.find((b) => String(b.id) === planBatchId);
-      if (chosen?.start_date) setBatchStartDate(chosen.start_date);
-      loadBatchesAndWeeks(planBatchId);
-    }
-  }, [planBatchId]);
-
-  useEffect(() => {
-    if (mainTab === "use-cases") {
-      loadUseCases().catch((e) => setError(e instanceof ApiError ? e.message : e.message));
-    }
-  }, [mainTab, ucBatchId, ucTech]);
-
-  async function handleUpdateBatchCalendar(e: React.FormEvent) {
-    e.preventDefault();
-    if (!batchStartDate) return;
-    await confirm({
-      title: "Update batch start date?",
-      description: `Recalculates weekly dates and un-sent email schedules starting ${batchStartDate}.`,
-      confirmLabel: "Update schedule",
-      successMessage: "Batch start date & weekly schedule updated.",
-      onConfirm: async () => {
-        const updated = await api.post<LearningWeekSummary[]>(
-          "/learning-plan/calendar/recalculate",
-          {
-            batch_id: planBatchId ? Number(planBatchId) : null,
-            batch_start_date: batchStartDate,
-          }
-        );
-        setWeeks(updated);
-        setNotice("Batch start date & weekly schedule updated.");
-        await loadBatchesAndWeeks(planBatchId);
-      },
-    });
-  }
-
-  async function handleWorkbookUpload(e: React.ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    const confirmed = await confirm({
-      title: `Replace workbook with "${file.name}"?`,
-      description: "Replaces the Week 1 Excel attachment stored in the database.",
-      confirmLabel: "Replace workbook",
-    });
-    if (!confirmed) {
-      if (wbFileInputRef.current) wbFileInputRef.current.value = "";
-      return;
-    }
-    setUploadingWb(true);
-    setError(null);
-    setNotice(null);
-    try {
-      const buf = await file.arrayBuffer();
-      const bytes = new Uint8Array(buf);
-      let binary = "";
-      for (let i = 0; i < bytes.byteLength; i++) {
-        binary += String.fromCharCode(bytes[i]);
-      }
-      const b64 = btoa(binary);
-      const res = await api.post<WorkbookFileInfo>("/learning-plan/workbook", {
-        filename: file.name,
-        content_type:
-          file.type || "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-        content_base64: b64,
-      });
-      setWorkbookInfo(res);
-      setNotice(`Workbook replaced: ${res.filename}`);
-    } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Failed to upload workbook.");
-    } finally {
-      setUploadingWb(false);
-      if (wbFileInputRef.current) wbFileInputRef.current.value = "";
-    }
-  }
-
-  async function openWeekModal(weekNumber: number, defaultTab: "topics" | "schedule" | "recipients" | "attachment" = "topics") {
-    setError(null);
-    setNotice(null);
-    setRecipientSearch("");
-    setExtraEmailInput("");
-    setWeekModalTab(defaultTab);
-    try {
-      const batchNum = planBatchId ? Number(planBatchId) : null;
-      const previewQs = batchNum !== null ? `?batch_id=${batchNum}` : "";
-      const [detail, recRes, preview, attPreview] = await Promise.all([
-        api.get<LearningWeekDetail>(`/learning-plan/weeks/${weekNumber}`),
+        api.get<WorkbookGridResponse>("/learning-plan/workbook/grid"),
         api.get<{
           saved_recipients: EmailRecipient[];
           eligible_interns: {
@@ -371,140 +153,300 @@ export function LearningCommunicationsPage() {
             batch_name: string | null;
           }[];
         }>("/learning-plan/recipients"),
-        api.post<{
-          subject: string;
-          body: string;
-          recipient_emails: string[];
-          attachments: string[];
-          default_scheduled_for: string;
-        }>("/learning-plan/emails/preview", {
-          week_number: weekNumber,
-          batch_id: batchNum,
-        }),
-        api.get<CumulativeAttachmentPreview>(
-          `/learning-plan/weeks/${weekNumber}/attachment/preview${previewQs}`
-        ),
+        api.get<EmailSchedule[]>("/learning-plan/emails/schedules"),
       ]);
 
-      setWeekDetail(detail);
-      setAttachmentPreview(attPreview);
+      setWeeks(wList);
+      if (wList.length > 0 && initialLoad) {
+        setSelectedWeekNumber(String(wList[0].week_number));
+      }
+      setWorkbookFilename(gridRes.filename);
+      setWorkbookSize(gridRes.file_size);
+      setSheets(gridRes.sheets);
+      setWorkbookDirty(false);
+      if (gridRes.external_source_status && !gridRes.external_source_status.available) {
+        setExternalSourceNotice(gridRes.external_source_status.status_message);
+      } else {
+        setExternalSourceNotice(null);
+      }
+
       setSavedRecipients(recRes.saved_recipients);
       setEligibleInterns(recRes.eligible_interns);
+      setSchedules(schedList);
 
-      const latest = detail.schedules[0] || null;
-      setActiveSchedule(latest);
-      if (latest && latest.status !== "sent") {
-        setEmailSubject(latest.subject);
-        setEmailBody(latest.body);
-        setSelectedEmails(latest.recipient_emails);
-        setAttachWorkbook(latest.attachments.length > 0);
-        const dt = toIstInputDateTime(latest.scheduled_for);
-        setSchedDate(dt.date);
-        setSchedTime(dt.time);
-      } else {
-        setEmailSubject(preview.subject);
-        setEmailBody(preview.body);
-        setSelectedEmails(preview.recipient_emails);
-        setAttachWorkbook(preview.attachments.length > 0);
-        const dt = toIstInputDateTime(preview.default_scheduled_for);
-        setSchedDate(dt.date);
-        setSchedTime(dt.time);
+      if (initialLoad) {
+        const contactSheetIdx = gridRes.sheets.findIndex((s) => s.email_columns.length > 0);
+        const startSheetIdx = contactSheetIdx >= 0 ? contactSheetIdx : 0;
+        setActiveSheetIndex(startSheetIdx);
+
+        const batchNum = effBatchId ? Number(effBatchId) : null;
+        const batchEmails = recRes.eligible_interns
+          .filter((i) => batchNum === null || i.batch_id === batchNum)
+          .map((i) => i.email.trim().toLowerCase());
+        const sheetEmails =
+          gridRes.sheets[startSheetIdx]?.detected_contacts.map((c) => c.email.toLowerCase()) || [];
+        const starterEmails = batchEmails.length > 0 ? batchEmails : sheetEmails;
+        setSelectedEmails(Array.from(new Set(starterEmails)));
+        if (starterEmails.length > 0) {
+          setPreviewRecipientEmail(starterEmails[0]);
+        }
+
+        const starterTemplate = buildCustomStarterEmail(gridRes.sheets[startSheetIdx]);
+        setSubject(starterTemplate.subject);
+        setBody(starterTemplate.body);
       }
-      setWeekModalOpen(true);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Failed to load week email settings.");
+      setError(err instanceof ApiError ? err.message : "Unable to load email workspace.");
+    } finally {
+      if (initialLoad) setLoading(false);
     }
   }
 
-  async function handleSaveWeekSchedule(sendNow = false) {
-    if (!weekDetail) return;
-    const isEdit = !!(activeSchedule && activeSchedule.status !== "sent");
-    const scheduledIso = `${schedDate}T${schedTime}:00+05:30`;
-    const atts = attachWorkbook
-      ? [attachmentPreview?.filename || "Learning_Material.xlsx"]
-      : [];
+  useEffect(() => {
+    loadWorkspace("", true);
+  }, []);
 
+  async function applyWeekTemplate(weekNumStr: string, batchIdStr = selectedBatchId) {
+    const wk = Number(weekNumStr);
+    if (!wk) return;
+    setError(null);
+    try {
+      const batchNum = batchIdStr ? Number(batchIdStr) : null;
+      const preview = await api.post<{
+        subject: string;
+        body: string;
+        recipient_emails: string[];
+        attachments: string[];
+        default_scheduled_for: string;
+      }>("/learning-plan/emails/preview", {
+        week_number: wk,
+        batch_id: batchNum,
+      });
+      setSubject(preview.subject);
+      setBody(preview.body);
+      if (preview.recipient_emails.length > 0) {
+        setSelectedEmails(preview.recipient_emails);
+        setPreviewRecipientEmail(preview.recipient_emails[0]);
+      }
+      setAttachMaterial(preview.attachments.length > 0);
+      setAttachmentSource("weekly_cumulative");
+      const dt = toIstInputDateTime(preview.default_scheduled_for);
+      setSchedDate(dt.date);
+      setSchedTime(dt.time);
+      setNotice(`Loaded Week ${wk} email template and batch recipients.`);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Failed to load week template.");
+    }
+  }
+
+  async function handleBatchChange(nextBatchId: string) {
+    setSelectedBatchId(nextBatchId);
+    const chosen = batches.find((b) => String(b.id) === nextBatchId);
+    if (chosen?.start_date) setBatchStartDate(chosen.start_date);
+    await loadWorkspace(nextBatchId, false);
+    if (campaignMode === "week") {
+      await applyWeekTemplate(selectedWeekNumber, nextBatchId);
+    } else {
+      const batchNum = nextBatchId ? Number(nextBatchId) : null;
+      const batchEmails = eligibleInterns
+        .filter((i) => batchNum === null || i.batch_id === batchNum)
+        .map((i) => i.email.trim().toLowerCase());
+      if (batchEmails.length > 0) {
+        setSelectedEmails(Array.from(new Set(batchEmails)));
+        setPreviewRecipientEmail(batchEmails[0]);
+      }
+    }
+  }
+
+  async function handleApplyBatchStartDate() {
+    if (!batchStartDate) return;
     await confirm({
-      title: sendNow
-        ? `Send Week ${weekDetail.week_number} email now?`
-        : isEdit
-        ? `Update Week ${weekDetail.week_number} email schedule?`
-        : `Schedule Week ${weekDetail.week_number} email?`,
-      description: sendNow
-        ? `Sends "${emailSubject}" immediately to ${selectedEmails.length} recipient(s).`
-        : `Schedules "${emailSubject}" for ${schedDate} ${schedTime} IST to ${selectedEmails.length} recipient(s).`,
-      confirmLabel: sendNow ? "Send now" : isEdit ? "Update & schedule" : "Schedule email",
-      successMessage: sendNow
-        ? `Week ${weekDetail.week_number} email dispatched.`
-        : `Week ${weekDetail.week_number} schedule saved.`,
+      title: "Update batch start date?",
+      description: `Recalculates weekly dates starting ${batchStartDate}.`,
+      confirmLabel: "Update dates",
       onConfirm: async () => {
-        setSavingWeekEmail(true);
+        setUpdatingCalendar(true);
         try {
-          if (activeSchedule && activeSchedule.status !== "sent") {
-            await api.patch(`/learning-plan/emails/schedules/${activeSchedule.id}`, {
-              subject: emailSubject,
-              body: emailBody,
-              recipient_emails: selectedEmails,
-              scheduled_for: scheduledIso,
-              attachments: atts,
-            });
-            if (sendNow) {
-              await api.post(`/learning-plan/emails/schedules/${activeSchedule.id}/send-now`);
+          const updated = await api.post<LearningWeekSummary[]>(
+            "/learning-plan/calendar/recalculate",
+            {
+              batch_id: selectedBatchId ? Number(selectedBatchId) : null,
+              batch_start_date: batchStartDate,
             }
-          } else {
-            await api.post("/learning-plan/emails/schedules", {
-              week_number: weekDetail.week_number,
-              batch_id: planBatchId ? Number(planBatchId) : null,
-              subject: emailSubject,
-              body: emailBody,
-              recipient_emails: selectedEmails,
-              scheduled_for: scheduledIso,
-              attachments: atts,
-              send_immediately: sendNow,
-            });
-          }
-          setNotice(
-            sendNow
-              ? `Week ${weekDetail.week_number} email dispatched.`
-              : `Week ${weekDetail.week_number} email schedule saved.`
           );
-          setWeekModalOpen(false);
-          await loadBatchesAndWeeks(planBatchId);
+          setWeeks(updated);
+          setNotice("Batch start date & weekly schedule recalculated.");
         } finally {
-          setSavingWeekEmail(false);
+          setUpdatingCalendar(false);
         }
       },
     });
   }
 
-  async function handleCancelSchedule(scheduleId: number) {
-    if (!weekDetail) return;
-    await confirm({
-      title: `Cancel Week ${weekDetail.week_number} scheduled email?`,
-      description: "Prevents automatic sending for this schedule until recreated.",
-      confirmLabel: "Cancel email",
-      destructive: true,
-      successMessage: "Email schedule cancelled.",
-      onConfirm: async () => {
-        await api.post(`/learning-plan/emails/schedules/${scheduleId}/cancel`);
-        setWeekModalOpen(false);
-        await loadBatchesAndWeeks(planBatchId);
-      },
-    });
+  async function persistWorkbookGridIfNeeded(force = false): Promise<WorkbookGridResponse | null> {
+    if (!workbookDirty && !force) return null;
+    setSavingWorkbook(true);
+    try {
+      const saved = await api.put<WorkbookGridResponse>("/learning-plan/workbook/grid", {
+        filename: workbookFilename,
+        sheets: sheets.map((s) => ({
+          name: s.name,
+          columns: s.columns,
+          rows: s.rows,
+        })),
+      });
+      setWorkbookFilename(saved.filename);
+      setWorkbookSize(saved.file_size);
+      setSheets(saved.sheets);
+      setWorkbookDirty(false);
+      return saved;
+    } finally {
+      setSavingWorkbook(false);
+    }
   }
 
-  async function handleSendTestToMe() {
-    if (!weekDetail) return;
+  async function handleSaveWorkbookClick() {
     setError(null);
+    try {
+      await persistWorkbookGridIfNeeded(true);
+      setNotice(`Saved edits to ${workbookFilename}.`);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Failed to save Excel workbook.");
+    }
+  }
+
+  async function handleUploadWorkbook(file: File) {
+    const ok = await confirm({
+      title: `Open "${file.name}" in Excel editor?`,
+      description: "Replaces the active workspace spreadsheet so you can inspect, edit, and email it immediately.",
+      confirmLabel: "Open workbook",
+    });
+    if (!ok) return;
+
+    setUploadingWorkbook(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const buf = await file.arrayBuffer();
+      const bytes = new Uint8Array(buf);
+      let binary = "";
+      for (let i = 0; i < bytes.byteLength; i++) {
+        binary += String.fromCharCode(bytes[i]);
+      }
+      await api.post("/learning-plan/workbook", {
+        filename: file.name,
+        content_type:
+          file.type || "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        content_base64: btoa(binary),
+      });
+
+      const grid = await api.get<WorkbookGridResponse>("/learning-plan/workbook/grid");
+      setWorkbookFilename(grid.filename);
+      setWorkbookSize(grid.file_size);
+      setSheets(grid.sheets);
+      setWorkbookDirty(false);
+      const contactSheetIdx = grid.sheets.findIndex((s) => s.email_columns.length > 0);
+      const nextIdx = contactSheetIdx >= 0 ? contactSheetIdx : 0;
+      setActiveSheetIndex(nextIdx);
+      setPreviewRowIndex(0);
+      const contacts = grid.sheets[nextIdx]?.detected_contacts || [];
+      if (contacts.length > 0) {
+        const contactEmails = contacts.map((c) => c.email.toLowerCase());
+        setSelectedEmails((prev) => Array.from(new Set([...prev, ...contactEmails])));
+        setPreviewRecipientEmail(contactEmails[0]);
+      }
+      setNotice(`Loaded "${grid.filename}" (${grid.sheets.length} sheet(s)).`);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Failed to upload Excel workbook.");
+    } finally {
+      setUploadingWorkbook(false);
+    }
+  }
+
+  async function handleImportContactsToRecipients() {
+    if (sheetContacts.length === 0) return;
+    setImportingContacts(true);
+    setError(null);
+    try {
+      const res = await api.post<{
+        created: number;
+        updated: number;
+        skipped: number;
+        saved_recipients: EmailRecipient[];
+        eligible_interns: typeof eligibleInterns;
+      }>("/learning-plan/recipients/import-sheet", {
+        recipients: sheetContacts.map((c) => ({
+          name: c.name,
+          email: c.email,
+          recipient_type: "custom",
+        })),
+      });
+      setSavedRecipients(res.saved_recipients);
+      setEligibleInterns(res.eligible_interns);
+      const importedEmails = sheetContacts.map((c) => c.email.toLowerCase());
+      setSelectedEmails((prev) => Array.from(new Set([...prev, ...importedEmails])));
+      if (!previewRecipientEmail && importedEmails.length > 0) {
+        setPreviewRecipientEmail(importedEmails[0]);
+      }
+      setNotice(
+        `Synced Excel contacts (${res.created} added, ${res.updated} updated, ${res.skipped} already saved) and selected all.`
+      );
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Failed to sync Excel contacts.");
+    } finally {
+      setImportingContacts(false);
+    }
+  }
+
+  function handleInsertPlaceholder(token: string) {
+    if (focusedFieldRef.current === "subject" && subjectInputRef.current) {
+      const el = subjectInputRef.current;
+      const start = el.selectionStart ?? subject.length;
+      const end = el.selectionEnd ?? subject.length;
+      const next = `${subject.slice(0, start)}${token}${subject.slice(end)}`;
+      setSubject(next);
+      requestAnimationFrame(() => {
+        el.focus();
+        el.setSelectionRange(start + token.length, start + token.length);
+      });
+      return;
+    }
+
+    const area = bodyTextareaRef.current;
+    if (area) {
+      const start = area.selectionStart ?? body.length;
+      const end = area.selectionEnd ?? body.length;
+      const next = `${body.slice(0, start)}${token}${body.slice(end)}`;
+      setBody(next);
+      requestAnimationFrame(() => {
+        area.focus();
+        area.setSelectionRange(start + token.length, start + token.length);
+      });
+    } else {
+      setBody((prev) => `${prev}${prev.endsWith(" ") || prev.endsWith("\n") ? "" : " "}${token}`);
+    }
+  }
+
+  async function handleSendTest() {
+    setError(null);
+    setNotice(null);
     setSendingTest(true);
     try {
+      if (workbookDirty && attachMaterial && attachmentSource === "workbook") {
+        await persistWorkbookGridIfNeeded(true);
+      }
       const res = await api.post<{ sent_to: string }>("/learning-plan/emails/send-test", {
-        week_number: weekDetail.week_number,
-        batch_id: planBatchId ? Number(planBatchId) : null,
-        subject: emailSubject,
-        body: emailBody,
+        week_number: campaignMode === "week" ? Number(selectedWeekNumber) : null,
+        batch_id: selectedBatchId ? Number(selectedBatchId) : null,
+        subject,
+        body,
+        attach_material: attachMaterial,
+        attachment_source: campaignMode === "week" ? attachmentSource : "workbook",
+        preview_row_data: activeSheet?.rows[previewRowIndex] ?? null,
+        sheet_columns: activeSheet?.columns ?? [],
+        sheet_rows: activeSheet?.rows ?? [],
       });
-      setNotice(`Test email sent to ${res.sent_to}`);
+      setNotice(`Test email sent to ${res.sent_to}.`);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Failed to send test email.");
     } finally {
@@ -512,273 +454,91 @@ export function LearningCommunicationsPage() {
     }
   }
 
-  async function handleRetrySchedule(scheduleId: number) {
-    if (!weekDetail) return;
+  async function handleSendOrSchedule() {
+    const isNow = sendTiming === "now";
+    const attName =
+      attachMaterial && campaignMode === "week" && attachmentSource === "weekly_cumulative"
+        ? "Learning_Material.xlsx (Cumulative Weekly)"
+        : attachMaterial
+        ? workbookFilename || "Learning_Material.xlsx"
+        : "No attachment";
+
     await confirm({
-      title: `Retry sending Week ${weekDetail.week_number} email?`,
-      description: `Re-attempts immediate dispatch to ${selectedEmails.length} recipient(s).`,
-      confirmLabel: "Send now",
-      successMessage: `Week ${weekDetail.week_number} email dispatched.`,
+      title: isNow
+        ? `Send email to ${selectedEmails.length} recipient(s)?`
+        : `Schedule email for ${selectedEmails.length} recipient(s)?`,
+      description: isNow
+        ? `Subject: "${subject}" · Attachment: ${attName}. Personalized placeholders will be resolved per recipient.`
+        : `Scheduled for ${schedDate} ${schedTime} IST · Attachment: ${attName}.`,
+      confirmLabel: isNow ? "Send Email" : "Schedule Email",
       onConfirm: async () => {
-        await api.post(`/learning-plan/emails/schedules/${scheduleId}/send-now`);
-        setNotice(`Week ${weekDetail.week_number} email dispatched.`);
-        setWeekModalOpen(false);
-        await loadBatchesAndWeeks(planBatchId);
-      },
-    });
-  }
-
-  // Use Case Library handlers
-  function openAddUcModal() {
-    setEditingUc(null);
-    setUcFormTitle("");
-    setUcFormTech(ucTech);
-    setUcFormRequirements("");
-    setUcFormProblem("");
-    setUcModalOpen(true);
-  }
-
-  function openEditUcModal(uc: UseCaseItem) {
-    setEditingUc(uc);
-    setUcFormTitle(uc.title);
-    setUcFormTech(uc.technology);
-    setUcFormRequirements(uc.requirements);
-    setUcFormProblem(uc.problem_statement);
-    setUcModalOpen(true);
-  }
-
-  async function handleSaveUseCase(e: React.FormEvent) {
-    e.preventDefault();
-    setError(null);
-    setNotice(null);
-    try {
-      if (editingUc) {
-        await api.patch(`/learning-plan/use-cases/${editingUc.id}`, {
-          title: ucFormTitle,
-          requirements: ucFormRequirements,
-          problem_statement: ucFormProblem,
-        });
-        setNotice(`Updated ${editingUc.code}.`);
-      } else {
-        const created = await api.post<UseCaseItem>("/learning-plan/use-cases", {
-          batch_id: ucBatchId ? Number(ucBatchId) : null,
-          technology: ucFormTech,
-          title: ucFormTitle,
-          requirements: ucFormRequirements,
-          problem_statement: ucFormProblem,
-          is_active: true,
-        });
-        setNotice(`Added ${created.code} to ${ucFormTech} library.`);
-        if (ucFormTech !== ucTech) setUcTech(ucFormTech);
-      }
-      setUcModalOpen(false);
-      await loadUseCases(ucBatchId, ucFormTech);
-    } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Failed to save use case.");
-    }
-  }
-
-  async function handleToggleUcActive(uc: UseCaseItem) {
-    setError(null);
-    try {
-      await api.patch(`/learning-plan/use-cases/${uc.id}`, {
-        is_active: !uc.is_active,
-      });
-      setUseCases((prev) =>
-        prev.map((item) => (item.id === uc.id ? { ...item, is_active: !uc.is_active } : item))
-      );
-    } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Failed to update include status.");
-    }
-  }
-
-  async function handleGenerateMissingUseCases() {
-    setError(null);
-    setNotice(null);
-    try {
-      await api.post("/learning-plan/use-cases/generate", {
-        batch_id: ucBatchId ? Number(ucBatchId) : null,
-        technology: ucTech,
-      });
-      setNotice(`Seeded ${ucTech} use-case library.`);
-      await loadUseCases();
-    } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Failed to prepare use cases.");
-    }
-  }
-
-  async function handleShuffleUseCases() {
-    if (shuffleDrafts.length > 0) {
-      const ok = await confirm({
-        title: `Discard current ${ucTech} shuffle preview and reshuffle?`,
-        description: "Generates a new random assignment pairing for the batch.",
-        confirmLabel: "Reshuffle",
-      });
-      if (!ok) return;
-    }
-    setError(null);
-    setNotice(null);
-    try {
-      const res = await api.post<{
-        included_count: number;
-        needed_count: number;
-        warning: string | null;
-        assignments: {
-          intern_id: number;
-          intern_code: string | null;
-          intern_name: string;
-          use_case_id: number;
-          source: "shuffled";
-        }[];
-        unassigned_use_cases: { id: number; code: string; title: string }[];
-      }>("/learning-plan/use-cases/shuffle", {
-        batch_id: ucBatchId ? Number(ucBatchId) : null,
-        technology: ucTech,
-      });
-      setShuffleDrafts(res.assignments);
-      setSpareUseCases(res.unassigned_use_cases);
-      setShuffleWarning(res.warning);
-      await loadUseCasesPreserveDrafts();
-    } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Failed to shuffle use cases.");
-    }
-  }
-
-  async function loadUseCasesPreserveDrafts() {
-    const params = new URLSearchParams({ technology: ucTech });
-    if (ucBatchId) params.set("batch_id", ucBatchId);
-    const res = await api.get<{
-      eligible_interns_count: number;
-      use_cases: UseCaseItem[];
-      assignments: UseCaseAssignmentItem[];
-    }>(`/learning-plan/use-cases?${params.toString()}`);
-    setUcEligibleCount(res.eligible_interns_count);
-    setUseCases(res.use_cases);
-    setUcAssignments(res.assignments);
-  }
-
-  async function handleConfirmUseCases() {
-    await confirm({
-      title: `Confirm ${shuffleDrafts.length} ${ucTech} assignment(s)?`,
-      description: "Saves these use-case assignments for the selected batch.",
-      confirmLabel: "Confirm assignments",
-      successMessage: `Confirmed ${shuffleDrafts.length} ${ucTech} assignments.`,
-      onConfirm: async () => {
-        await api.post("/learning-plan/use-cases/confirm", {
-          batch_id: ucBatchId ? Number(ucBatchId) : null,
-          technology: ucTech,
-          assignments: shuffleDrafts.map((d) => ({
-            intern_id: d.intern_id,
-            use_case_id: d.use_case_id,
-            source: d.source,
-          })),
-        });
-        setNotice(`Confirmed ${shuffleDrafts.length} ${ucTech} assignments.`);
-        setShuffleDrafts([]);
-        setSpareUseCases([]);
-        setShuffleWarning(null);
-        setUcStep(3);
-        await loadUseCases();
-      },
-    });
-  }
-
-  async function handleOpenUcEmailPreview() {
-    setError(null);
-    try {
-      const res = await api.post<{
-        previews: {
-          intern_id: number;
-          intern_name: string;
-          intern_email: string;
-          use_case_code: string;
-          use_case_title: string;
-          subject: string;
-          body: string;
-        }[];
-      }>("/learning-plan/use-cases/preview-emails", {
-        batch_id: ucBatchId ? Number(ucBatchId) : null,
-        technology: ucTech,
-      });
-      setUcEmailPreviews(res.previews);
-      setUcEmailModalOpen(true);
-    } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Failed to preview assignment emails.");
-    }
-  }
-
-  async function handleSendUcEmails() {
-    await confirm({
-      title: `Send ${ucEmailPreviews.length} ${ucTech} assignment email(s)?`,
-      description: "Dispatches personalized practical use-case emails to the confirmed interns.",
-      confirmLabel: "Send emails",
-      onConfirm: async () => {
-        const res = await api.post<{ sent_count: number; failed_count: number }>(
-          "/learning-plan/use-cases/send-emails",
-          {
-            batch_id: ucBatchId ? Number(ucBatchId) : null,
-            technology: ucTech,
-            confirm_send: true,
+        setSending(true);
+        setError(null);
+        setNotice(null);
+        try {
+          if (workbookDirty) {
+            await persistWorkbookGridIfNeeded(true);
           }
-        );
-        setUcEmailModalOpen(false);
-        setNotice(`Sent ${res.sent_count} ${ucTech} email(s) (${res.failed_count} failed).`);
+          const scheduledIso = isNow ? null : `${schedDate}T${schedTime}:00+05:30`;
+          const res = await api.post<EmailSchedule>("/learning-plan/emails/unified-send", {
+            week_number: campaignMode === "week" ? Number(selectedWeekNumber) : null,
+            batch_id: selectedBatchId ? Number(selectedBatchId) : null,
+            subject,
+            body,
+            recipient_emails: selectedEmails,
+            scheduled_for: scheduledIso,
+            send_immediately: isNow,
+            attach_material: attachMaterial,
+            attachment_source: campaignMode === "week" ? attachmentSource : "workbook",
+            sheet_columns: activeSheet?.columns ?? [],
+            sheet_rows: activeSheet?.rows ?? [],
+            fallback_row_data: activeSheet?.rows[previewRowIndex] ?? null,
+          });
+          setLastSendResult(res);
+          await refreshRecipientsAndSchedules();
+          if (res.status === "sent") {
+            setNotice(`Email sent to ${res.delivery_logs.filter((l) => l.status === "sent").length} recipient(s).`);
+          } else if (res.status === "scheduled") {
+            setNotice(`Email scheduled for ${schedDate} ${schedTime} IST.`);
+          } else if (res.status === "skipped") {
+            setNotice(`Dispatch skipped: ${res.last_error || "No content"}`);
+          } else if (res.status === "failed") {
+            setError(res.last_error || "Email dispatch failed. Check Gmail configuration and logs.");
+          }
+        } finally {
+          setSending(false);
+        }
       },
     });
   }
-
-  const includedUseCases = useMemo(() => useCases.filter((u) => u.is_active), [useCases]);
-  const activeStyle = TECH_STYLE[ucTech];
-
-  const batchRecipientCandidates = useMemo(() => {
-    const batchNum = planBatchId ? Number(planBatchId) : null;
-    const filteredInterns = eligibleInterns.filter(
-      (i) => batchNum === null || i.batch_id === batchNum
-    );
-    const map = new Map<string, { email: string; name: string; sub: string }>();
-    for (const i of filteredInterns) {
-      const em = i.email.trim().toLowerCase();
-      map.set(em, { email: em, name: i.name, sub: i.batch_name || "Active intern" });
-    }
-    for (const r of savedRecipients) {
-      const em = r.email.trim().toLowerCase();
-      if (!map.has(em) && r.is_active) {
-        map.set(em, { email: em, name: r.name || em, sub: r.recipient_type });
-      }
-    }
-    return Array.from(map.values());
-  }, [eligibleInterns, savedRecipients, planBatchId]);
-
-  const filteredRecipientCandidates = useMemo(() => {
-    const q = recipientSearch.trim().toLowerCase();
-    if (!q) return batchRecipientCandidates;
-    return batchRecipientCandidates.filter(
-      (r) => r.name.toLowerCase().includes(q) || r.email.toLowerCase().includes(q)
-    );
-  }, [batchRecipientCandidates, recipientSearch]);
-
-  const extraSelectedEmails = useMemo(() => {
-    const known = new Set(batchRecipientCandidates.map((r) => r.email));
-    return selectedEmails.filter((em) => !known.has(em.toLowerCase()));
-  }, [batchRecipientCandidates, selectedEmails]);
 
   return (
     <div className="space-y-4">
-      <PageHeader
-        title="Learning"
-        subtitle="Weekly curriculum plan, resource links, and practical use-case assignments"
-      />
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <PageHeader
+          title="Learning"
+          subtitle="Unified Excel editor, recipients, email composer, live preview, and delivery"
+        />
+        <SegmentedControl
+          ariaLabel="Learning section"
+          value={mainTab}
+          onChange={setMainTab}
+          options={[
+            { value: "workspace", label: "Email Workspace", icon: <Mail className="h-4 w-4" /> },
+            { value: "use-cases", label: "Use Cases", icon: <BookOpen className="h-4 w-4" /> },
+          ]}
+        />
+      </div>
 
       {error && (
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-danger-border bg-danger-soft px-3.5 py-2.5 text-xs text-danger-ink">
           <span>{error}</span>
           <button
             type="button"
-            className="btn-secondary px-2.5 py-1 text-xs"
+            className="btn-secondary !h-control-sm !px-2.5"
             onClick={() => {
               setError(null);
-              if (mainTab === "weekly") loadBatchesAndWeeks();
-              else loadUseCases();
+              if (mainTab === "workspace") loadWorkspace(selectedBatchId, false);
             }}
           >
             Retry
@@ -787,1105 +547,195 @@ export function LearningCommunicationsPage() {
       )}
 
       {notice && (
-        <div className="rounded-xl border border-ice-border bg-ice px-3.5 py-2.5 text-xs text-sapphire">
-          {notice}
+        <div className="flex items-center justify-between gap-2 rounded-xl border border-ice-border bg-ice px-3.5 py-2 text-xs text-sapphire">
+          <span>{notice}</span>
+          <button
+            type="button"
+            className="text-xs font-semibold hover:underline"
+            onClick={() => setNotice(null)}
+          >
+            Dismiss
+          </button>
         </div>
       )}
 
-      {/* Sub-tabs: Weekly Plan | Use Cases */}
-      <SegmentedControl
-        ariaLabel="Learning section"
-        value={mainTab}
-        onChange={setMainTab}
-        options={[
-          { value: "weekly", label: "Weekly Plan", icon: <Calendar className="h-4 w-4" /> },
-          { value: "use-cases", label: "Use Cases", icon: <BookOpen className="h-4 w-4" /> },
-        ]}
-      />
-
-      {/* A) WEEKLY PLAN */}
-      {mainTab === "weekly" && (
-        <div className="space-y-3">
-          {workbookInfo?.external_source_status &&
-            !workbookInfo.external_source_status.available && (
-              <div className="mb-3 rounded-lg border border-border-subtle bg-surface-subtle px-3 py-2 text-xs text-ink-muted">
-                {workbookInfo.external_source_status.status_message}
-              </div>
-            )}
-
-          <div className="surface-card">
-            <form
-              onSubmit={handleUpdateBatchCalendar}
-              className="flex flex-wrap items-end justify-between gap-3"
-            >
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3 flex-1 min-w-[260px] items-end">
-                <FormField label="Batch">
-                  <Select
-                    ariaLabel="Learning Batch"
-                    value={planBatchId}
-                    onChange={(v) => setPlanBatchId(v)}
-                    options={batches.map((b) => ({ value: String(b.id), label: b.name }))}
-                  />
-                </FormField>
-                <FormField label="Start Date">
-                  <input
-                    type="date"
-                    className="field-input"
-                    value={batchStartDate}
-                    onChange={(e) => setBatchStartDate(e.target.value)}
-                    required
-                  />
-                </FormField>
-                <div>
-                  <button type="submit" className="btn-primary-gradient w-full sm:w-auto px-4">
-                    <RefreshCw className="h-4 w-4" strokeWidth={1.75} />
-                    Update
-                  </button>
-                </div>
-              </div>
-
-              <div className="flex items-center gap-2">
-                <input
-                  ref={wbFileInputRef}
-                  type="file"
-                  accept=".xlsx"
-                  className="hidden"
-                  onChange={handleWorkbookUpload}
-                />
-                {workbookInfo && (
-                  <button
-                    type="button"
-                    onClick={() => downloadWorkbookFile(workbookInfo.filename)}
-                    className="inline-flex items-center gap-1 text-xs text-primary hover:underline whitespace-nowrap"
-                    title="Download stored Week 1 workbook"
-                  >
-                    <FileSpreadsheet className="h-4 w-4" strokeWidth={1.75} />
-                    {workbookInfo.filename}
-                  </button>
-                )}
-                <button
-                  type="button"
-                  disabled={uploadingWb}
-                  onClick={() => wbFileInputRef.current?.click()}
-                  className="btn-secondary whitespace-nowrap"
-                >
-                  <Upload className="h-4 w-4" strokeWidth={1.75} />
-                  {uploadingWb ? "Uploading..." : "Replace workbook"}
-                </button>
-              </div>
-            </form>
-          </div>
-
-          <div className="surface-card space-y-2.5">
-            <DataTable
-              rows={weeks}
-              rowKey={(w) => w.id}
-              loading={loadingWeeks}
-              onRowClick={(w) => openWeekModal(w.week_number)}
-              columns={[
-                {
-                  key: "week_number",
-                  header: "Week",
-                  sortValue: (w) => w.week_number,
-                  cellClassName: "whitespace-nowrap w-24",
-                  render: (w) => <span className="font-semibold text-ink">Week {w.week_number}</span>,
-                },
-                {
-                  key: "title",
-                  header: "Module",
-                  sortValue: (w) => w.title,
-                  render: (w) => (
-                    <div className="min-w-[200px]">
-                      <div className="font-semibold text-ink">{w.title}</div>
-                      <div className="text-xs text-ink-muted">{w.technologies}</div>
-                    </div>
-                  ),
-                },
-                {
-                  key: "scheduled_email_at",
-                  header: "Send Date",
-                  sortValue: (w) => w.scheduled_email_at || "",
-                  cellClassName: "whitespace-nowrap",
-                  render: (w) =>
-                    w.scheduled_email_at ? formatIstDateTime(w.scheduled_email_at) : "—",
-                },
-                {
-                  key: "email_status",
-                  header: "Status",
-                  sortValue: (w) => w.email_status,
-                  cellClassName: "whitespace-nowrap",
-                  render: (w) =>
-                    renderEmailStatusBadge(w.email_status, w.email_status_reason || undefined),
-                },
-                {
-                  key: "action",
-                  header: "Action",
-                  cellClassName: "whitespace-nowrap text-right",
-                  render: (w) => (
-                  <button
-                    type="button"
-                    className="btn-soft !h-control-sm !px-3"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      openWeekModal(
-                        w.week_number,
-                        w.email_status === "not_scheduled" ? "schedule" : "topics"
-                      );
-                    }}
-                  >
-                    <Mail className="h-3.5 w-3.5" />
-                    {w.email_status === "not_scheduled" ? "Schedule" : "Configure"}
-                  </button>
-                  ),
-                },
-              ]}
-            />
-          </div>
-        </div>
-      )}
-
-      {/* B) USE CASES */}
-      {mainTab === "use-cases" && (
-        <div className="space-y-4">
-          {/* Top Scope & Technology Switch */}
-          <div className="surface-card flex flex-wrap items-end justify-between gap-3">
-            <div className="flex flex-wrap items-end gap-3">
-              <div className="w-56">
-                <FormField label="Batch">
-                  <Select
-                    ariaLabel="Use Case Batch"
-                    value={ucBatchId}
-                    onChange={(val) => setUcBatchId(val)}
-                    options={[
-                      ...batches.map((b) => ({ value: String(b.id), label: b.name })),
-                      { value: "", label: "All Active Interns" },
-                    ]}
-                  />
-                </FormField>
-              </div>
-              <FormField label="Technology">
-                <SegmentedControl
-                  ariaLabel="Use case technology"
-                  value={ucTech}
-                  onChange={setUcTech}
-                  options={TECHNOLOGIES.map((t) => ({ value: t, label: t }))}
-                />
-              </FormField>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2 text-xs">
-              <SegmentedControl
-                size="sm"
-                ariaLabel="Use case stage"
-                value={String(ucStep)}
-                onChange={(v) => setUcStep(Number(v) as 1 | 2 | 3)}
-                options={[
-                  { value: "1", label: "Library" },
-                  { value: "2", label: "Assign" },
-                  { value: "3", label: "Confirmed" },
-                ]}
-              />
-            </div>
-          </div>
-
-          {/* Use Case Library */}
-          {ucStep === 1 && <div className="surface-card overflow-hidden p-0">
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border-subtle bg-surface-subtle px-4 py-3">
-              <div className="flex items-center gap-2">
-                <h2 className="text-sm font-semibold text-ink">{ucTech} Use Case Library</h2>
-                <StatusBadge label={ucTech} variant="info" />
-              </div>
-              <div className="flex flex-wrap gap-2">
-                {useCases.length === 0 && (
-                  <button
-                    type="button"
-                    className="btn-secondary px-3 py-1.5 text-xs"
-                    onClick={handleGenerateMissingUseCases}
-                  >
-                    <Layers className="h-3.5 w-3.5" /> Seed Bank
-                  </button>
-                )}
-                <button
-                  type="button"
-                  className="btn-primary-gradient px-3 py-1.5 text-xs"
-                  onClick={openAddUcModal}
-                >
-                  <Plus className="h-3.5 w-3.5" /> Add Use Case
-                </button>
-              </div>
-            </div>
-            <div className="p-3">
-              <DataTable
-                rows={useCases}
-                rowKey={(u) => u.id}
-                clientPagination
-                pageSize={15}
-                rowClassName={() => activeStyle.rowTint}
-                emptyMessage={`No ${ucTech} use cases yet. Click + Add Use Case or Seed Bank.`}
-                columns={[
-                  {
-                    key: "is_active",
-                    header: "Include",
-                    cellClassName: "whitespace-nowrap w-20",
-                    render: (u) => (
-                      <label className="inline-flex cursor-pointer items-center gap-1.5">
-                        <input
-                          type="checkbox"
-                          checked={u.is_active}
-                          onChange={() => handleToggleUcActive(u)}
-                          className="h-4 w-4 accent-primary rounded"
-                        />
-                        <span className="text-xs text-ink-muted">{u.is_active ? "On" : "Off"}</span>
-                      </label>
-                    ),
-                  },
-                  {
-                    key: "code",
-                    header: "ID",
-                    sortValue: (u) => u.seq ?? u.id,
-                    cellClassName: "whitespace-nowrap w-16",
-                    render: (u) => (
-                      <span className="font-mono text-xs font-semibold text-primary-pressed whitespace-nowrap">
-                        {u.seq ?? u.code}
-                      </span>
-                    ),
-                  },
-                  {
-                    key: "title",
-                    header: "Title & Requirements",
-                    sortValue: (u) => u.title,
-                    render: (u) => (
-                      <div className={u.is_active ? "" : "opacity-50"}>
-                        <div className="font-semibold text-ink">{u.title}</div>
-                        {u.requirements && (
-                          <div className="text-xs text-ink-muted line-clamp-2">{u.requirements}</div>
-                        )}
-                      </div>
-                    ),
-                  },
-                  {
-                    key: "actions",
-                    header: "Action",
-                    align: "right",
-                    headerClassName: "w-action-col",
-                    cellClassName: "w-action-col whitespace-nowrap",
-                    render: (u) => (
-                      <button
-                        type="button"
-                        className="btn-secondary !h-control-sm !px-3"
-                        onClick={() => openEditUcModal(u)}
-                      >
-                        <Edit3 className="h-3.5 w-3.5" /> Edit
-                      </button>
-                    ),
-                  },
-                ]}
-              />
-            </div>
-          </div>}
-
-          {/* Step 2: Assign (Shuffle + Inline Searchable Edit) */}
-          {ucStep === 2 && <div className={`surface-card p-0 overflow-hidden border ${activeStyle.border}`}>
-            <div
-              className={`flex flex-wrap items-center justify-between gap-2 border-b px-4 py-3 ${activeStyle.headerBg}`}
-            >
-              <div className="flex items-center gap-2">
-                <RankBadge rank={2} />
-                <h2 className="text-sm font-semibold text-ink">Assign ({ucEligibleCount} interns)</h2>
-              </div>
-              <div className="flex flex-wrap gap-2">
-                <button
-                  type="button"
-                  className="btn-primary-gradient px-3 py-1.5 text-xs"
-                  onClick={handleShuffleUseCases}
-                >
-                  <Shuffle className="h-3.5 w-3.5" /> Shuffle
-                </button>
-                {shuffleDrafts.length > 0 && (
-                  <>
-                    <button
-                      type="button"
-                      className="btn-secondary px-3 py-1.5 text-xs"
-                      onClick={() => {
-                        setShuffleDrafts([]);
-                        setSpareUseCases([]);
-                        setShuffleWarning(null);
-                      }}
-                    >
-                      Cancel
-                    </button>
-                    <button
-                      type="button"
-                      className="btn-primary-gradient px-3 py-1.5 text-xs"
-                      onClick={handleConfirmUseCases}
-                    >
-                      Confirm Assignments
-                    </button>
-                  </>
-                )}
-              </div>
-            </div>
-            <div className="p-3 space-y-2.5">
-              {shuffleWarning && (
-                <div className="flex items-center gap-2 rounded-lg border border-amber-border bg-amber-soft px-3 py-2 text-xs text-amber-ink">
-                  <AlertTriangle className="h-4 w-4 shrink-0" />
-                  <span>{shuffleWarning}</span>
-                </div>
-              )}
-              {spareUseCases.length > 0 && (
-                <div className="rounded-lg border border-primary-border bg-primary-soft/60 px-3 py-2 text-xs text-primary-pressed">
-                  <strong>Spare:</strong> {spareUseCases.map((u) => `${u.code}`).join(" · ")}
-                </div>
-              )}
-              {shuffleDrafts.length === 0 ? (
-                <p className="py-3 text-center text-xs text-ink-muted">
-                  Click Shuffle to randomly match included {ucTech} use cases to interns.
-                </p>
-              ) : (
-                <DataTable
-                  rows={shuffleDrafts}
-                  rowKey={(r) => r.intern_id}
-                  clientPagination
-                  pageSize={15}
-                  rowClassName={() => activeStyle.rowTint}
-                  columns={[
-                    {
-                      key: "code",
-                      header: "Intern ID",
-                      cellClassName: "whitespace-nowrap w-28",
-                      render: (r) => r.intern_code || "—",
-                    },
-                    {
-                      key: "name",
-                      header: "Intern",
-                      cellClassName: "whitespace-nowrap",
-                      render: (r) => <strong className="text-ink">{r.intern_name}</strong>,
-                    },
-                    {
-                      key: "uc",
-                      header: "Use Case",
-                      cellClassName: "min-w-[260px]",
-                      render: (r) => (
-                        <Select
-                          ariaLabel={`Use Case for ${r.intern_name}`}
-                          compact
-                          value={String(r.use_case_id)}
-                          onChange={(val) => {
-                            const ucId = Number(val);
-                            setShuffleDrafts((prev) =>
-                              prev.map((d) =>
-                                d.intern_id === r.intern_id
-                                  ? { ...d, use_case_id: ucId, source: "edited" }
-                                  : d
-                              )
-                            );
-                          }}
-                          options={includedUseCases.map((uc) => ({
-                            value: String(uc.id),
-                            label: `${uc.code} · ${uc.title}`,
-                          }))}
-                        />
-                      ),
-                    },
-                    {
-                      key: "source",
-                      header: "Source",
-                      cellClassName: "whitespace-nowrap",
-                      render: (r) => (
-                        <StatusBadge
-                          label={r.source}
-                          variant={r.source === "edited" ? "warning" : "info"}
-                        />
-                      ),
-                    },
-                  ]}
-                />
-              )}
-            </div>
-          </div>}
-
-          {/* Step 3: Confirmed Assignments & Send */}
-          {ucStep === 3 && <div className={`surface-card p-0 overflow-hidden border ${activeStyle.border}`}>
-            <div
-              className={`flex flex-wrap items-center justify-between gap-2 border-b px-4 py-3 ${activeStyle.headerBg}`}
-            >
-              <div className="flex items-center gap-2">
-                <RankBadge rank={3} />
-                <h2 className="text-sm font-semibold text-ink">
-                  Confirmed Assignments ({ucAssignments.length})
-                </h2>
-              </div>
-              <div className="flex flex-wrap gap-2">
-                <button
-                  type="button"
-                  className="btn-secondary px-2.5 py-1 text-xs"
-                  onClick={() => downloadUseCasesCsv(ucBatchId ? Number(ucBatchId) : null, ucTech)}
-                >
-                  <Download className="h-3.5 w-3.5" /> {ucTech} CSV
-                </button>
-                <button
-                  type="button"
-                  className="btn-secondary px-2.5 py-1 text-xs"
-                  onClick={() => downloadUseCasesCsv(ucBatchId ? Number(ucBatchId) : null, "ALL")}
-                >
-                  <Download className="h-3.5 w-3.5" /> Combined CSV
-                </button>
-                <button
-                  type="button"
-                  className="btn-primary-gradient px-3 py-1.5 text-xs"
-                  disabled={ucAssignments.length === 0}
-                  onClick={handleOpenUcEmailPreview}
-                >
-                  <Mail className="h-3.5 w-3.5" /> Send Assignment Emails
-                </button>
-              </div>
-            </div>
-            <div className="p-3">
-              <DataTable
-                rows={ucAssignments}
-                rowKey={(a) => a.id}
-                clientPagination
-                pageSize={15}
-                rowClassName={() => activeStyle.rowTint}
-                emptyMessage="No confirmed assignments yet. Generate and confirm pairs in Assign."
-                columns={[
-                  {
-                    key: "intern_code",
-                    header: "Intern ID",
-                    cellClassName: "whitespace-nowrap w-28",
-                    render: (a) => a.intern_code || "—",
-                  },
-                  {
-                    key: "intern_name",
-                    header: "Intern",
-                    render: (a) => <strong className="text-ink">{a.intern_name}</strong>,
-                  },
-                  {
-                    key: "use_case_code",
-                    header: "Use Case",
-                    render: (a) => (
-                      <div className="flex items-center gap-2">
-                        <span className="font-mono text-xs font-semibold text-primary-pressed whitespace-nowrap">
-                          #{a.use_case_seq ?? a.use_case_code}
-                        </span>
-                        <span className="text-xs text-ink">{a.use_case_title}</span>
-                      </div>
-                    ),
-                  },
-                  {
-                    key: "assignment_date",
-                    header: "Date",
-                    cellClassName: "whitespace-nowrap",
-                    render: (a) => a.assignment_date,
-                  },
-                ]}
-              />
-            </div>
-          </div>}
-        </div>
-      )}
-
-      {/* Redesigned Week Configuration Modal (Topics | Schedule | Recipients | Attachment + Sticky Footer) */}
-      <Modal
-        open={weekModalOpen}
-        title={weekDetail ? `Week ${weekDetail.week_number}: ${weekDetail.title}` : "Weekly Email"}
-        subtitle={
-          weekDetail?.week_start_date
-            ? `Starts ${weekDetail.week_start_date} · ${weekDetail.topics.length} topic(s)`
-            : undefined
-        }
-        onClose={() => setWeekModalOpen(false)}
-        wide
-        footer={
-          weekDetail ? (
-            <div className="flex w-full flex-wrap items-center justify-between gap-2">
-              <div className="flex flex-wrap gap-2">
-                <button
-                  type="button"
-                  className="btn-secondary !h-control-sm !px-3"
-                  onClick={() => setWeekModalTab("schedule")}
-                >
-                  Preview
-                </button>
-                <button
-                  type="button"
-                  disabled={sendingTest}
-                  className="btn-secondary !h-control-sm !px-3"
-                  onClick={handleSendTestToMe}
-                >
-                  <Send className="h-3.5 w-3.5" />
-                  {sendingTest ? "Sending..." : "Send test to me"}
-                </button>
-              </div>
-              <div className="flex flex-wrap gap-2">
-                {activeSchedule && activeSchedule.status === "scheduled" && (
-                  <button
-                    type="button"
-                    disabled={savingWeekEmail}
-                    className="btn-danger !h-control-sm !px-3"
-                    onClick={() => handleCancelSchedule(activeSchedule.id)}
-                  >
-                    Cancel Schedule
-                  </button>
-                )}
-                <button
-                  type="button"
-                  disabled={savingWeekEmail || activeSchedule?.status === "sent"}
-                  className="btn-secondary !h-control-sm !px-3"
-                  onClick={() => handleSaveWeekSchedule(false)}
-                >
-                  Save schedule
-                </button>
-                <button
-                  type="button"
-                  disabled={savingWeekEmail || activeSchedule?.status === "sent"}
-                  className="btn-primary-gradient !h-control-sm !px-3.5"
-                  onClick={() => handleSaveWeekSchedule(true)}
-                >
-                  <Mail className="h-3.5 w-3.5" />
-                  Send now
-                </button>
-              </div>
-            </div>
-          ) : undefined
-        }
-      >
-        {weekDetail && (
+      {mainTab === "workspace" ? (
+        loading ? (
           <div className="space-y-3">
-            {/* Section Tabs */}
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border-subtle pb-2.5">
-              <SegmentedControl
-                size="sm"
-                ariaLabel="Week configuration tabs"
-                value={weekModalTab}
-                onChange={setWeekModalTab}
-                options={[
-                  { value: "topics", label: "Topics" },
-                  { value: "schedule", label: "Schedule" },
-                  { value: "recipients", label: "Recipients" },
-                  { value: "attachment", label: "Attachment" },
-                ]}
-              />
-              {activeSchedule && renderEmailStatusBadge(activeSchedule.status, activeSchedule.last_error)}
+            <div className="h-48 animate-pulse rounded-xl border border-border-subtle bg-surface" />
+            <div className="h-72 animate-pulse rounded-xl border border-border-subtle bg-surface" />
+          </div>
+        ) : (
+          <div className="space-y-4">
+            {externalSourceNotice && (
+              <div className="rounded-lg border border-border-subtle bg-surface-subtle px-3 py-2 text-xs text-ink-muted">
+                {externalSourceNotice}
+              </div>
+            )}
+
+            {/* 1. Open, Inspect & Edit Excel Sheet Directly */}
+            <WorkbookSheetEditor
+              filename={workbookFilename}
+              fileSize={workbookSize}
+              sheets={sheets}
+              activeSheetIndex={activeSheetIndex}
+              previewRowIndex={previewRowIndex}
+              dirty={workbookDirty}
+              saving={savingWorkbook}
+              uploading={uploadingWorkbook}
+              onSelectSheetIndex={(idx) => {
+                setActiveSheetIndex(idx);
+                setPreviewRowIndex(0);
+              }}
+              onChangeSheets={(next) => {
+                setSheets(next);
+                setWorkbookDirty(true);
+              }}
+              onSaveWorkbook={handleSaveWorkbookClick}
+              onUploadWorkbook={handleUploadWorkbook}
+              onDownloadWorkbook={() => downloadWorkbookFile(workbookFilename)}
+              onSelectPreviewRow={setPreviewRowIndex}
+              onImportContactsToRecipients={handleImportContactsToRecipients}
+              onInsertPlaceholder={handleInsertPlaceholder}
+            />
+
+            {/* 2 & 3 & 4. Recipients + Email Editor + Live Final Preview + Config & Send */}
+            <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-12">
+              <div className="lg:col-span-5">
+                <RecipientManagerPanel
+                  eligibleInterns={eligibleInterns}
+                  savedRecipients={savedRecipients}
+                  sheetContacts={sheetContacts}
+                  selectedBatchId={selectedBatchId}
+                  selectedEmails={selectedEmails}
+                  previewRecipientEmail={previewRecipientEmail}
+                  onChangeSelectedEmails={setSelectedEmails}
+                  onSelectPreviewRecipient={setPreviewRecipientEmail}
+                  onAddRecipient={async (payload) => {
+                    await api.post("/learning-plan/recipients", payload);
+                    await refreshRecipientsAndSchedules();
+                    setNotice(`Added recipient ${payload.email}.`);
+                  }}
+                  onUpdateRecipient={async (recId, payload) => {
+                    await api.patch(`/learning-plan/recipients/${recId}`, payload);
+                    await refreshRecipientsAndSchedules();
+                    setNotice(`Updated recipient ${payload.email}.`);
+                  }}
+                  onDeleteRecipient={async (recId) => {
+                    await api.delete(`/learning-plan/recipients/${recId}`);
+                    await refreshRecipientsAndSchedules();
+                    setNotice("Recipient removed.");
+                  }}
+                  onImportSheetContacts={handleImportContactsToRecipients}
+                  importingFromSheet={importingContacts}
+                />
+              </div>
+
+              <div className="lg:col-span-7">
+                <EmailComposerPreviewPanel
+                  batches={batches}
+                  selectedBatchId={selectedBatchId}
+                  batchStartDate={batchStartDate}
+                  weeks={weeks}
+                  campaignMode={campaignMode}
+                  selectedWeekNumber={selectedWeekNumber}
+                  subject={subject}
+                  body={body}
+                  attachMaterial={attachMaterial}
+                  attachmentSource={attachmentSource}
+                  sendTiming={sendTiming}
+                  schedDate={schedDate}
+                  schedTime={schedTime}
+                  workbookFilename={workbookFilename}
+                  workbookSize={workbookSize}
+                  activeSheet={activeSheet}
+                  previewRowIndex={previewRowIndex}
+                  selectedEmails={selectedEmails}
+                  previewRecipientEmail={previewRecipientEmail}
+                  recipientNamesByEmail={recipientNamesByEmail}
+                  schedules={schedules}
+                  sending={sending}
+                  sendingTest={sendingTest}
+                  updatingCalendar={updatingCalendar}
+                  lastSendResult={lastSendResult}
+                  subjectInputRef={subjectInputRef}
+                  bodyTextareaRef={bodyTextareaRef}
+                  onChangeBatchId={handleBatchChange}
+                  onChangeBatchStartDate={setBatchStartDate}
+                  onApplyBatchStartDate={handleApplyBatchStartDate}
+                  onChangeCampaignMode={async (mode) => {
+                    setCampaignMode(mode);
+                    if (mode === "week") {
+                      await applyWeekTemplate(selectedWeekNumber, selectedBatchId);
+                    } else {
+                      const starter = buildCustomStarterEmail(activeSheet);
+                      setSubject(starter.subject);
+                      setBody(starter.body);
+                      setAttachmentSource("workbook");
+                    }
+                  }}
+                  onSelectWeekNumber={async (wk) => {
+                    setSelectedWeekNumber(wk);
+                    await applyWeekTemplate(wk, selectedBatchId);
+                  }}
+                  onChangeSubject={setSubject}
+                  onChangeBody={setBody}
+                  onFocusField={(f) => {
+                    focusedFieldRef.current = f;
+                  }}
+                  onChangeAttachMaterial={setAttachMaterial}
+                  onChangeAttachmentSource={setAttachmentSource}
+                  onChangeSendTiming={setSendTiming}
+                  onChangeSchedDate={setSchedDate}
+                  onChangeSchedTime={setSchedTime}
+                  onChangePreviewRecipientEmail={setPreviewRecipientEmail}
+                  onDownloadCumulativeWeek={() =>
+                    downloadWeekAttachment(
+                      Number(selectedWeekNumber) || 1,
+                      selectedBatchId ? Number(selectedBatchId) : null,
+                      "Learning_Material.xlsx"
+                    )
+                  }
+                  onSendTest={handleSendTest}
+                  onSendOrSchedule={handleSendOrSchedule}
+                  onRetrySchedule={async (schedId) => {
+                    const ok = await confirm({
+                      title: "Send scheduled email now?",
+                      description: "Dispatches this email immediately to its saved recipients.",
+                      confirmLabel: "Send now",
+                    });
+                    if (!ok) return;
+                    const res = await api.post<EmailSchedule>(
+                      `/learning-plan/emails/schedules/${schedId}/send-now`
+                    );
+                    setLastSendResult(res);
+                    await refreshRecipientsAndSchedules();
+                  }}
+                  onCancelSchedule={async (schedId) => {
+                    const ok = await confirm({
+                      title: "Cancel scheduled email?",
+                      description: "Prevents automatic sending for this scheduled email.",
+                      confirmLabel: "Cancel email",
+                      destructive: true,
+                    });
+                    if (!ok) return;
+                    await api.post(`/learning-plan/emails/schedules/${schedId}/cancel`);
+                    await refreshRecipientsAndSchedules();
+                    setNotice("Email schedule cancelled.");
+                  }}
+                />
+              </div>
             </div>
-
-            {activeSchedule?.last_error && (
-              <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-danger-border bg-danger-soft px-3 py-2 text-xs text-danger-ink">
-                <span>{activeSchedule.last_error}</span>
-                {activeSchedule.status === "failed" && (
-                  <button
-                    type="button"
-                    className="btn-secondary px-2.5 py-1 text-xs"
-                    onClick={() => handleRetrySchedule(activeSchedule.id)}
-                  >
-                    <RefreshCw className="h-3 w-3" /> Retry
-                  </button>
-                )}
-              </div>
-            )}
-
-            {/* TAB 1: TOPICS & RESOURCE LINKS */}
-            {weekModalTab === "topics" && (
-              <div className="space-y-2.5">
-                {weekDetail.topics.length === 0 ? (
-                  <div className="rounded-lg border border-border-subtle bg-surface-subtle px-4 py-8 text-center text-xs text-ink-muted">
-                    No topics mapped to Week {weekDetail.week_number} (this week will be marked{" "}
-                    <strong>Skipped: no content</strong> when dispatching).
-                  </div>
-                ) : (
-                  <div className="divide-y divide-border-subtle rounded-lg border border-border-subtle bg-surface">
-                    {weekDetail.topics.map((t) => (
-                      <div key={t.id} className="space-y-1.5 p-3 text-xs">
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <strong className="text-sm text-ink">{t.topic_name}</strong>
-                          <Chip>{t.technology}</Chip>
-                        </div>
-                        {t.subtopics_text && (
-                          <p className="whitespace-pre-line text-ink-muted">{t.subtopics_text}</p>
-                        )}
-                        {t.resources.length > 0 && (
-                          <div className="flex flex-wrap gap-2 pt-1">
-                            {t.resources.map((res) => (
-                              <a
-                                key={res.id}
-                                href={res.url}
-                                target="_blank"
-                                rel="noreferrer"
-                                className="inline-flex items-center gap-1 rounded-md border border-ice-border bg-ice px-2 py-0.5 text-[11px] font-medium text-link hover:underline"
-                              >
-                                <ExternalLink className="h-3 w-3 shrink-0" />
-                                {res.title || extractDomain(res.url)}
-                              </a>
-                            ))}
-                          </div>
-                        )}
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-            )}
-
-            {/* TAB 2: SCHEDULE & MESSAGE PREVIEW */}
-            {weekModalTab === "schedule" && (
-              <div className="space-y-3">
-                {activeSchedule && (activeSchedule.status === "sent" || activeSchedule.status === "failed" || activeSchedule.status === "skipped") ? (
-                  <details className="rounded-lg border border-border-subtle bg-surface-subtle px-3 py-2 text-xs text-ink" open={activeSchedule.status !== "sent"}>
-                    <summary className="cursor-pointer font-semibold flex flex-wrap items-center justify-between gap-2">
-                      <span>
-                        {activeSchedule.status === "sent"
-                          ? `Sent · ${activeSchedule.sent_at ? formatIstDateTime(activeSchedule.sent_at) : "Confirmed"}`
-                          : activeSchedule.status === "skipped"
-                          ? `Skipped · ${activeSchedule.last_error || "no content"}`
-                          : `Delivery failed · ${activeSchedule.last_error || "Check email settings"}`}
-                      </span>
-                      {(activeSchedule.has_attachment_blob || activeSchedule.attachments.length > 0) && (
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.preventDefault();
-                            downloadScheduleAttachment(
-                              activeSchedule.id,
-                              activeSchedule.attachment_filename || "Learning_Material.xlsx"
-                            );
-                          }}
-                          className="inline-flex items-center gap-1 rounded border border-border-subtle bg-surface px-2 py-0.5 text-[11px] font-medium text-link hover:bg-ice"
-                        >
-                          <Download className="h-3 w-3" />
-                          Download{" "}
-                          {activeSchedule.attachment_filename || activeSchedule.attachments[0] || "Learning_Material.xlsx"}
-                          {activeSchedule.attachment_size
-                            ? ` (${formatFileSize(activeSchedule.attachment_size)})`
-                            : ""}
-                        </button>
-                      )}
-                    </summary>
-                    <div className="mt-2 space-y-1.5 text-[11px] text-ink">
-                      <div>
-                        <strong>Recipients ({activeSchedule.recipient_emails.length}):</strong>{" "}
-                        {activeSchedule.recipient_emails.join(", ") || "None"}
-                      </div>
-                      {activeSchedule.delivery_logs.length > 0 && (
-                        <div className="space-y-1 pt-1 border-t border-border-subtle">
-                          <div className="font-semibold text-ink-muted">Delivery log:</div>
-                          {activeSchedule.delivery_logs.map((logItem) => (
-                            <div
-                              key={logItem.id}
-                              className="flex flex-wrap items-center justify-between gap-2 rounded bg-surface px-2 py-1 border border-border-subtle"
-                            >
-                              <span className="font-medium text-ink">{logItem.recipient_email}</span>
-                              <div className="flex items-center gap-2">
-                                <StatusBadge
-                                  label={logItem.status === "sent" ? "Sent" : "Failed"}
-                                  variant={logItem.status === "sent" ? "success" : "danger"}
-                                />
-                                {logItem.error_detail && (
-                                  <span className="text-danger-ink">{logItem.error_detail}</span>
-                                )}
-                              </div>
-                            </div>
-                          ))}
-                        </div>
-                      )}
-                    </div>
-                  </details>
-                ) : (
-                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                    <FormField label="Send Date (IST)">
-                      <input
-                        type="date"
-                        min={new Date().toISOString().slice(0, 10)}
-                        className="field-input"
-                        value={schedDate}
-                        onChange={(e) => setSchedDate(e.target.value)}
-                      />
-                    </FormField>
-                    <FormField label="Send Time (IST)">
-                      <input
-                        type="time"
-                        className="field-input"
-                        value={schedTime}
-                        onChange={(e) => setSchedTime(e.target.value)}
-                      />
-                    </FormField>
-                  </div>
-                )}
-
-                <FormField label="Subject" required>
-                  <input
-                    className="field-input"
-                    value={emailSubject}
-                    onChange={(e) => setEmailSubject(e.target.value)}
-                  />
-                </FormField>
-
-                <FormField label="Email Preview" required>
-                  <textarea
-                    className="field-input min-h-48 font-sans text-xs leading-relaxed"
-                    value={emailBody}
-                    onChange={(e) => setEmailBody(e.target.value)}
-                  />
-                </FormField>
-              </div>
-            )}
-
-            {/* TAB 3: RECIPIENTS CHECKLIST */}
-            {weekModalTab === "recipients" && (
-              <div className="space-y-3 text-xs">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="relative flex-1 min-w-[200px]">
-                    <Search className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-ink-muted" />
-                    <input
-                      type="search"
-                      className="field-input py-1.5 pl-8 text-xs"
-                      placeholder="Search active interns by name or email..."
-                      value={recipientSearch}
-                      onChange={(e) => setRecipientSearch(e.target.value)}
-                    />
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <Chip>
-                      {selectedEmails.length} of {batchRecipientCandidates.length} selected
-                    </Chip>
-                    <button
-                      type="button"
-                      className="btn-secondary px-2.5 py-1 text-xs"
-                      onClick={() =>
-                        setSelectedEmails(batchRecipientCandidates.map((r) => r.email))
-                      }
-                    >
-                      Select all
-                    </button>
-                    <button
-                      type="button"
-                      className="btn-ghost px-2.5 py-1 text-xs"
-                      onClick={() => setSelectedEmails([])}
-                    >
-                      Clear
-                    </button>
-                  </div>
-                </div>
-
-                <div className="scroll-thin max-h-56 divide-y divide-border-subtle overflow-y-auto rounded-lg border border-border-subtle bg-surface">
-                  {filteredRecipientCandidates.length === 0 ? (
-                    <p className="py-6 text-center text-ink-muted">No matching active interns.</p>
-                  ) : (
-                    filteredRecipientCandidates.map((rec) => {
-                      const checked = selectedEmails.includes(rec.email);
-                      return (
-                        <label
-                          key={rec.email}
-                          className={`flex cursor-pointer items-center justify-between gap-2 px-3 py-2 transition ${
-                            checked ? "bg-ice/60" : "hover:bg-surface-subtle"
-                          }`}
-                        >
-                          <div className="flex min-w-0 items-center gap-2.5">
-                            <input
-                              type="checkbox"
-                              checked={checked}
-                              onChange={() =>
-                                setSelectedEmails((prev) =>
-                                  checked
-                                    ? prev.filter((e) => e !== rec.email)
-                                    : [...prev, rec.email]
-                                )
-                              }
-                            />
-                            <div className="min-w-0">
-                              <div className="truncate font-semibold text-ink">{rec.name}</div>
-                              <div className="truncate text-[11px] text-ink-muted">
-                                {rec.email} · {rec.sub}
-                              </div>
-                            </div>
-                          </div>
-                          {checked && <Check className="h-3.5 w-3.5 shrink-0 text-sapphire" />}
-                        </label>
-                      );
-                    })
-                  )}
-                </div>
-
-                <div className="space-y-2 border-t border-border-subtle pt-2.5">
-                  <div className="flex gap-2">
-                    <input
-                      type="email"
-                      className="field-input flex-1 text-xs"
-                      placeholder="Add extra recipient email..."
-                      value={extraEmailInput}
-                      onChange={(e) => setExtraEmailInput(e.target.value)}
-                    />
-                    <button
-                      type="button"
-                      className="btn-secondary px-3 py-1.5 text-xs"
-                      onClick={() => {
-                        const clean = extraEmailInput.trim().toLowerCase();
-                        if (clean && clean.includes("@") && !selectedEmails.includes(clean)) {
-                          setSelectedEmails((prev) => [...prev, clean]);
-                        }
-                        setExtraEmailInput("");
-                      }}
-                    >
-                      Add email
-                    </button>
-                  </div>
-                  {extraSelectedEmails.length > 0 && (
-                    <div className="flex flex-wrap gap-1.5">
-                      {extraSelectedEmails.map((em) => (
-                        <Chip key={em} className="gap-1">
-                          <span>{em}</span>
-                          <button
-                            type="button"
-                            aria-label={`Remove ${em}`}
-                            onClick={() =>
-                              setSelectedEmails((prev) => prev.filter((x) => x !== em))
-                            }
-                            className="rounded hover:bg-sapphire/15"
-                          >
-                            <X className="h-3 w-3" />
-                          </button>
-                        </Chip>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              </div>
-            )}
-
-            {/* TAB 4: CUMULATIVE ATTACHMENT PREVIEW & DOWNLOAD */}
-            {weekModalTab === "attachment" && (
-              <div className="space-y-3 text-xs">
-                <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border-subtle bg-surface-subtle p-3.5">
-                  <div className="flex items-center gap-2.5">
-                    <span className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-ice-border bg-ice text-sapphire">
-                      <Paperclip className="h-4 w-4" />
-                    </span>
-                    <div>
-                      <div className="font-semibold text-ink">
-                        {attachmentPreview?.filename || "Learning_Material.xlsx"}
-                      </div>
-                      <div className="text-[11px] text-ink-muted">
-                        Cumulative workbook through Week {weekDetail.week_number}
-                        {attachmentPreview
-                          ? ` · ${attachmentPreview.included_weeks.length} week(s) · ${formatFileSize(
-                              attachmentPreview.estimated_size
-                            )}`
-                          : ""}
-                      </div>
-                    </div>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <label className="inline-flex items-center gap-1.5 text-[11px] text-ink cursor-pointer">
-                      <input
-                        type="checkbox"
-                        className="h-3.5 w-3.5 rounded border-border-subtle accent-sapphire"
-                        checked={attachWorkbook}
-                        disabled={activeSchedule?.status === "sent"}
-                        onChange={(e) => setAttachWorkbook(e.target.checked)}
-                      />
-                      Attach to email
-                    </label>
-                    <button
-                      type="button"
-                      className="btn-secondary px-3 py-1.5 text-xs"
-                      onClick={() =>
-                        downloadWeekAttachment(
-                          weekDetail.week_number,
-                          planBatchId ? Number(planBatchId) : null,
-                          attachmentPreview?.filename || "Learning_Material.xlsx"
-                        )
-                      }
-                    >
-                      <Download className="h-3.5 w-3.5" />
-                      Download
-                    </button>
-                  </div>
-                </div>
-
-                {attachmentPreview && !attachmentPreview.has_content && (
-                  <div className="rounded-lg border border-border-subtle bg-surface-subtle px-3 py-2 text-[11px] text-ink-muted">
-                    <strong>Skipped: no content</strong> — Week {weekDetail.week_number} has no
-                    curriculum topics yet, so automated email dispatch will mark it skipped.
-                  </div>
-                )}
-
-                {attachmentPreview && attachmentPreview.included_weeks.length > 0 && (
-                  <div className="max-h-72 overflow-auto rounded-lg border border-border-subtle">
-                    <table className="min-w-full border-collapse text-left text-[11px]">
-                      <thead className="sticky top-0 bg-midnight text-white">
-                        <tr>
-                          <th className="px-2.5 py-2 font-semibold">Technology</th>
-                          <th className="px-2.5 py-2 font-semibold">Topic</th>
-                          <th className="px-2.5 py-2 font-semibold">Sub-Topics</th>
-                          <th className="px-2.5 py-2 font-semibold">Resource Links</th>
-                          <th className="px-2.5 py-2 font-semibold">Notes</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {attachmentPreview.included_weeks.map((sec) => (
-                          <React.Fragment key={sec.week_number}>
-                            <tr className="bg-ice font-semibold text-midnight">
-                              <td colSpan={5} className="px-2.5 py-1.5 border-y border-border-subtle">
-                                Week {sec.week_number}: {sec.title}
-                                {sec.date_range ? `, ${sec.date_range}` : ""}
-                              </td>
-                            </tr>
-                            {sec.topics.map((tp, idx) => (
-                              <tr
-                                key={`${sec.week_number}-${idx}`}
-                                className="odd:bg-surface even:bg-surface-subtle align-top"
-                              >
-                                <td className="px-2.5 py-1.5 font-medium text-ink whitespace-nowrap">
-                                  {tp.technology}
-                                </td>
-                                <td className="px-2.5 py-1.5 font-semibold text-ink">
-                                  {tp.topic_name}
-                                </td>
-                                <td className="px-2.5 py-1.5 text-ink-muted">
-                                  {tp.subtopics_text || "—"}
-                                </td>
-                                <td className="px-2.5 py-1.5">
-                                  {tp.links.length > 0 ? (
-                                    <div className="flex flex-col gap-1">
-                                      {tp.links.map((url) => (
-                                        <a
-                                          key={url}
-                                          href={url}
-                                          target="_blank"
-                                          rel="noreferrer"
-                                          className="inline-flex items-center gap-1 text-link hover:underline break-all"
-                                        >
-                                          <ExternalLink className="h-3 w-3 shrink-0" />
-                                          {url}
-                                        </a>
-                                      ))}
-                                    </div>
-                                  ) : (
-                                    <span className="text-ink-muted">—</span>
-                                  )}
-                                </td>
-                                <td className="px-2.5 py-1.5 text-ink-muted">
-                                  {tp.comments || "—"}
-                                </td>
-                              </tr>
-                            ))}
-                          </React.Fragment>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                )}
-              </div>
-            )}
           </div>
-        )}
-      </Modal>
-
-      {/* Add / Edit Use Case Modal */}
-      <Modal
-        open={ucModalOpen}
-        title={editingUc ? `Edit ${editingUc.code}` : "Add Use Case"}
-        onClose={() => setUcModalOpen(false)}
-      >
-        <form onSubmit={handleSaveUseCase} className="space-y-3">
-          {!editingUc && (
-            <FormField label="Technology" required>
-              <Select
-                ariaLabel="Use Case Technology"
-                value={ucFormTech}
-                onChange={(v) => setUcFormTech(v as TechType)}
-                options={TECHNOLOGIES.map((t) => ({ value: t, label: t }))}
-              />
-            </FormField>
-          )}
-          <FormField label="Title" required>
-            <input
-              className="field-input"
-              value={ucFormTitle}
-              onChange={(e) => setUcFormTitle(e.target.value)}
-              required
-            />
-          </FormField>
-          <FormField label="Requirements">
-            <textarea
-              className="field-input min-h-24"
-              value={ucFormRequirements}
-              onChange={(e) => setUcFormRequirements(e.target.value)}
-            />
-          </FormField>
-          <FormField label="Problem Statement">
-            <textarea
-              className="field-input min-h-20"
-              value={ucFormProblem}
-              onChange={(e) => setUcFormProblem(e.target.value)}
-            />
-          </FormField>
-          <div className="flex justify-end gap-2 pt-2">
-            <button
-              type="button"
-              className="btn-secondary"
-              onClick={() => setUcModalOpen(false)}
-            >
-              Cancel
-            </button>
-            <button type="submit" className="btn-primary-gradient">
-              Save
-            </button>
-          </div>
-        </form>
-      </Modal>
-
-      {/* Use-Case Email Preview Modal */}
-      <Modal
-        open={ucEmailModalOpen}
-        title={`Send ${ucTech} Assignment Emails`}
-        onClose={() => setUcEmailModalOpen(false)}
-        wide
-      >
-        <div className="space-y-3">
-          <div className="max-h-80 space-y-2.5 overflow-y-auto">
-            {ucEmailPreviews.map((p) => (
-              <div
-                key={p.intern_id}
-                className="rounded-xl border border-border-subtle bg-surface-subtle p-3 space-y-1.5 text-xs"
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <strong>
-                    {p.intern_name} ({p.intern_email})
-                  </strong>
-                  <span className="font-mono font-semibold text-primary-pressed whitespace-nowrap">
-                    {p.use_case_code}
-                  </span>
-                </div>
-                <div>
-                  <strong>Subject:</strong> {p.subject}
-                </div>
-                <div className="whitespace-pre-wrap rounded-lg border border-border-subtle bg-surface p-2.5">
-                  {p.body}
-                </div>
-              </div>
-            ))}
-          </div>
-
-          <div className="flex justify-end gap-2">
-            <button
-              type="button"
-              className="btn-secondary"
-              onClick={() => setUcEmailModalOpen(false)}
-            >
-              Cancel
-            </button>
-            <button
-              type="button"
-              className="btn-primary-gradient"
-              disabled={ucEmailPreviews.length === 0}
-              onClick={handleSendUcEmails}
-            >
-              <Send className="h-3.5 w-3.5" />
-              Send All ({ucEmailPreviews.length})
-            </button>
-          </div>
-        </div>
-      </Modal>
+        )
+      ) : (
+        <UseCasesSection
+          batches={batches}
+          initialBatchId={selectedBatchId}
+          onError={setError}
+          onNotice={setNotice}
+        />
+      )}
     </div>
   );
 }

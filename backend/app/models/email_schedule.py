@@ -49,6 +49,7 @@ class EmailSchedule(Base):
     attachment_filename: Mapped[str] = mapped_column(String(255), nullable=True)
     attachment_size: Mapped[int] = mapped_column(Integer, nullable=True)
     attachment_bytes: Mapped[bytes] = mapped_column(LargeBinary, nullable=True)
+    merge_context_json: Mapped[str] = mapped_column(Text, nullable=True)
     recipient_emails_json: Mapped[str] = mapped_column(Text, nullable=False, default="[]")
     scheduled_for: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, index=True

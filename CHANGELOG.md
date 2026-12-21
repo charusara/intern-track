@@ -5,6 +5,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Unified Single-Screen Email Management Workspace (`Email Workspace`)
+- **Editable Excel Grid & Persisted Workbook Sync** (`backend/app/domain/email_merge.py`, `xlsx_builder.py`, `learning_plan_service.py`, `learning_plan.py`, `WorkbookSheetEditor.tsx`): Added `GET/PUT /learning-plan/workbook/grid` to open, inspect, filter, and inline-edit `.xlsx` sheets, rows, columns, and cell values (preserving clickable hyperlinks and highlighting invalid email cells) with immediate reflection in the composer/preview and `.xlsx` attachments.
+- **Unified Recipient Manager & Excel Contact Import** (`RecipientManagerPanel.tsx`, `POST /learning-plan/recipients/import-sheet`): Consolidated batch interns, saved recipients, and Excel-detected contacts on the same screen with inline add, edit, delete, selection checkboxes, search, and a live "Will Receive This Email" verification summary.
+- **Email Editor, Dynamic Placeholders & Live Final Preview** (`EmailComposerPreviewPanel.tsx`, `POST /learning-plan/emails/unified-preview`, `POST /learning-plan/emails/unified-send`, Alembic `0013_schedule_merge_context`): Replaced the 4-tab modal workflow with one unified workspace featuring split/toggle live preview per recipient or Excel row, click-to-insert `{{Column}}` / `[Intern Name]` placeholders, `Excel / Custom` vs `Weekly Plan` template switching, attachment/timing settings, immediate delivery results, and a collapsible delivery log (including `POST /learning-plan/emails/schedules/{id}/cancel` and `/emails` route alias).
+
 ### UI Consistency Audit (`v1.1.1-ui-pass`)
 
 | Surface / Component | Audit Finding (Before) | Target Token / Shared Primitive | Status |
