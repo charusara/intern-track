@@ -25,7 +25,9 @@ import { DataTable } from "../../components/DataTable";
 import { FormField } from "../../components/FormField";
 import { Modal } from "../../components/Modal";
 import { StatusBadge, type BadgeVariant } from "../../components/StatusBadge";
-import { TealSelect } from "../../components/TealSelect";
+import { Select } from "../../components/Select";
+import { Chip, PageHeader } from "../../components/ui";
+import { pluralize } from "../../lib/format";
 import {
   ApiError,
   api,
@@ -49,55 +51,42 @@ import type {
 type TechType = "Excel" | "SQL" | "Python";
 const TECHNOLOGIES: TechType[] = ["Excel", "SQL", "Python"];
 
+const UNIFIED_TECH_STYLE = {
+  headerBg: "bg-ice/60 border-ice-border",
+  border: "border-border-subtle",
+  rowTint: "odd:bg-surface even:bg-surface-subtle",
+  pillActive: "bg-sapphire text-white shadow-sm",
+  badge: "info" as BadgeVariant,
+};
+
 const TECH_STYLE: Record<
   TechType,
   { headerBg: string; border: string; rowTint: string; pillActive: string; badge: BadgeVariant }
 > = {
-  Excel: {
-    headerBg: "bg-primary-soft/70 border-primary-border",
-    border: "border-primary-border",
-    rowTint: "odd:bg-surface even:bg-primary-soft/20",
-    pillActive: "bg-primary text-white shadow-sm",
-    badge: "active",
-  },
-  SQL: {
-    headerBg: "bg-secondary-soft/70 border-secondary-border",
-    border: "border-secondary-border",
-    rowTint: "odd:bg-surface even:bg-secondary-soft/20",
-    pillActive: "bg-secondary text-white shadow-sm",
-    badge: "info",
-  },
-  Python: {
-    headerBg: "bg-cyan-soft/70 border-cyan-border",
-    border: "border-cyan-border",
-    rowTint: "odd:bg-surface even:bg-cyan-soft/20",
-    pillActive: "bg-cyan text-white shadow-sm",
-    badge: "cyan",
-  },
+  Excel: UNIFIED_TECH_STYLE,
+  SQL: UNIFIED_TECH_STYLE,
+  Python: UNIFIED_TECH_STYLE,
 };
 
 function emailStatusVariant(status: string): BadgeVariant {
   switch (status) {
     case "sent":
-      return "active";
+      return "success";
     case "scheduled":
       return "info";
     case "processing":
       return "warning";
     case "failed":
       return "danger";
+    case "skipped":
+      return "neutral";
     default:
       return "neutral";
   }
 }
 
-function techBadgeVariant(tech: string): BadgeVariant {
-  const t = tech.toLowerCase();
-  if (t.includes("excel")) return "active";
-  if (t.includes("sql")) return "info";
-  if (t.includes("python")) return "cyan";
-  if (t.includes("soft")) return "warning";
-  return "neutral";
+function techBadgeVariant(_tech: string): BadgeVariant {
+  return "info";
 }
 
 function sheetTabIcon(key: WorkbookSheet["key"]) {
@@ -795,11 +784,10 @@ export function LearningCommunicationsPage() {
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-xl font-bold text-ink">Learning</h1>
-        </div>
-      </div>
+      <PageHeader
+        title="Learning"
+        subtitle="Weekly plan, curriculum workbook, and practical use-case assignments"
+      />
 
       {error && (
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-danger-border bg-danger-soft px-3.5 py-2.5 text-xs text-danger-ink">
@@ -882,7 +870,7 @@ export function LearningCommunicationsPage() {
             >
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-3 flex-1 min-w-[260px] items-end">
                 <FormField label="Batch">
-                  <TealSelect
+                  <Select
                     ariaLabel="Learning Batch"
                     value={planBatchId}
                     onChange={(v) => setPlanBatchId(v)}
@@ -966,8 +954,13 @@ export function LearningCommunicationsPage() {
                   key: "topics_count",
                   header: "Topics",
                   sortValue: (w) => w.topics_count,
-                  cellClassName: "whitespace-nowrap w-24",
-                  render: (w) => <StatusBadge label={`${w.topics_count}`} variant="info" />,
+                  cellClassName: "whitespace-nowrap w-28",
+                  render: (w) =>
+                    w.topics_count > 0 ? (
+                      <Chip>{pluralize(w.topics_count, "topic")}</Chip>
+                    ) : (
+                      <span className="text-xs text-ink-muted">No content</span>
+                    ),
                 },
                 {
                   key: "scheduled_email_at",
@@ -1049,7 +1042,7 @@ export function LearningCommunicationsPage() {
                 onChange={(e) => setSheetSearch(e.target.value)}
               />
               {currentSheet && currentSheet.key !== "online_resource" ? (
-                <TealSelect
+                <Select
                   ariaLabel="Filter by Week"
                   compact
                   value={sheetWeekFilter}
@@ -1059,7 +1052,7 @@ export function LearningCommunicationsPage() {
               ) : (
                 <div className="hidden sm:block" />
               )}
-              <TealSelect
+              <Select
                 ariaLabel="Filter by Technology"
                 compact
                 value={sheetTechFilter}
@@ -1236,7 +1229,7 @@ export function LearningCommunicationsPage() {
             <div className="flex flex-wrap items-end gap-3">
               <div className="w-56">
                 <FormField label="Batch">
-                  <TealSelect
+                  <Select
                     ariaLabel="Use Case Batch"
                     value={ucBatchId}
                     onChange={(val) => setUcBatchId(val)}
@@ -1469,7 +1462,7 @@ export function LearningCommunicationsPage() {
                       header: "Use Case",
                       cellClassName: "min-w-[260px]",
                       render: (r) => (
-                        <TealSelect
+                        <Select
                           ariaLabel={`Use Case for ${r.intern_name}`}
                           compact
                           value={String(r.use_case_id)}
@@ -1552,7 +1545,7 @@ export function LearningCommunicationsPage() {
                 clientPagination
                 pageSize={15}
                 rowClassName={() => activeStyle.rowTint}
-                emptyMessage="No confirmed assignments yet. Complete Step 2 above."
+                emptyMessage="No confirmed assignments yet. Generate and confirm pairs in Assign."
                 columns={[
                   {
                     key: "intern_code",
@@ -1631,24 +1624,42 @@ export function LearningCommunicationsPage() {
               </div>
             )}
 
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <FormField label="Send Date">
-                <input
-                  type="date"
-                  className="field-input"
-                  value={schedDate}
-                  onChange={(e) => setSchedDate(e.target.value)}
-                />
-              </FormField>
-              <FormField label="Send Time">
-                <input
-                  type="time"
-                  className="field-input"
-                  value={schedTime}
-                  onChange={(e) => setSchedTime(e.target.value)}
-                />
-              </FormField>
-            </div>
+            {activeSchedule?.status === "sent" ? (
+              <details className="rounded-lg border border-success-border bg-success-soft/50 px-3 py-2 text-xs text-success-ink">
+                <summary className="cursor-pointer font-semibold">
+                  Sent · View delivery details
+                </summary>
+                <div className="mt-2 space-y-1 text-[11px] text-ink">
+                  <div>
+                    <strong>Dispatched:</strong>{" "}
+                    {activeSchedule.sent_at ? formatIstDateTime(activeSchedule.sent_at) : "Confirmed"}
+                  </div>
+                  <div>
+                    <strong>Recipients:</strong> {activeSchedule.recipient_emails.length}
+                  </div>
+                </div>
+              </details>
+            ) : (
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <FormField label="Send Date">
+                  <input
+                    type="date"
+                    min={new Date().toISOString().slice(0, 10)}
+                    className="field-input"
+                    value={schedDate}
+                    onChange={(e) => setSchedDate(e.target.value)}
+                  />
+                </FormField>
+                <FormField label="Send Time">
+                  <input
+                    type="time"
+                    className="field-input"
+                    value={schedTime}
+                    onChange={(e) => setSchedTime(e.target.value)}
+                  />
+                </FormField>
+              </div>
+            )}
 
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border-subtle bg-surface-subtle px-3 py-2 text-xs">
               <div>
@@ -1671,7 +1682,7 @@ export function LearningCommunicationsPage() {
 
             {showRecipientPicker && (
               <FormField label="Recipients">
-                <TealSelect
+                <Select
                   ariaLabel="Weekly Email Recipients"
                   multiple
                   values={selectedEmails}
@@ -1750,7 +1761,7 @@ export function LearningCommunicationsPage() {
         <form onSubmit={handleSaveUseCase} className="space-y-3">
           {!editingUc && (
             <FormField label="Technology" required>
-              <TealSelect
+              <Select
                 ariaLabel="Use Case Technology"
                 value={ucFormTech}
                 onChange={(v) => setUcFormTech(v as TechType)}

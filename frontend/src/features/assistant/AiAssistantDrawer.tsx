@@ -1,7 +1,8 @@
-import { AlertTriangle, Download, Sparkles, Target, X } from "lucide-react";
+import { AlertTriangle, Download, Sparkles, Target } from "lucide-react";
 import React, { useEffect, useState } from "react";
+import { Select } from "../../components/Select";
 import { StatusBadge } from "../../components/StatusBadge";
-import { TealSelect } from "../../components/TealSelect";
+import { Button, Drawer } from "../../components/ui";
 import { ApiError, api, downloadReport, formatIstDateTime } from "../../lib/api";
 import { useAuth } from "../../lib/auth";
 import type { AssistantAnswer, EarlyWarning, Intern, RoleSuitability } from "../../lib/types";
@@ -109,48 +110,20 @@ export function AiAssistantDrawer({
   }
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex justify-end bg-ink/40 backdrop-blur-[1px]"
-      onClick={onClose}
-      role="dialog"
-      aria-modal="true"
-      aria-label="AI Programme Assistant"
+    <Drawer
+      open={open}
+      title="AI Programme Assistant"
+      subtitle="Scoped strictly to your authorized records"
+      onClose={onClose}
     >
-      <div
-        className="flex h-full w-full max-w-xl flex-col border-l border-border-subtle bg-surface shadow-modal"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="flex shrink-0 items-center justify-between gap-3 bg-gradient-to-r from-primary to-primary-hover px-5 py-3.5 text-white">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <Sparkles className="h-5 w-5 shrink-0" />
-            <div className="min-w-0">
-              <h3 className="truncate text-base font-semibold text-white">
-                AI Programme Assistant
-              </h3>
-              <p className="truncate text-xs text-primary-soft/90">
-                Scoped strictly to your authorized records
-              </p>
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close assistant"
-            title="Close"
-            className="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-white/10 text-white hover:bg-white/20"
-          >
-            <X className="h-4 w-4" />
-          </button>
-        </div>
-
-        <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-4">
+      <div className="space-y-4">
           <div className="inline-flex flex-wrap gap-1 rounded-lg border border-border-subtle bg-surface-subtle p-1">
             <button
               type="button"
               onClick={() => setTab("ask")}
               className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition ${
                 tab === "ask"
-                  ? "bg-surface text-primary-pressed shadow-sm font-semibold"
+                  ? "bg-surface text-sapphire shadow-sm font-semibold"
                   : "text-ink-muted hover:text-ink"
               }`}
             >
@@ -162,7 +135,7 @@ export function AiAssistantDrawer({
               onClick={() => setTab("suitability")}
               className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition ${
                 tab === "suitability"
-                  ? "bg-surface text-primary-pressed shadow-sm font-semibold"
+                  ? "bg-surface text-sapphire shadow-sm font-semibold"
                   : "text-ink-muted hover:text-ink"
               }`}
             >
@@ -174,7 +147,7 @@ export function AiAssistantDrawer({
               onClick={() => setTab("warnings")}
               className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition ${
                 tab === "warnings"
-                  ? "bg-surface text-primary-pressed shadow-sm font-semibold"
+                  ? "bg-surface text-sapphire shadow-sm font-semibold"
                   : "text-ink-muted hover:text-ink"
               }`}
             >
@@ -197,7 +170,7 @@ export function AiAssistantDrawer({
                     key={q}
                     type="button"
                     onClick={() => setQuestion(q)}
-                    className="rounded-md border border-border-strong bg-surface px-2.5 py-1 text-left text-[11px] font-medium text-primary-pressed transition hover:border-primary hover:bg-primary-soft"
+                    className="rounded-md border border-border-strong bg-surface px-2.5 py-1 text-left text-[11px] font-medium text-sapphire transition hover:border-sapphire hover:bg-ice"
                   >
                     {q}
                   </button>
@@ -213,17 +186,18 @@ export function AiAssistantDrawer({
                   required
                 />
                 <div className="flex flex-wrap gap-2">
-                  <button type="submit" className="btn-primary-gradient" disabled={loading}>
+                  <Button type="submit" variant="primary" size="sm" loading={loading}>
                     {loading ? "Analyzing..." : "Ask Assistant"}
-                  </button>
-                  <button
+                  </Button>
+                  <Button
                     type="button"
-                    className="btn-soft"
+                    variant="secondary"
+                    size="sm"
                     onClick={handleCohortReport}
                     disabled={loading}
                   >
                     Generate Progress Report
-                  </button>
+                  </Button>
                 </div>
               </form>
 
@@ -267,7 +241,7 @@ export function AiAssistantDrawer({
               </p>
               <div className="flex gap-2">
                 <div className="flex-1 min-w-0">
-                  <TealSelect
+                  <Select
                     ariaLabel="Select intern for suitability analysis"
                     searchable
                     searchPlaceholder="Search intern by name or ID..."
@@ -351,8 +325,7 @@ export function AiAssistantDrawer({
               )}
             </div>
           )}
-        </div>
       </div>
-    </div>
+    </Drawer>
   );
 }

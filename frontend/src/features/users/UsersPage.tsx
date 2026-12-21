@@ -5,7 +5,8 @@ import { DataTable } from "../../components/DataTable";
 import { FormField } from "../../components/FormField";
 import { Modal } from "../../components/Modal";
 import { StatusBadge, formatRoleLabel } from "../../components/StatusBadge";
-import { TealSelect } from "../../components/TealSelect";
+import { Select } from "../../components/Select";
+import { Button, PageHeader } from "../../components/ui";
 import { ApiError, api } from "../../lib/api";
 import { useBatch } from "../../lib/batch";
 import type { User, UserRole } from "../../lib/types";
@@ -116,32 +117,22 @@ export function UsersPage() {
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-2.5">
-        <div>
-          <h1 className="text-xl font-bold tracking-tight text-ink">Users</h1>
-          <p className="text-xs text-ink-muted">
-            Allow-listed staff accounts, role permissions, and mentor batch links
-          </p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            className="btn-secondary px-3 py-1.5 text-xs"
-            onClick={() => setPasteOpen(true)}
-          >
-            <FileSpreadsheet className="h-3.5 w-3.5" />
-            Paste from Excel
-          </button>
-          <button
-            type="button"
-            className="btn-primary-gradient px-3.5 py-1.5 text-xs"
-            onClick={() => setAddOpen(true)}
-          >
-            <Plus className="h-3.5 w-3.5" />
-            Add Person
-          </button>
-        </div>
-      </div>
+      <PageHeader
+        title="Users"
+        subtitle="Allow-listed staff accounts, role permissions, and mentor batch links"
+        action={
+          <>
+            <Button variant="secondary" size="sm" onClick={() => setPasteOpen(true)}>
+              <FileSpreadsheet className="h-3.5 w-3.5" />
+              Paste from Excel
+            </Button>
+            <Button variant="primary" size="sm" onClick={() => setAddOpen(true)}>
+              <Plus className="h-3.5 w-3.5" />
+              Add Person
+            </Button>
+          </>
+        }
+      />
 
       {error && (
         <div
@@ -234,7 +225,7 @@ export function UsersPage() {
               render: (u) => (
                 <div className="flex items-center gap-2">
                   <div className="w-32">
-                    <TealSelect
+                    <Select
                       ariaLabel={`Change role for ${u.name}`}
                       compact
                       value={u.role}
@@ -334,7 +325,7 @@ export function UsersPage() {
         {deactivateTarget && (
           <div className="space-y-3 text-xs">
             <FormField label="Apply one replacement mentor to all">
-              <TealSelect
+              <Select
                 ariaLabel="Replace all interns with mentor"
                 value=""
                 onChange={(val) => {
@@ -368,7 +359,7 @@ export function UsersPage() {
                       </div>
                     </div>
                     <div className="w-48">
-                      <TealSelect
+                      <Select
                         ariaLabel={`Replacement mentor for ${a.intern_name}`}
                         compact
                         value={repMap[key] || ""}

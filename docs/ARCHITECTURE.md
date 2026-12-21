@@ -44,7 +44,7 @@ intern-track/
     └── src/
         ├── tokens.css           # Single design tokens CSS variables file (RGB channels)
         ├── index.css            # Imports tokens.css + Tailwind layers
-        ├── components/          # Layout, ConfirmDialog, DataTable, TealSelect, InternScoringPanel, Modal, StatusBadge, FormField, EmptyState
+        ├── components/          # Layout, ui, ConfirmDialog, DataTable, Select, InternScoringPanel, Modal, Drawer, StatusBadge, FormField, EmptyState, ErrorBoundary
         ├── features/            # Dashboard, Interns, Attendance, Scoring, Learning, Users, Auth, Assistant, Notifications
         └── lib/                 # api.ts, auth.tsx, batch.tsx, types.ts
 ```
@@ -93,7 +93,7 @@ intern-track/
 
 ## 6. Design System
 
-- **Single Tokens File**: `frontend/src/tokens.css` defines all colours as RGB channel triplets (`--rgb-primary`, `--rgb-secondary`, `--rgb-sidebar-from`, `--rgb-slate-*`, etc.), cohesive pure-blue gradient (`--gradient-brand`: `#173A6B` → `#1D4ED8` → `#2563EB`), radii, and shadows. `frontend/tailwind.config.js` maps directly to `rgb(var(--rgb-*) / <alpha-value>)`.
-- **No Hardcoded Colours**: Verified via codebase grep that zero hex colours appear inside `.ts`/`.tsx` components.
-- **Shared Components**: `Layout`, `ConfirmDialog` (`useConfirm`), `DataTable`, `TealSelect`, `InternScoringPanel`, `Modal`, `StatusBadge`, `FormField`, `EmptyState`.
+- **Single Tokens File**: `frontend/src/tokens.css` defines all colours as RGB channel triplets (`--rgb-midnight`, `--rgb-sapphire`, `--rgb-steel`, `--rgb-link`, `--rgb-ice`, `--rgb-champagne`, muted status tokens), signature gradient (`--gradient-brand`: Midnight Navy `#0B1F3F` → Deep Sapphire `#14305F`), 4px spacing/radii (`8px` controls, `12px` cards), and two navy-tinted shadow levels. `frontend/tailwind.config.js` maps directly to `rgb(var(--rgb-*) / <alpha-value>)`.
+- **No Hardcoded Colours**: Verified via codebase grep that zero hex colours appear inside `.ts`/`.tsx`/`.css` files outside `tokens.css` (plus subtle 6% inline SVG pattern and `#0B1F3F`/`#B8975A` favicon).
+- **Shared Components**: `Layout`, `ui` (`Button`, `Card`, `PageHeader`, `Chip`, `RankBadge`, `Skeleton`, `ErrorState`, `Pagination`, `ScrollArea`, `Avatar`, `Drawer`), `ConfirmDialog` (`useConfirm`), `DataTable`, `Select`, `InternScoringPanel`, `Modal`, `StatusBadge`, `FormField`, `EmptyState`, `ErrorBoundary`.
 - **Performance**: Route-level lazy code-splitting (`React.lazy` + `Suspense`) in `frontend/src/App.tsx`.

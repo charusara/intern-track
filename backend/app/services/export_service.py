@@ -100,9 +100,9 @@ def generate_report_pdf(title: str, subtitle: str, body_markdown: str) -> bytes:
 def generate_report_docx(title: str, subtitle: str, body_markdown: str) -> bytes:
     """Generate a valid Word (.docx) OOXML document using pure Python zipfile."""
     paragraphs: list[str] = [
-        f"<w:p><w:r><w:rPr><w:b/><w:sz w:val='32'/></w:rPr>"
+        f"<w:p><w:r><w:rPr><w:b/><w:color w:val='0B1F3F'/><w:sz w:val='32'/></w:rPr>"
         f"<w:t>{escape(title)}</w:t></w:r></w:p>",
-        f"<w:p><w:r><w:rPr><w:i/><w:color w:val='64748B'/></w:rPr>"
+        f"<w:p><w:r><w:rPr><w:i/><w:color w:val='5A6880'/></w:rPr>"
         f"<w:t>{escape(subtitle)}</w:t></w:r></w:p>",
     ]
 
@@ -115,7 +115,7 @@ def generate_report_docx(title: str, subtitle: str, body_markdown: str) -> bytes
         text = _strip_markdown(stripped)
         if is_heading:
             paragraphs.append(
-                f"<w:p><w:r><w:rPr><w:b/><w:sz w:val='24'/></w:rPr>"
+                f"<w:p><w:r><w:rPr><w:b/><w:color w:val='14305F'/><w:sz w:val='24'/></w:rPr>"
                 f"<w:t>{escape(text)}</w:t></w:r></w:p>"
             )
         else:

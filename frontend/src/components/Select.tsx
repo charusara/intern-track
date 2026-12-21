@@ -9,8 +9,6 @@ export interface SelectOption {
   disabled?: boolean;
 }
 
-export type TealSelectOption = SelectOption;
-
 interface SelectProps {
   id?: string;
   value?: string;
@@ -346,5 +344,3 @@ export function Select({
     </div>
   );
 }
-
-export const TealSelect = Select;

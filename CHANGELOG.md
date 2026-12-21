@@ -16,10 +16,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 | Interns (`InternsPage.tsx`, `InternDetailModal.tsx`, `MentorAllocationModal.tsx`, `AddPersonModal.tsx`, `PastePeopleModal.tsx`) | Toolbar wrapping, `PageHeader`, `Select`, URL-driven modal tabs, `?view=exited` deep link, white modal headers, canonical `Upcoming` status label | [x] Done |
 | Scoring (`ScoringPage.tsx`, `InternScoringPanel.tsx`) | Master-detail split, `Select`, 0–5 segmented radiogroup with arrow keys & Clear, progress/avg, Save/Cancel controls, Scorecard tab with #1 Champagne rank | [x] Done |
 | Attendance (`AttendancePage.tsx`) | `PageHeader`, `Select`, Leave/WFH tables, synced slide-over `Drawer` without duplication, canonical `Upcoming` filter label | [x] Done |
-| Learning (`LearningCommunicationsPage.tsx`) | `PageHeader`, `Select`, today-or-later schedule validation, sent-week details popover, `Topics` count investigation, step numbers removed | [ ] Pending |
-| Users (`UsersPage.tsx`) | `PageHeader`, `Select`, role badges, active toggle confirm, Replace & Deactivate Mentor modal | [ ] Pending |
-| Drawers & Popovers (`AiAssistantDrawer.tsx`, `NotificationPopover.tsx`) | Migrated onto shared `Drawer`, `Button`, `ScrollArea`, navy tokens | [ ] Pending |
-| Non-visual Surfaces (`index.html` favicon, email HTML template, PDF/DOCX exports, docs) | Favicon `#0B1F3F` + `#B8975A`; email HTML & PDF/DOCX navy styling; `README.md`, `ARCHITECTURE.md`, `USER_GUIDE.md` updated | [ ] Pending |
+| Learning (`LearningCommunicationsPage.tsx`) | `PageHeader`, `Select`, today-or-later schedule validation, sent-week details popover, `Topics` count fixed to `"X topic(s)" / "No content"`, step numbers removed, unified neutral subject chips | [x] Done |
+| Users (`UsersPage.tsx`) | `PageHeader`, `Select`, role badges, active toggle confirm, Replace & Deactivate Mentor modal | [x] Done |
+| Drawers & Popovers (`AiAssistantDrawer.tsx`, `NotificationPopover.tsx`) | Migrated onto shared `Drawer`, `Button`, `Select`, `ScrollArea`, navy tokens | [x] Done |
+| Non-visual Surfaces (`index.html` favicon, email HTML template, PDF/DOCX exports, docs) | Favicon `#0B1F3F` + `#B8975A`; email HTML (`#0B1F3F`/`#14305F`) & DOCX (`0B1F3F`/`14305F`/`5A6880`) navy styling; `ARCHITECTURE.md`, `USER_GUIDE.md` updated | [x] Done |
 
 ## [1.1.0] - 2026-12-21
 
@@ -112,3 +112,4 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ### Assumptions
 - Kept the existing `head` / `manager` shared permission helper (`require_head = require_head_or_manager`) unchanged as instructed in Phase 1 item 3.
 - **Top Attendance ranking (`dashboard_service.py`)**: Ranks active programme interns (with `working_days_elapsed > 0`) by highest attendance percentage `(100 - leave_pct)` descending, with ties broken alphabetically by name, and exposes `attendance_pct` while preserving `top_leave_takers` and `days` fields for API compatibility.
+- **Learning Topics count**: Week 1 `Pre-Induction` had 1 grouped summary topic, and placeholder weeks showed `"1"` inside a status badge. Replaced bare status badge numbers with neutral `Chip` (`"X topic(s)"` or `"No content"` for empty weeks).

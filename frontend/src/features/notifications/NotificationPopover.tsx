@@ -51,13 +51,13 @@ export function NotificationPopover({
 
   return (
     <div
-      className="fixed right-3 top-14 z-50 max-h-[75vh] w-[min(440px,calc(100vw-24px))] overflow-y-auto rounded-xl border border-border-subtle bg-surface p-4 shadow-modal sm:right-6"
+      className="scroll-thin fixed right-3 top-14 z-50 max-h-[75vh] w-[min(440px,calc(100vw-24px))] overflow-y-auto rounded-xl border border-border-subtle bg-surface p-4 shadow-modal sm:right-6"
       role="dialog"
       aria-label="Notifications and Audit"
     >
       <div className="mb-3 flex items-center justify-between gap-2 border-b border-border-subtle pb-2.5">
         <div className="flex items-center gap-2 text-sm font-semibold text-ink">
-          <Bell className="h-4 w-4 text-primary" />
+          <Bell className="h-4 w-4 text-steel" />
           <span>Notifications{isHeadOrManager ? " & Audit" : ""}</span>
         </div>
         <div className="flex items-center gap-1.5">
@@ -133,7 +133,7 @@ export function NotificationPopover({
                 className={`rounded-lg border p-2.5 ${
                   n.is_read
                     ? "border-border-subtle bg-surface"
-                    : "border-primary-border bg-primary-soft"
+                    : "border-ice-border bg-ice"
                 }`}
               >
                 <div className="flex items-start justify-between gap-2">

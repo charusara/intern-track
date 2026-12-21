@@ -40,7 +40,7 @@ InternTrack uses a **0 to 5** scale with **one current score** per `(intern, sub
 
 ## 5. Pages Overview
 
-- **Dashboard (`/`)**: Compact KPI strip linking to filtered Interns views, plus 3 fixed-size ranked cards (**Top Attendance (Leave)**, **Top WFH**, **Top Scores** for Head/Manager only) and **Mentors & Scoring Progress**. Every row links straight to the intern's corresponding tab.
+- **Dashboard (`/`)**: 6 identical KPI cards (Total Interns, Total Mentors, Upcoming, Active, Completed, Exited summary card) linking to filtered Interns views, plus 4 fixed-size cards (**Top Attendance** ranked by highest attendance %, **Top WFH**, **Top Scores** for Head/Manager with Champagne `#1` badge, and **Mentors & Scoring Progress**). Every row links straight to the intern's corresponding tab.
 - **Interns (`/interns`)**: Search, status/mentor filters, sorting, **Shuffle / Allocation**, single **Open** action, and unified profile modal (`Overview`, `Mentors History`, `Attendance`, `Scores`, `Notes`).
 - **Attendance (`/attendance`)**: Per-intern Leave days/%, WFH days/% over elapsed Mon–Fri working days (excluding fixed public holidays), `"On Leave Today"` & `"WFH Today"` cards, Google Sheets sync, and monthly-grouped slide-over detail drawer.
 - **Scoring (`/scoring`)**: Split-pane scoring workspace with `All / Scored / Pending` filter, pagination, slot-enforced forms, and Head/Manager-only **Scorecard** tab with editable weights and advisory Role Fit.
