@@ -184,12 +184,19 @@ describe("WeekEmailConfigurePage & RoleFitBadge", () => {
     );
 
     expect(await screen.findByRole("heading", { name: "Week 2: SQL Filtering & Joins" })).toBeInTheDocument();
-    // Single-page elements visible simultaneously without switching tabs
-    expect(screen.getByRole("heading", { name: "Recipients" })).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "Email Content & Preview" })).toBeInTheDocument();
-    expect(screen.getByText("Hi Aarav Sharma,")).toBeInTheDocument();
+    // Single compose space without inline preview covering the editor
+    expect(screen.getByLabelText("Email subject")).toBeInTheDocument();
+    expect(screen.getByLabelText("Email body")).toBeInTheDocument();
+    expect(screen.queryByText("Hi Aarav Sharma,")).not.toBeInTheDocument();
 
-    // Add recipient inline
+    // Clicking Preview Email opens popup preview on demand
+    fireEvent.click(screen.getByRole("button", { name: /Preview Email/i }));
+    expect(await screen.findByRole("heading", { name: "Email Preview" })).toBeInTheDocument();
+    expect(screen.getByText("Hi Aarav Sharma,")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Close modal" }));
+
+    // Edit Recipients expands inline within the To row
+    fireEvent.click(screen.getByRole("button", { name: /Edit Recipients/i }));
     fireEvent.change(screen.getByLabelText("New recipient name"), { target: { value: "QA Reviewer" } });
     fireEvent.change(screen.getByLabelText("New recipient email"), {
       target: { value: "reviewer@example.com" },
@@ -215,7 +222,7 @@ describe("WeekEmailConfigurePage & RoleFitBadge", () => {
       );
     });
 
-    // Edit email subject & schedule on the same page
+    // Edit email subject & schedule on the same compose canvas
     fireEvent.change(screen.getByLabelText("Email subject"), {
       target: { value: "Week 2: Updated SQL Plan" },
     });

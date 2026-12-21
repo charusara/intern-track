@@ -55,21 +55,29 @@ test.describe("Refined Attendance, Role Fit Colours & Single-Page Week Configure
     await expect(page.getByRole("button", { name: "Power BI" })).toBeVisible();
     await page.screenshot({ path: path.join(SCREENSHOT_DIR, "02_scoring_role_fit_colours.png") });
 
-    // 3. Learning -> Weekly Plan -> Clicking Configure opens in-place modal within /learning itself
+    // 3. Learning -> Excel Workbook tab restored & Configure opens clean single-space composer with on-demand Preview
     await page.getByRole("link", { name: "Learning", exact: true }).click();
     await page.waitForURL(/\/learning/);
     await expect(page.getByRole("tab", { name: "Weekly Plan" })).toBeVisible();
+    await expect(page.getByRole("tab", { name: "Excel Workbook" })).toBeVisible();
+
+    await page.getByRole("tab", { name: "Excel Workbook" }).click();
+    await expect(page.getByRole("heading", { name: "Excel Workbook" })).toBeVisible();
+    await page.screenshot({ path: path.join(SCREENSHOT_DIR, "02b_excel_workbook_tab.png") });
+    await page.getByRole("tab", { name: "Weekly Plan" }).click();
+
     await page.getByRole("button", { name: "Configure" }).first().click();
     await expect(page).toHaveURL(/\/learning/);
     const modal = page.getByRole("dialog");
     await expect(modal).toBeVisible();
-    await expect(modal.getByRole("heading", { name: "Recipients" })).toBeVisible();
-    await expect(modal.getByRole("heading", { name: "Email Content & Preview" })).toBeVisible();
-    await expect(modal.getByText("Final Email Preview")).toBeVisible();
+    await expect(modal.getByLabel("Email subject")).toBeVisible();
+    await expect(modal.getByLabel("Email body")).toBeVisible();
+    await expect(modal.getByRole("button", { name: /Preview Email/i })).toBeVisible();
+    await expect(modal.getByRole("button", { name: /View Excel Sheet/i })).toBeVisible();
     const nextWeekBtn = modal.getByRole("button", { name: "Next week" });
     if (await nextWeekBtn.isEnabled()) {
       await nextWeekBtn.click();
-      await expect(modal.getByText(/Week 2 Topics/i)).toBeVisible();
+      await expect(modal.getByText(/Week 2 Topics:/i)).toBeVisible();
     }
 
     await page.screenshot({

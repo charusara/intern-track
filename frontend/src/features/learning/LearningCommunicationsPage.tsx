@@ -20,9 +20,16 @@ import { Select } from "../../components/Select";
 import { StatusBadge } from "../../components/StatusBadge";
 import { PageHeader, SegmentedControl } from "../../components/ui";
 import { ApiError, api, downloadWorkbookFile, formatIstDateTime } from "../../lib/api";
-import type { Batch, LearningWeekSummary, WorkbookFileInfo } from "../../lib/types";
+import type {
+  Batch,
+  LearningWeekSummary,
+  WorkbookFileInfo,
+  WorkbookGridResponse,
+  WorkbookGridSheet,
+} from "../../lib/types";
 import { UseCasesSection } from "./UseCasesSection";
 import { WeekEmailConfigurePanel } from "./WeekEmailConfigurePage";
+import { WorkbookSheetEditor } from "./WorkbookSheetEditor";
 
 function renderEmailStatusBadge(status: string, reason?: string) {
   switch (status) {
@@ -74,7 +81,7 @@ function renderEmailStatusBadge(status: string, reason?: string) {
 export function LearningCommunicationsPage() {
   const confirm = useConfirm();
 
-  const [mainTab, setMainTab] = useState<"weekly" | "use-cases">("weekly");
+  const [mainTab, setMainTab] = useState<"weekly" | "excel" | "use-cases">("weekly");
   const [configuringWeekNumber, setConfiguringWeekNumber] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -87,6 +94,14 @@ export function LearningCommunicationsPage() {
   const [workbookInfo, setWorkbookInfo] = useState<WorkbookFileInfo | null>(null);
   const [uploadingWb, setUploadingWb] = useState(false);
   const wbFileInputRef = useRef<HTMLInputElement | null>(null);
+
+  // Restored Excel Workbook Grid state
+  const [gridMeta, setGridMeta] = useState<WorkbookGridResponse | null>(null);
+  const [gridSheets, setGridSheets] = useState<WorkbookGridSheet[]>([]);
+  const [activeSheetIndex, setActiveSheetIndex] = useState(0);
+  const [gridDirty, setGridDirty] = useState(false);
+  const [savingGrid, setSavingGrid] = useState(false);
+  const [loadingGrid, setLoadingGrid] = useState(false);
 
   async function loadBatchesAndWeeks(selectedBatchId = planBatchId) {
     setLoadingWeeks(true);
@@ -117,9 +132,31 @@ export function LearningCommunicationsPage() {
     }
   }
 
+  async function loadWorkbookGrid() {
+    setLoadingGrid(true);
+    setError(null);
+    try {
+      const res = await api.get<WorkbookGridResponse>("/learning-plan/workbook/grid");
+      setGridMeta(res);
+      setGridSheets(res.sheets);
+      setGridDirty(false);
+      setActiveSheetIndex((prev) => (prev < res.sheets.length ? prev : 0));
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Failed to load Excel workbook.");
+    } finally {
+      setLoadingGrid(false);
+    }
+  }
+
   useEffect(() => {
     loadBatchesAndWeeks("");
   }, []);
+
+  useEffect(() => {
+    if (mainTab === "excel" && gridSheets.length === 0) {
+      loadWorkbookGrid();
+    }
+  }, [mainTab]);
 
   useEffect(() => {
     if (planBatchId) {
@@ -182,11 +219,69 @@ export function LearningCommunicationsPage() {
       });
       setWorkbookInfo(res);
       setNotice(`Workbook replaced: ${res.filename}`);
+      await loadWorkbookGrid();
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Failed to upload workbook.");
     } finally {
       setUploadingWb(false);
       if (wbFileInputRef.current) wbFileInputRef.current.value = "";
+    }
+  }
+
+  async function uploadExcelFileFromEditor(file: File) {
+    const confirmed = await confirm({
+      title: `Replace Excel workbook with "${file.name}"?`,
+      description: "Replaces the stored .xlsx workbook sheets.",
+      confirmLabel: "Replace workbook",
+    });
+    if (!confirmed) return;
+    setUploadingWb(true);
+    setError(null);
+    try {
+      const buf = await file.arrayBuffer();
+      const bytes = new Uint8Array(buf);
+      let binary = "";
+      for (let i = 0; i < bytes.byteLength; i++) {
+        binary += String.fromCharCode(bytes[i]);
+      }
+      const res = await api.post<WorkbookFileInfo>("/learning-plan/workbook", {
+        filename: file.name,
+        content_type:
+          file.type || "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        content_base64: btoa(binary),
+      });
+      setWorkbookInfo(res);
+      setNotice(`Excel workbook loaded: ${res.filename}`);
+      await loadWorkbookGrid();
+      await loadBatchesAndWeeks(planBatchId);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Failed to upload .xlsx file.");
+    } finally {
+      setUploadingWb(false);
+    }
+  }
+
+  async function handleSaveWorkbookGrid() {
+    setSavingGrid(true);
+    setError(null);
+    try {
+      const res = await api.put<WorkbookGridResponse>("/learning-plan/workbook/grid", {
+        filename: gridMeta?.filename || workbookInfo?.filename || "Learning_Material.xlsx",
+        sheets: gridSheets.map((s) => ({
+          name: s.name,
+          columns: s.columns,
+          rows: s.rows,
+        })),
+      });
+      setGridMeta(res);
+      setGridSheets(res.sheets);
+      setGridDirty(false);
+      setNotice(`Saved Excel workbook "${res.filename}".`);
+      await loadBatchesAndWeeks(planBatchId);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Failed to save Excel workbook.");
+    } finally {
+      setSavingGrid(false);
     }
   }
 
@@ -229,6 +324,7 @@ export function LearningCommunicationsPage() {
         onChange={setMainTab}
         options={[
           { value: "weekly", label: "Weekly Plan", icon: <Calendar className="h-4 w-4" /> },
+          { value: "excel", label: "Excel Workbook", icon: <FileSpreadsheet className="h-4 w-4" /> },
           { value: "use-cases", label: "Use Cases", icon: <BookOpen className="h-4 w-4" /> },
         ]}
       />
@@ -370,6 +466,34 @@ export function LearningCommunicationsPage() {
         </div>
       )}
 
+      {mainTab === "excel" && (
+        <div className="space-y-3">
+          {loadingGrid && gridSheets.length === 0 ? (
+            <div className="h-80 animate-pulse rounded-xl border border-border-subtle bg-surface" />
+          ) : (
+            <WorkbookSheetEditor
+              filename={gridMeta?.filename || workbookInfo?.filename || "Learning_Material.xlsx"}
+              fileSize={gridMeta?.file_size || workbookInfo?.file_size || 0}
+              sheets={gridSheets}
+              activeSheetIndex={activeSheetIndex}
+              dirty={gridDirty}
+              saving={savingGrid}
+              uploading={uploadingWb}
+              onSelectSheetIndex={setActiveSheetIndex}
+              onChangeSheets={(nextSheets) => {
+                setGridSheets(nextSheets);
+                setGridDirty(true);
+              }}
+              onSaveWorkbook={handleSaveWorkbookGrid}
+              onUploadWorkbook={uploadExcelFileFromEditor}
+              onDownloadWorkbook={() =>
+                downloadWorkbookFile(gridMeta?.filename || workbookInfo?.filename || "Learning_Material.xlsx")
+              }
+            />
+          )}
+        </div>
+      )}
+
       {mainTab === "use-cases" && (
         <UseCasesSection
           batches={batches}
@@ -390,7 +514,7 @@ export function LearningCommunicationsPage() {
             : "Configure Weekly Email";
         })()}
         subtitle="Manage recipients, edit synced learning content, preview, and schedule or send within this workspace"
-        maxWidthClass="max-w-6xl"
+        maxWidthClass="max-w-4xl"
         onClose={() => {
           setConfiguringWeekNumber(null);
           loadBatchesAndWeeks(planBatchId);

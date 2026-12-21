@@ -6,11 +6,14 @@ import {
   CalendarPlus,
   Check,
   CheckCircle2,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
+  ChevronUp,
   Download,
   Edit3,
   ExternalLink,
+  Eye,
   Mail,
   Paperclip,
   Plus,
@@ -20,11 +23,12 @@ import {
   SkipForward,
   Trash2,
   Users,
+  X,
 } from "lucide-react";
 import React, { useEffect, useMemo, useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { useConfirm } from "../../components/ConfirmDialog";
-import { FormField } from "../../components/FormField";
+import { Modal } from "../../components/Modal";
 import { Select } from "../../components/Select";
 import { StatusBadge } from "../../components/StatusBadge";
 import { Chip, PageHeader } from "../../components/ui";
@@ -193,8 +197,12 @@ export function WeekEmailConfigurePanel({
   const [allWeeks, setAllWeeks] = useState<LearningWeekSummary[]>([]);
   const [weekDetail, setWeekDetail] = useState<LearningWeekDetail | null>(null);
   const [attachmentPreview, setAttachmentPreview] = useState<CumulativeAttachmentPreview | null>(null);
-  const [showAttachmentTable, setShowAttachmentTable] = useState(false);
-  const [showTopicsDetails, setShowTopicsDetails] = useState(false);
+
+  // On-demand popups & inline toggles (so preview never covers the email editor)
+  const [recipientsOpen, setRecipientsOpen] = useState(false);
+  const [previewModalOpen, setPreviewModalOpen] = useState(false);
+  const [excelModalOpen, setExcelModalOpen] = useState(false);
+  const [topicsExpanded, setTopicsExpanded] = useState(false);
 
   const [eligibleInterns, setEligibleInterns] = useState<
     { id: number; name: string; email: string; batch_id: number | null; batch_name: string | null }[]
@@ -353,6 +361,14 @@ export function WeekEmailConfigurePanel({
 
     return Array.from(map.values());
   }, [eligibleInterns, savedRecipients, selectedBatchId, selectedEmails]);
+
+  const candidateByEmail = useMemo(() => {
+    const map = new Map<string, CandidateItem>();
+    for (const c of candidates) {
+      map.set(c.email.toLowerCase(), c);
+    }
+    return map;
+  }, [candidates]);
 
   const filteredCandidates = useMemo(() => {
     const q = recipientSearch.trim().toLowerCase();
@@ -588,93 +604,98 @@ export function WeekEmailConfigurePanel({
     currentIdx >= 0 && currentIdx < weekNumbers.length - 1 ? weekNumbers[currentIdx + 1] : null;
 
   return (
-    <div className="space-y-4">
-      {/* Compact Header with direct Week Switcher */}
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="space-y-1.5">
-          <div className="flex flex-wrap items-center gap-2">
-            {!embedded ? (
+    <div className="space-y-3">
+      {/* Compact Header with Week Switcher, Status, and Sync */}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          {!embedded && (
+            <button
+              type="button"
+              className="btn-secondary !h-control-sm !px-3"
+              onClick={() => (onClose ? onClose() : navigate("/learning"))}
+            >
+              <ArrowLeft className="h-3.5 w-3.5" />
+              Back to Weekly Plan
+            </button>
+          )}
+          {allWeeks.length > 1 && (
+            <div className="inline-flex items-center gap-1 rounded-control border border-border-subtle bg-surface p-0.5">
               <button
                 type="button"
-                className="btn-secondary !h-control-sm !px-3"
-                onClick={() => (onClose ? onClose() : navigate("/learning"))}
+                disabled={prevWeek === null}
+                aria-label="Previous week"
+                title="Previous week"
+                onClick={() => prevWeek !== null && goToWeek(prevWeek)}
+                className="inline-flex h-7 w-7 items-center justify-center rounded-md text-ink-muted hover:bg-ice hover:text-sapphire disabled:opacity-40"
               >
-                <ArrowLeft className="h-3.5 w-3.5" />
-                Back to Weekly Plan
+                <ChevronLeft className="h-4 w-4" />
               </button>
-            ) : null}
-            {allWeeks.length > 1 && (
-              <div className="inline-flex items-center gap-1 rounded-control border border-border-subtle bg-surface p-0.5">
-                <button
-                  type="button"
-                  disabled={prevWeek === null}
-                  aria-label="Previous week"
-                  title="Previous week"
-                  onClick={() => prevWeek !== null && goToWeek(prevWeek)}
-                  className="inline-flex h-7 w-7 items-center justify-center rounded-md text-ink-muted hover:bg-ice hover:text-sapphire disabled:opacity-40"
-                >
-                  <ChevronLeft className="h-4 w-4" />
-                </button>
-                <div className="w-48">
-                  <Select
-                    ariaLabel="Switch week"
-                    compact
-                    value={String(weekNum)}
-                    onChange={(v) => goToWeek(Number(v))}
-                    options={allWeeks.map((w) => ({
-                      value: String(w.week_number),
-                      label: `Week ${w.week_number}: ${w.title}`,
-                    }))}
-                  />
-                </div>
-                <button
-                  type="button"
-                  disabled={nextWeek === null}
-                  aria-label="Next week"
-                  title="Next week"
-                  onClick={() => nextWeek !== null && goToWeek(nextWeek)}
-                  className="inline-flex h-7 w-7 items-center justify-center rounded-md text-ink-muted hover:bg-ice hover:text-sapphire disabled:opacity-40"
-                >
-                  <ChevronRight className="h-4 w-4" />
-                </button>
+              <div className="w-52">
+                <Select
+                  ariaLabel="Switch week"
+                  compact
+                  value={String(weekNum)}
+                  onChange={(v) => goToWeek(Number(v))}
+                  options={allWeeks.map((w) => ({
+                    value: String(w.week_number),
+                    label: `Week ${w.week_number}: ${w.title}`,
+                  }))}
+                />
               </div>
-            )}
-          </div>
-          {embedded ? (
-            weekDetail && (
-              <p className="text-xs text-ink-muted">
-                {currentBatch ? `${currentBatch.name} · ` : ""}
-                {weekDetail.week_start_date ? `Starts ${formatDate(weekDetail.week_start_date)} · ` : ""}
-                {weekDetail.topics.length} learning topic(s)
-              </p>
-            )
-          ) : (
-            <PageHeader
-              title={weekDetail ? `Week ${weekDetail.week_number}: ${weekDetail.title}` : `Week ${weekNum}`}
-              subtitle={
-                weekDetail
-                  ? `${currentBatch ? `${currentBatch.name} · ` : ""}${
-                      weekDetail.week_start_date ? `Starts ${formatDate(weekDetail.week_start_date)} · ` : ""
-                    }${weekDetail.topics.length} learning topic(s)`
-                  : "Manage recipients, review synced learning topics, preview, and schedule or send"
-              }
-            />
+              <button
+                type="button"
+                disabled={nextWeek === null}
+                aria-label="Next week"
+                title="Next week"
+                onClick={() => nextWeek !== null && goToWeek(nextWeek)}
+                className="inline-flex h-7 w-7 items-center justify-center rounded-md text-ink-muted hover:bg-ice hover:text-sapphire disabled:opacity-40"
+              >
+                <ChevronRight className="h-4 w-4" />
+              </button>
+            </div>
+          )}
+          {weekDetail && (
+            <span className="text-xs text-ink-muted">
+              {currentBatch ? `${currentBatch.name} · ` : ""}
+              {weekDetail.week_start_date ? `Starts ${formatDate(weekDetail.week_start_date)}` : ""}
+            </span>
           )}
         </div>
 
         {weekDetail && (
-          <div className="flex flex-wrap items-center gap-2 pt-1">
+          <div className="flex flex-wrap items-center gap-2">
             {activeSchedule ? (
               renderEmailStatusBadge(activeSchedule.status, activeSchedule.last_error)
             ) : (
               renderEmailStatusBadge("not_scheduled")
             )}
+            {defaultGenerated && (
+              <button
+                type="button"
+                className={isSyncedWithPlan ? "btn-secondary !h-control-sm !px-3" : "btn-soft !h-control-sm !px-3"}
+                onClick={() => {
+                  setEmailSubject(defaultGenerated.subject);
+                  setEmailBody(defaultGenerated.body);
+                  setNotice(`Synced email content with Week ${weekDetail.week_number} learning topics.`);
+                }}
+              >
+                <RefreshCw className="h-3.5 w-3.5" />
+                Sync from Week {weekDetail.week_number} Plan
+              </button>
+            )}
           </div>
         )}
       </div>
 
+      {!embedded && (
+        <PageHeader
+          title={weekDetail ? `Week ${weekDetail.week_number}: ${weekDetail.title}` : `Week ${weekNum}`}
+          subtitle="Edit recipients, subject, email content, attachment, and schedule in one email composer"
+        />
+      )}
+
       {error && (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-danger-border bg-danger-soft px-4 py-2.5 text-xs text-danger-ink">
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-danger-border bg-danger-soft px-4 py-2 text-xs text-danger-ink">
           <span>{error}</span>
           <button
             type="button"
@@ -687,7 +708,7 @@ export function WeekEmailConfigurePanel({
       )}
 
       {notice && (
-        <div className="flex items-center justify-between gap-2 rounded-xl border border-ice-border bg-ice px-4 py-2.5 text-xs text-sapphire">
+        <div className="flex items-center justify-between gap-2 rounded-xl border border-ice-border bg-ice px-4 py-2 text-xs text-sapphire">
           <span>{notice}</span>
           <button type="button" className="font-semibold hover:underline" onClick={() => setNotice(null)}>
             Dismiss
@@ -696,120 +717,148 @@ export function WeekEmailConfigurePanel({
       )}
 
       {loading || !weekDetail ? (
-        <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
-          <div className="h-96 animate-pulse rounded-xl border border-border-subtle bg-surface lg:col-span-5" />
-          <div className="h-96 animate-pulse rounded-xl border border-border-subtle bg-surface lg:col-span-7" />
-        </div>
+        <div className="h-96 animate-pulse rounded-xl border border-border-subtle bg-surface" />
       ) : (
-        <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-12">
-          {/* LEFT COLUMN: Recipients + Schedule & Workbook Attachment */}
-          <div className="space-y-4 lg:col-span-5">
-            <section className="surface-card flex flex-col overflow-hidden p-0">
-              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border-subtle bg-surface-subtle px-4 py-2.5">
-                <div className="flex items-center gap-2">
-                  <Users className="h-4 w-4 text-sapphire" />
-                  <h2 className="text-sm font-semibold text-ink">Recipients</h2>
-                  <Chip kind="count">
-                    {selectedEmails.length} / {candidates.length}
-                  </Chip>
-                </div>
-                <div className="flex items-center gap-1.5">
-                  <button
-                    type="button"
-                    className="btn-secondary !h-control-sm !px-2.5"
-                    onClick={() => setSelectedEmails(candidates.map((c) => c.email))}
-                  >
-                    Select all
-                  </button>
-                  <button
-                    type="button"
-                    className="btn-ghost !h-control-sm !px-2"
-                    onClick={() => setSelectedEmails([])}
-                  >
-                    Clear
-                  </button>
+        <div className="surface-card overflow-hidden p-0">
+          {/* 1. TO BAR — One unified email header with inline recipient management */}
+          <div className="border-b border-border-subtle px-4 py-2.5 text-xs">
+            <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+              <div className="flex min-w-0 flex-1 items-start gap-3">
+                <span className="w-16 shrink-0 pt-1 font-semibold text-ink-muted">To</span>
+                <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
+                  {selectedEmails.length === 0 ? (
+                    <span className="pt-1 text-danger-ink">No recipients selected</span>
+                  ) : (
+                    selectedEmails.map((em) => {
+                      const info = candidateByEmail.get(em.toLowerCase());
+                      return (
+                        <span
+                          key={em}
+                          className="inline-flex h-chip items-center gap-1 rounded-md border border-ice-border bg-ice/60 px-2 text-[11px] font-medium text-ink"
+                          title={em}
+                        >
+                          <span className="max-w-44 truncate">{info?.name || em}</span>
+                          <button
+                            type="button"
+                            aria-label={`Remove ${em} from To`}
+                            onClick={() =>
+                              setSelectedEmails((prev) =>
+                                prev.filter((item) => item.toLowerCase() !== em.toLowerCase())
+                              )
+                            }
+                            className="text-ink-muted hover:text-danger-ink"
+                          >
+                            <X className="h-3 w-3" />
+                          </button>
+                        </span>
+                      );
+                    })
+                  )}
                 </div>
               </div>
+              <button
+                type="button"
+                onClick={() => setRecipientsOpen((prev) => !prev)}
+                className="btn-secondary !h-control-sm shrink-0 !px-2.5"
+              >
+                <Users className="h-3.5 w-3.5" />
+                Edit Recipients ({selectedEmails.length}/{candidates.length})
+                {recipientsOpen ? (
+                  <ChevronUp className="h-3.5 w-3.5" />
+                ) : (
+                  <ChevronDown className="h-3.5 w-3.5" />
+                )}
+              </button>
+            </div>
 
-              <div className="space-y-2.5 p-3.5 text-xs">
-                {/* Streamlined 1-row Quick Add Recipient */}
-                <form
-                  onSubmit={handleAddRecipient}
-                  className="space-y-1.5 rounded-lg border border-border-subtle bg-surface-subtle p-2.5"
-                >
-                  <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-12">
+            {recipientsOpen && (
+              <div className="mt-3 space-y-2.5 rounded-xl border border-border-subtle bg-surface-subtle p-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="relative min-w-52 flex-1">
+                    <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ink-muted" />
                     <input
-                      aria-label="New recipient name"
-                      className="field-input !h-control-sm sm:col-span-4 text-xs"
-                      placeholder="Name"
-                      value={addName}
-                      onChange={(e) => setAddName(e.target.value)}
+                      type="search"
+                      aria-label="Search recipients"
+                      className="field-input !h-control-sm pl-8 text-xs"
+                      placeholder="Filter recipients by name or email..."
+                      value={recipientSearch}
+                      onChange={(e) => setRecipientSearch(e.target.value)}
                     />
-                    <input
-                      aria-label="New recipient email"
-                      type="email"
-                      className="field-input !h-control-sm sm:col-span-5 text-xs"
-                      placeholder="email@example.com *"
-                      value={addEmail}
-                      onChange={(e) => setAddEmail(e.target.value)}
-                      required
-                    />
-                    <div className="sm:col-span-3">
-                      <Select
-                        ariaLabel="Recipient type"
-                        compact
-                        searchable={false}
-                        value={addType}
-                        onChange={(v) => setAddType(v as "intern" | "head" | "custom")}
-                        options={[
-                          { value: "custom", label: "Custom" },
-                          { value: "intern", label: "Intern" },
-                          { value: "head", label: "Staff" },
-                        ]}
-                      />
-                    </div>
                   </div>
-                  <div className="flex items-center justify-between gap-2">
-                    {recipientErr ? (
-                      <span className="text-danger-ink">{recipientErr}</span>
-                    ) : (
-                      <span className="text-[11px] text-ink-muted">Add recipient to this schedule</span>
-                    )}
+                  <div className="flex items-center gap-1.5">
                     <button
-                      type="submit"
-                      disabled={addingRecipient}
-                      className="btn-primary-gradient !h-control-sm !px-3"
+                      type="button"
+                      className="btn-secondary !h-control-sm !px-2.5"
+                      onClick={() => setSelectedEmails(candidates.map((c) => c.email))}
                     >
-                      <Plus className="h-3.5 w-3.5" />
-                      {addingRecipient ? "Adding..." : "Add"}
+                      Select all
+                    </button>
+                    <button
+                      type="button"
+                      className="btn-ghost !h-control-sm !px-2"
+                      onClick={() => setSelectedEmails([])}
+                    >
+                      Clear
                     </button>
                   </div>
-                </form>
-
-                <div className="relative">
-                  <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ink-muted" />
-                  <input
-                    type="search"
-                    aria-label="Search recipients"
-                    className="field-input !h-control-sm pl-8 text-xs"
-                    placeholder="Filter recipients..."
-                    value={recipientSearch}
-                    onChange={(e) => setRecipientSearch(e.target.value)}
-                  />
                 </div>
 
-                <div
-                  className={`scroll-thin ${embedded ? "max-h-56" : "max-h-72"} divide-y divide-border-subtle overflow-y-auto rounded-lg border border-border-subtle bg-surface`}
+                <form
+                  onSubmit={handleAddRecipient}
+                  className="grid grid-cols-1 items-center gap-2 rounded-lg border border-border-subtle bg-surface p-2 sm:grid-cols-12"
                 >
+                  <input
+                    aria-label="New recipient name"
+                    className="field-input !h-control-sm sm:col-span-3 text-xs"
+                    placeholder="Name"
+                    value={addName}
+                    onChange={(e) => setAddName(e.target.value)}
+                  />
+                  <input
+                    aria-label="New recipient email"
+                    type="email"
+                    className="field-input !h-control-sm sm:col-span-4 text-xs"
+                    placeholder="email@example.com *"
+                    value={addEmail}
+                    onChange={(e) => setAddEmail(e.target.value)}
+                    required
+                  />
+                  <div className="sm:col-span-3">
+                    <Select
+                      ariaLabel="Recipient type"
+                      compact
+                      searchable={false}
+                      value={addType}
+                      onChange={(v) => setAddType(v as "intern" | "head" | "custom")}
+                      options={[
+                        { value: "custom", label: "Custom" },
+                        { value: "intern", label: "Intern" },
+                        { value: "head", label: "Staff" },
+                      ]}
+                    />
+                  </div>
+                  <button
+                    type="submit"
+                    disabled={addingRecipient}
+                    className="btn-primary-gradient !h-control-sm sm:col-span-2 !px-3"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    {addingRecipient ? "Adding..." : "Add"}
+                  </button>
+                </form>
+
+                {recipientErr && <div className="text-danger-ink">{recipientErr}</div>}
+
+                <div className="scroll-thin max-h-48 divide-y divide-border-subtle overflow-y-auto rounded-lg border border-border-subtle bg-surface">
                   {filteredCandidates.length === 0 ? (
-                    <p className="py-5 text-center text-ink-muted">No matching recipients.</p>
+                    <p className="py-4 text-center text-ink-muted">No matching recipients.</p>
                   ) : (
                     filteredCandidates.map((cand) => {
                       const checked = selectedSet.has(cand.email);
                       const isEditing = cand.savedId !== undefined && editingRecipientId === cand.savedId;
                       if (isEditing && cand.savedId !== undefined) {
                         return (
-                          <div key={cand.email} className="space-y-2 bg-ice/40 p-2.5">
+                          <div key={cand.email} className="space-y-2 bg-ice/40 p-2">
                             <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-3">
                               <input
                                 aria-label="Edit recipient name"
@@ -863,8 +912,8 @@ export function WeekEmailConfigurePanel({
                       return (
                         <div
                           key={cand.email}
-                          className={`flex items-center justify-between gap-2 px-3 py-2 transition ${
-                            checked ? "bg-ice/55" : "hover:bg-surface-subtle"
+                          className={`flex items-center justify-between gap-2 px-3 py-1.5 ${
+                            checked ? "bg-ice/50" : "hover:bg-surface-subtle"
                           }`}
                         >
                           <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-2">
@@ -880,12 +929,10 @@ export function WeekEmailConfigurePanel({
                               }
                               className="h-4 w-4 rounded border-border-strong accent-sapphire"
                             />
-                            <div className="min-w-0 flex-1">
-                              <div className="truncate font-semibold text-ink">{cand.name}</div>
-                              <div className="truncate text-[11px] text-ink-muted">
-                                {cand.email} · {cand.sub}
-                              </div>
-                            </div>
+                            <span className="truncate font-semibold text-ink">{cand.name}</span>
+                            <span className="truncate text-[11px] text-ink-muted">
+                              &lt;{cand.email}&gt; · {cand.sub}
+                            </span>
                           </label>
                           {cand.savedId !== undefined && (
                             <div className="flex shrink-0 items-center gap-1">
@@ -920,375 +967,384 @@ export function WeekEmailConfigurePanel({
                   )}
                 </div>
               </div>
-            </section>
-
-            {/* Compact Schedule & Workbook Card */}
-            <section className="surface-card space-y-3 p-3.5 text-xs">
-              <div className="text-xs font-semibold uppercase tracking-wider text-sapphire">
-                Schedule &amp; Attachment
-              </div>
-
-              {activeSchedule &&
-              (activeSchedule.status === "sent" ||
-                activeSchedule.status === "failed" ||
-                activeSchedule.status === "skipped") ? (
-                <div className="space-y-2 rounded-lg border border-border-subtle bg-surface-subtle p-3">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="font-semibold text-ink">
-                      {activeSchedule.status === "sent"
-                        ? `Sent · ${activeSchedule.sent_at ? formatIstDateTime(activeSchedule.sent_at) : "Confirmed"}`
-                        : activeSchedule.status === "skipped"
-                        ? `Skipped · ${activeSchedule.last_error || "No content"}`
-                        : `Delivery failed · ${activeSchedule.last_error || "Check Gmail configuration"}`}
-                    </span>
-                    {activeSchedule.status === "failed" && (
-                      <button
-                        type="button"
-                        className="btn-secondary !h-control-sm !px-2.5"
-                        onClick={() => handleSaveOrSend(true)}
-                      >
-                        <RefreshCw className="h-3 w-3" /> Retry Send
-                      </button>
-                    )}
-                  </div>
-                  {activeSchedule.delivery_logs.length > 0 && (
-                    <div className="scroll-thin max-h-24 space-y-1 overflow-y-auto pt-1">
-                      {activeSchedule.delivery_logs.map((logItem) => (
-                        <div
-                          key={logItem.id}
-                          className="flex flex-wrap items-center justify-between gap-2 rounded border border-border-subtle bg-surface px-2 py-1"
-                        >
-                          <span className="font-medium text-ink">{logItem.recipient_email}</span>
-                          <StatusBadge
-                            label={logItem.status === "sent" ? "Sent" : "Failed"}
-                            variant={logItem.status === "sent" ? "success" : "danger"}
-                          />
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              ) : (
-                <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-                  <FormField label="Send Date">
-                    <input
-                      type="date"
-                      min={new Date().toISOString().slice(0, 10)}
-                      className="field-input !h-control-sm text-xs"
-                      value={schedDate}
-                      onChange={(e) => setSchedDate(e.target.value)}
-                    />
-                  </FormField>
-                  <FormField label="Send Time">
-                    <input
-                      type="time"
-                      className="field-input !h-control-sm text-xs"
-                      value={schedTime}
-                      onChange={(e) => setSchedTime(e.target.value)}
-                    />
-                  </FormField>
-                </div>
-              )}
-
-              <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border-subtle bg-surface-subtle p-2.5">
-                <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-2">
-                  <input
-                    type="checkbox"
-                    className="h-4 w-4 rounded border-border-subtle accent-sapphire"
-                    checked={attachWorkbook}
-                    disabled={activeSchedule?.status === "sent"}
-                    onChange={(e) => setAttachWorkbook(e.target.checked)}
-                  />
-                  <Paperclip className="h-3.5 w-3.5 shrink-0 text-sapphire" />
-                  <div className="min-w-0">
-                    <div className="truncate font-semibold text-ink">
-                      {attachmentPreview?.filename || "Learning_Material.xlsx"}
-                    </div>
-                    <div className="text-[11px] text-ink-muted">
-                      Weeks 1–{weekDetail.week_number}
-                      {attachmentPreview
-                        ? ` · ${formatFileSize(attachmentPreview.estimated_size)}`
-                        : ""}
-                    </div>
-                  </div>
-                </label>
-                <div className="flex shrink-0 items-center gap-1.5">
-                  {attachmentPreview && attachmentPreview.included_weeks.length > 0 && (
-                    <button
-                      type="button"
-                      className="btn-ghost !h-control-sm !px-2 text-[11px] text-link"
-                      onClick={() => setShowAttachmentTable((prev) => !prev)}
-                    >
-                      {showAttachmentTable ? "Hide rows" : "Preview rows"}
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    className="btn-secondary !h-control-sm !px-2.5"
-                    onClick={() =>
-                      activeSchedule?.has_attachment_blob
-                        ? downloadScheduleAttachment(
-                            activeSchedule.id,
-                            activeSchedule.attachment_filename || "Learning_Material.xlsx"
-                          )
-                        : downloadWeekAttachment(
-                            weekDetail.week_number,
-                            selectedBatchId ? Number(selectedBatchId) : null,
-                            attachmentPreview?.filename || "Learning_Material.xlsx"
-                          )
-                    }
-                  >
-                    <Download className="h-3.5 w-3.5" />
-                  </button>
-                </div>
-              </div>
-
-              {showAttachmentTable && attachmentPreview && attachmentPreview.included_weeks.length > 0 && (
-                <div className="scroll-thin max-h-48 overflow-auto rounded-lg border border-border-subtle">
-                  <table className="min-w-full border-collapse text-left text-[11px]">
-                    <thead className="sticky top-0 bg-midnight text-white">
-                      <tr>
-                        <th className="px-2 py-1.5 font-semibold">Tech</th>
-                        <th className="px-2 py-1.5 font-semibold">Topic</th>
-                        <th className="px-2 py-1.5 font-semibold">Sub-Topics</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {attachmentPreview.included_weeks.map((sec) => (
-                        <React.Fragment key={sec.week_number}>
-                          <tr className="bg-ice font-semibold text-midnight">
-                            <td colSpan={3} className="border-y border-border-subtle px-2 py-1">
-                              Week {sec.week_number}: {sec.title}
-                            </td>
-                          </tr>
-                          {sec.topics.map((tp, idx) => (
-                            <tr key={`${sec.week_number}-${idx}`} className="odd:bg-surface even:bg-surface-subtle align-top">
-                              <td className="px-2 py-1 font-medium whitespace-nowrap">{tp.technology}</td>
-                              <td className="px-2 py-1 font-semibold">{tp.topic_name}</td>
-                              <td className="px-2 py-1 text-ink-muted">{tp.subtopics_text || "—"}</td>
-                            </tr>
-                          ))}
-                        </React.Fragment>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-            </section>
+            )}
           </div>
 
-          {/* RIGHT COLUMN: Synced Learning Topics + Subject/Body Editor + Live Final Email Preview + Clean Action Bar */}
-          <section className="surface-card flex flex-col overflow-hidden p-0 lg:col-span-7">
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border-subtle bg-surface-subtle px-4 py-2.5">
-              <div className="flex items-center gap-2">
-                <Mail className="h-4 w-4 text-sapphire" />
-                <h2 className="text-sm font-semibold text-ink">Email Content &amp; Preview</h2>
+          {/* 2. SUBJECT ROW */}
+          <div className="flex items-center gap-3 border-b border-border-subtle px-4 py-2 text-xs">
+            <label htmlFor="week-email-subject" className="w-16 shrink-0 font-semibold text-ink-muted">
+              Subject <span className="text-danger">*</span>
+            </label>
+            <input
+              id="week-email-subject"
+              aria-label="Email subject"
+              className="w-full bg-transparent text-sm font-semibold text-ink outline-none placeholder:text-ink-muted"
+              placeholder="Enter email subject..."
+              value={emailSubject}
+              onChange={(e) => setEmailSubject(e.target.value)}
+            />
+          </div>
+
+          {/* 3. COMPACT WEEK TOPICS CONTEXT LINE */}
+          <div className="border-b border-border-subtle bg-surface-subtle/60 px-4 py-2 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <BookOpen className="h-3.5 w-3.5 shrink-0 text-sapphire" />
+                <span className="font-semibold text-sapphire">
+                  Week {weekDetail.week_number} Topics:
+                </span>
+                {weekDetail.topics.length === 0 ? (
+                  <span className="text-amber-ink">No topics mapped yet</span>
+                ) : (
+                  weekDetail.topics.map((t) => (
+                    <Chip key={t.id}>{`${t.technology}: ${t.topic_name}`}</Chip>
+                  ))
+                )}
               </div>
-              {defaultGenerated && (
+              {weekDetail.topics.length > 0 && (
                 <button
                   type="button"
-                  className={isSyncedWithPlan ? "btn-secondary !h-control-sm !px-3" : "btn-soft !h-control-sm !px-3"}
-                  onClick={() => {
-                    setEmailSubject(defaultGenerated.subject);
-                    setEmailBody(defaultGenerated.body);
-                    setNotice(`Synced email content with Week ${weekDetail.week_number} learning topics.`);
-                  }}
+                  className="text-[11px] font-medium text-link hover:underline"
+                  onClick={() => setTopicsExpanded((prev) => !prev)}
                 >
-                  <RefreshCw className="h-3.5 w-3.5" />
-                  Sync from Week {weekDetail.week_number} Plan
+                  {topicsExpanded ? "Hide topic details" : "View topic details"}
                 </button>
               )}
             </div>
 
-            <div className="space-y-3 p-4">
-              {/* Direct Visibility into the Week Learning Plan Topics feeding this email */}
-              <div className="rounded-lg border border-border-subtle bg-surface-subtle px-3 py-2 text-xs">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-1.5 font-semibold text-sapphire">
-                    <BookOpen className="h-3.5 w-3.5" />
-                    <span>Week {weekDetail.week_number} Topics</span>
-                    <Chip kind="count">{weekDetail.topics.length}</Chip>
-                  </div>
-                  {weekDetail.topics.length > 0 && (
-                    <button
-                      type="button"
-                      className="text-[11px] font-medium text-link hover:underline"
-                      onClick={() => setShowTopicsDetails((prev) => !prev)}
-                    >
-                      {showTopicsDetails ? "Hide topic details" : "View topic details"}
-                    </button>
-                  )}
-                </div>
-
-                {weekDetail.topics.length === 0 ? (
-                  <p className="mt-1 text-[11px] text-amber-ink">
-                    No topics mapped to Week {weekDetail.week_number} yet.
-                  </p>
-                ) : (
-                  <>
-                    <div className="mt-1.5 flex flex-wrap gap-1.5">
-                      {weekDetail.topics.map((t) => (
-                        <Chip key={t.id}>{`${t.technology}: ${t.topic_name}`}</Chip>
-                      ))}
+            {topicsExpanded && weekDetail.topics.length > 0 && (
+              <div className="mt-2 divide-y divide-border-subtle rounded-lg border border-border-subtle bg-surface">
+                {weekDetail.topics.map((t) => (
+                  <div key={t.id} className="space-y-1 p-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <strong className="text-ink">{t.topic_name}</strong>
+                      <Chip>{t.technology}</Chip>
                     </div>
-                    {showTopicsDetails && (
-                      <div className="mt-2 divide-y divide-border-subtle rounded-lg border border-border-subtle bg-surface">
-                        {weekDetail.topics.map((t) => (
-                          <div key={t.id} className="space-y-1 p-2.5">
-                            <div className="flex items-center justify-between gap-2">
-                              <strong className="text-ink">{t.topic_name}</strong>
-                              <Chip>{t.technology}</Chip>
-                            </div>
-                            {t.subtopics_text && (
-                              <p className="whitespace-pre-line text-[11px] text-ink-muted">
-                                {t.subtopics_text}
-                              </p>
-                            )}
-                            {t.resources.length > 0 && (
-                              <div className="flex flex-wrap gap-1.5 pt-0.5">
-                                {t.resources.map((res) => (
-                                  <a
-                                    key={res.id}
-                                    href={res.url}
-                                    target="_blank"
-                                    rel="noreferrer"
-                                    className="inline-flex items-center gap-1 rounded border border-ice-border bg-ice px-2 py-0.5 text-[11px] text-link hover:underline"
-                                  >
-                                    <ExternalLink className="h-3 w-3 shrink-0" />
-                                    {res.title || extractDomain(res.url)}
-                                  </a>
-                                ))}
-                              </div>
-                            )}
-                          </div>
+                    {t.subtopics_text && (
+                      <p className="whitespace-pre-line text-[11px] text-ink-muted">
+                        {t.subtopics_text}
+                      </p>
+                    )}
+                    {t.resources.length > 0 && (
+                      <div className="flex flex-wrap gap-1.5 pt-0.5">
+                        {t.resources.map((res) => (
+                          <a
+                            key={res.id}
+                            href={res.url}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="inline-flex items-center gap-1 rounded border border-ice-border bg-ice px-2 py-0.5 text-[11px] text-link hover:underline"
+                          >
+                            <ExternalLink className="h-3 w-3 shrink-0" />
+                            {res.title || extractDomain(res.url)}
+                          </a>
                         ))}
                       </div>
                     )}
-                  </>
-                )}
+                  </div>
+                ))}
               </div>
+            )}
+          </div>
 
-              <FormField label="Subject" required>
+          {/* 4. EMAIL BODY EDITOR (Single clean email writing space, uncovered by preview) */}
+          <div className="p-4">
+            <textarea
+              aria-label="Email body"
+              className={`field-input ${embedded ? "min-h-64" : "min-h-72"} w-full font-sans text-xs leading-relaxed`}
+              placeholder="Write or refine this week's email..."
+              value={emailBody}
+              onChange={(e) => setEmailBody(e.target.value)}
+            />
+          </div>
+
+          {/* 5. EXCEL ATTACHMENT & SCHEDULE BAR */}
+          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border-subtle bg-surface-subtle px-4 py-2.5 text-xs">
+            {/* Excel Attachment Strip */}
+            <div className="flex flex-wrap items-center gap-2 rounded-lg border border-border-subtle bg-surface px-3 py-1.5">
+              <label className="inline-flex cursor-pointer items-center gap-2">
                 <input
-                  aria-label="Email subject"
-                  className="field-input text-xs font-medium"
-                  value={emailSubject}
-                  onChange={(e) => setEmailSubject(e.target.value)}
+                  type="checkbox"
+                  className="h-4 w-4 rounded border-border-subtle accent-sapphire"
+                  checked={attachWorkbook}
+                  disabled={activeSchedule?.status === "sent"}
+                  onChange={(e) => setAttachWorkbook(e.target.checked)}
                 />
-              </FormField>
-
-              <FormField label="Email Body" required>
-                <textarea
-                  aria-label="Email body"
-                  className={`field-input ${embedded ? "min-h-36" : "min-h-44"} font-sans text-xs leading-relaxed`}
-                  value={emailBody}
-                  onChange={(e) => setEmailBody(e.target.value)}
-                />
-              </FormField>
-
-              {/* Live Final Email Preview on the SAME page */}
-              <div className="rounded-xl border border-border-subtle bg-surface-subtle p-3">
-                <div className="mb-2 flex flex-wrap items-center justify-between gap-2 border-b border-border-subtle pb-2">
-                  <span className="text-xs font-semibold text-ink">Final Email Preview</span>
-                  <div className="w-56">
-                    <Select
-                      ariaLabel="Preview recipient"
-                      compact
-                      value={previewTarget.email}
-                      onChange={setPreviewEmailTarget}
-                      options={candidates.map((c) => ({
-                        value: c.email,
-                        label: `${c.name} (${c.email})`,
-                      }))}
-                    />
-                  </div>
-                </div>
-                <div className="space-y-2 rounded-lg border border-border-subtle bg-surface p-3 text-xs text-ink">
-                  <div className="space-y-1 border-b border-border-subtle pb-2 text-[11px]">
-                    <div>
-                      <span className="font-semibold text-ink-muted">To: </span>
-                      <strong>
-                        {previewTarget.name} &lt;{previewTarget.email}&gt;
-                      </strong>
-                      {selectedEmails.length > 1 && (
-                        <span className="text-ink-muted">
-                          {" "}
-                          (+{selectedEmails.length - 1} other recipient(s))
-                        </span>
-                      )}
-                    </div>
-                    <div>
-                      <span className="font-semibold text-ink-muted">Subject: </span>
-                      <strong className="text-midnight">{emailSubject}</strong>
-                    </div>
-                  </div>
-                  <div className="scroll-thin max-h-48 space-y-1 overflow-y-auto pt-0.5 leading-relaxed text-ink">
-                    {renderPreviewBody(previewRenderedBody)}
-                  </div>
-                </div>
-              </div>
+                <Paperclip className="h-3.5 w-3.5 text-sapphire" />
+                <span className="font-semibold text-ink">
+                  {attachmentPreview?.filename || "Learning_Material.xlsx"}
+                </span>
+                <span className="text-[11px] text-ink-muted">
+                  Weeks 1–{weekDetail.week_number}
+                  {attachmentPreview ? ` · ${formatFileSize(attachmentPreview.estimated_size)}` : ""}
+                </span>
+              </label>
+              <button
+                type="button"
+                className="btn-soft !h-control-sm !px-2.5"
+                onClick={() => setExcelModalOpen(true)}
+              >
+                <Eye className="h-3.5 w-3.5" /> View Excel Sheet
+              </button>
+              <button
+                type="button"
+                title="Download Excel attachment"
+                aria-label="Download Excel attachment"
+                className="btn-secondary !h-control-sm !px-2.5"
+                onClick={() =>
+                  activeSchedule?.has_attachment_blob
+                    ? downloadScheduleAttachment(
+                        activeSchedule.id,
+                        activeSchedule.attachment_filename || "Learning_Material.xlsx"
+                      )
+                    : downloadWeekAttachment(
+                        weekDetail.week_number,
+                        selectedBatchId ? Number(selectedBatchId) : null,
+                        attachmentPreview?.filename || "Learning_Material.xlsx"
+                      )
+                }
+              >
+                <Download className="h-3.5 w-3.5" />
+              </button>
             </div>
 
-            {/* Unified Action Footer */}
-            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border-subtle bg-surface-subtle px-4 py-3">
-              <div>
-                {activeSchedule && activeSchedule.status === "scheduled" && (
+            {/* Inline Schedule Timing OR Delivery Summary */}
+            {activeSchedule &&
+            (activeSchedule.status === "sent" ||
+              activeSchedule.status === "failed" ||
+              activeSchedule.status === "skipped") ? (
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="font-semibold text-ink">
+                  {activeSchedule.status === "sent"
+                    ? `Sent · ${activeSchedule.sent_at ? formatIstDateTime(activeSchedule.sent_at) : "Confirmed"}`
+                    : activeSchedule.status === "skipped"
+                    ? `Skipped · ${activeSchedule.last_error || "No content"}`
+                    : `Failed · ${activeSchedule.last_error || "Check Gmail"}`}
+                </span>
+                {activeSchedule.status === "failed" && (
                   <button
                     type="button"
-                    disabled={saving}
-                    className="btn-danger !h-control-md !px-3.5"
-                    onClick={() => handleCancelSchedule(activeSchedule.id)}
+                    className="btn-secondary !h-control-sm !px-2.5"
+                    onClick={() => handleSaveOrSend(true)}
                   >
-                    Cancel Schedule
+                    <RefreshCw className="h-3 w-3" /> Retry Send
                   </button>
                 )}
               </div>
+            ) : (
               <div className="flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  disabled={sendingTest || !emailSubject.trim() || !emailBody.trim()}
-                  className="btn-secondary !h-control-md !px-3.5"
-                  onClick={handleSendTest}
-                >
-                  <Send className="h-3.5 w-3.5" />
-                  {sendingTest ? "Sending Test..." : "Send Test to Me"}
-                </button>
-                <button
-                  type="button"
-                  disabled={
-                    saving ||
-                    activeSchedule?.status === "sent" ||
-                    selectedEmails.length === 0 ||
-                    !emailSubject.trim() ||
-                    !emailBody.trim() ||
-                    !schedDate
-                  }
-                  className="btn-secondary !h-control-md !px-3.5"
-                  onClick={() => handleSaveOrSend(false)}
-                >
-                  <CalendarCheck className="h-3.5 w-3.5" />
-                  Save &amp; Schedule
-                </button>
-                <button
-                  type="button"
-                  disabled={
-                    saving ||
-                    activeSchedule?.status === "sent" ||
-                    selectedEmails.length === 0 ||
-                    !emailSubject.trim() ||
-                    !emailBody.trim()
-                  }
-                  className="btn-primary-gradient !h-control-md !px-4"
-                  onClick={() => handleSaveOrSend(true)}
-                >
-                  <Mail className="h-4 w-4" />
-                  Send Now
-                </button>
+                <span className="font-medium text-ink-muted">Schedule:</span>
+                <input
+                  type="date"
+                  aria-label="Send Date"
+                  min={new Date().toISOString().slice(0, 10)}
+                  className="field-input !h-control-sm w-36 text-xs"
+                  value={schedDate}
+                  onChange={(e) => setSchedDate(e.target.value)}
+                />
+                <input
+                  type="time"
+                  aria-label="Send Time"
+                  className="field-input !h-control-sm w-28 text-xs"
+                  value={schedTime}
+                  onChange={(e) => setSchedTime(e.target.value)}
+                />
               </div>
+            )}
+          </div>
+
+          {/* 6. UNIFIED ACTION BAR (with on-demand Preview Email popup trigger) */}
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border-subtle bg-surface px-4 py-3">
+            <div>
+              {activeSchedule && activeSchedule.status === "scheduled" && (
+                <button
+                  type="button"
+                  disabled={saving}
+                  className="btn-danger !h-control-md !px-3.5"
+                  onClick={() => handleCancelSchedule(activeSchedule.id)}
+                >
+                  Cancel Schedule
+                </button>
+              )}
             </div>
-          </section>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                className="btn-secondary !h-control-md !px-3.5"
+                onClick={() => setPreviewModalOpen(true)}
+              >
+                <Eye className="h-3.5 w-3.5" />
+                Preview Email
+              </button>
+              <button
+                type="button"
+                disabled={sendingTest || !emailSubject.trim() || !emailBody.trim()}
+                className="btn-secondary !h-control-md !px-3.5"
+                onClick={handleSendTest}
+              >
+                <Send className="h-3.5 w-3.5" />
+                {sendingTest ? "Sending Test..." : "Send Test"}
+              </button>
+              <button
+                type="button"
+                disabled={
+                  saving ||
+                  activeSchedule?.status === "sent" ||
+                  selectedEmails.length === 0 ||
+                  !emailSubject.trim() ||
+                  !emailBody.trim() ||
+                  !schedDate
+                }
+                className="btn-secondary !h-control-md !px-3.5"
+                onClick={() => handleSaveOrSend(false)}
+              >
+                <CalendarCheck className="h-3.5 w-3.5" />
+                Save &amp; Schedule
+              </button>
+              <button
+                type="button"
+                disabled={
+                  saving ||
+                  activeSchedule?.status === "sent" ||
+                  selectedEmails.length === 0 ||
+                  !emailSubject.trim() ||
+                  !emailBody.trim()
+                }
+                className="btn-primary-gradient !h-control-md !px-4"
+                onClick={() => handleSaveOrSend(true)}
+              >
+                <Mail className="h-4 w-4" />
+                Send Now
+              </button>
+            </div>
+          </div>
         </div>
       )}
+
+      {/* ON-DEMAND POPUP 1: Final Email Preview (only shown when user clicks Preview Email) */}
+      <Modal
+        open={previewModalOpen}
+        title="Email Preview"
+        subtitle="Preview rendered email and merge variables before scheduling or sending"
+        wide
+        onClose={() => setPreviewModalOpen(false)}
+      >
+        <div className="space-y-3 text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border-subtle bg-surface-subtle px-3 py-2">
+            <span className="font-semibold text-ink">Preview for recipient:</span>
+            <div className="w-64">
+              <Select
+                ariaLabel="Preview recipient"
+                compact
+                value={previewTarget.email}
+                onChange={setPreviewEmailTarget}
+                options={candidates.map((c) => ({
+                  value: c.email,
+                  label: `${c.name} (${c.email})`,
+                }))}
+              />
+            </div>
+          </div>
+          <div className="space-y-2 rounded-xl border border-border-subtle bg-surface p-4 text-ink">
+            <div className="space-y-1 border-b border-border-subtle pb-2.5 text-[11px]">
+              <div>
+                <span className="font-semibold text-ink-muted">To: </span>
+                <strong>
+                  {previewTarget.name} &lt;{previewTarget.email}&gt;
+                </strong>
+                {selectedEmails.length > 1 && (
+                  <span className="text-ink-muted">
+                    {" "}
+                    (+{selectedEmails.length - 1} other recipient(s))
+                  </span>
+                )}
+              </div>
+              <div>
+                <span className="font-semibold text-ink-muted">Subject: </span>
+                <strong className="text-midnight">{emailSubject}</strong>
+              </div>
+              <div>
+                <span className="font-semibold text-ink-muted">Attachment: </span>
+                <span>
+                  {attachWorkbook
+                    ? `${attachmentPreview?.filename || "Learning_Material.xlsx"} (Weeks 1–${weekDetail?.week_number ?? weekNum})`
+                    : "None"}
+                </span>
+              </div>
+            </div>
+            <div className="scroll-thin max-h-80 space-y-1 overflow-y-auto pt-1 leading-relaxed text-ink">
+              {renderPreviewBody(previewRenderedBody)}
+            </div>
+          </div>
+        </div>
+      </Modal>
+
+      {/* ON-DEMAND POPUP 2: Cumulative Excel Attachment Rows */}
+      <Modal
+        open={excelModalOpen}
+        title={attachmentPreview?.filename || "Learning_Material.xlsx"}
+        subtitle={`Cumulative Excel attachment (Weeks 1 to ${weekDetail?.week_number ?? weekNum})`}
+        wide
+        onClose={() => setExcelModalOpen(false)}
+      >
+        <div className="space-y-3 text-xs">
+          {!attachmentPreview || attachmentPreview.included_weeks.length === 0 ? (
+            <p className="py-8 text-center text-ink-muted">
+              No curriculum rows available in this cumulative attachment yet.
+            </p>
+          ) : (
+            <div className="scroll-thin max-h-96 overflow-auto rounded-lg border border-border-subtle">
+              <table className="min-w-full border-collapse text-left text-xs">
+                <thead className="sticky top-0 bg-midnight text-white">
+                  <tr>
+                    <th className="px-3 py-2 font-semibold">Technology</th>
+                    <th className="px-3 py-2 font-semibold">Topic</th>
+                    <th className="px-3 py-2 font-semibold">Sub-Topics</th>
+                    <th className="px-3 py-2 font-semibold">Resource Links</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {attachmentPreview.included_weeks.map((sec) => (
+                    <React.Fragment key={sec.week_number}>
+                      <tr className="bg-ice font-semibold text-midnight">
+                        <td colSpan={4} className="border-y border-border-subtle px-3 py-1.5">
+                          Week {sec.week_number}: {sec.title}
+                          {sec.date_range ? ` (${sec.date_range})` : ""}
+                        </td>
+                      </tr>
+                      {sec.topics.map((tp, idx) => (
+                        <tr
+                          key={`${sec.week_number}-${idx}`}
+                          className="odd:bg-surface even:bg-surface-subtle align-top"
+                        >
+                          <td className="px-3 py-1.5 font-medium whitespace-nowrap">{tp.technology}</td>
+                          <td className="px-3 py-1.5 font-semibold">{tp.topic_name}</td>
+                          <td className="px-3 py-1.5 text-ink-muted">{tp.subtopics_text || "—"}</td>
+                          <td className="px-3 py-1.5">
+                            {tp.links.length > 0
+                              ? tp.links.map((url) => (
+                                  <a
+                                    key={url}
+                                    href={url}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                    className="block text-link hover:underline break-all"
+                                  >
+                                    {url}
+                                  </a>
+                                ))
+                              : "—"}
+                          </td>
+                        </tr>
+                      ))}
+                    </React.Fragment>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      </Modal>
     </div>
   );
 }

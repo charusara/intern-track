@@ -726,3 +726,32 @@ export interface WorkbookSheet {
   display_name: string;
   rows: WorkbookSheetRow[];
 }
+
+export interface WorkbookGridContact {
+  name: string;
+  email: string;
+  row_index: number;
+}
+
+export interface WorkbookGridSheet {
+  name: string;
+  columns: string[];
+  rows: Record<string, string>[];
+  email_columns: string[];
+  detected_contacts: WorkbookGridContact[];
+  placeholders: string[];
+}
+
+export interface WorkbookGridResponse {
+  id: number;
+  filename: string;
+  file_size: number;
+  updated_at: string;
+  parsed_from_file: boolean;
+  external_source_status?: {
+    configured: boolean;
+    available: boolean;
+    status_message: string;
+  } | null;
+  sheets: WorkbookGridSheet[];
+}

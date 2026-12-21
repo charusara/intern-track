@@ -371,19 +371,19 @@ export function ScoringPage() {
             </div>
           ) : scorecard ? (
             <>
-              <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
-                <div className="surface-card lg:col-span-7">
-                  <div className="mb-2 text-xs font-semibold uppercase tracking-wider text-sapphire">
+              <div className="grid grid-cols-1 gap-3 lg:grid-cols-12">
+                <div className="surface-card p-3 lg:col-span-6">
+                  <div className="mb-1.5 text-[11px] font-semibold uppercase tracking-wider text-sapphire">
                     Cohort Subject Averages
                   </div>
-                  <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+                  <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
                     {scorecard.subject_averages.map((s) => (
                       <div
                         key={s.subject}
-                        className="rounded-lg border border-border-subtle bg-surface-subtle p-3"
+                        className="rounded-lg border border-border-subtle bg-surface-subtle p-2.5"
                       >
-                        <div className="text-[11px] font-medium text-ink-muted">{s.subject}</div>
-                        <div className="mt-1 text-lg font-semibold tabular-nums text-ink">
+                        <div className="truncate text-[11px] font-medium text-ink-muted">{s.subject}</div>
+                        <div className="mt-0.5 text-base font-semibold tabular-nums text-ink">
                           {s.average_score !== null ? formatScore(s.average_score) : "N/A"}
                         </div>
                         <div className="text-[10px] text-ink-muted">
@@ -396,10 +396,10 @@ export function ScoringPage() {
 
                 <form
                   onSubmit={handleSaveWeights}
-                  className="surface-card space-y-2.5 lg:col-span-5"
+                  className="surface-card space-y-2 p-3 lg:col-span-6"
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-sapphire">
+                    <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-sapphire">
                       <Settings2 className="h-3.5 w-3.5" />
                       Scorecard Weights
                     </span>
@@ -418,15 +418,15 @@ export function ScoringPage() {
                       </Button>
                     </div>
                   </div>
-                  <div className="grid grid-cols-2 gap-2">
+                  <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
                     {SUBJECT_LIST.map((subj) => (
                       <label key={subj} className="space-y-1 text-[11px] font-medium text-ink-muted">
-                        <span>{subj}</span>
+                        <span className="block truncate">{subj}</span>
                         <input
                           type="number"
                           step="0.05"
                           min="0.05"
-                          className="field-input py-1.5 text-xs tabular-nums"
+                          className="field-input !h-control-sm py-1 text-xs tabular-nums"
                           value={weightDraft[subj] ?? "0.25"}
                           onChange={(e) =>
                             setWeightDraft((prev) => ({ ...prev, [subj]: e.target.value }))
