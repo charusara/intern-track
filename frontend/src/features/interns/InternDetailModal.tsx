@@ -24,12 +24,28 @@ const STATUS_OPTIONS: InternStatus[] = [
 ];
 const ALLOCATED_DEPTS: AllocatedDepartment[] = ["Data Engineering", "Power BI", "Data Science"];
 
+type DetailTab = "overview" | "mentors" | "attendance" | "scoring" | "notes";
+
+function normalizeTab(raw: string | null | undefined): DetailTab {
+  if (!raw) return "overview";
+  const clean = raw.trim().toLowerCase();
+  if (clean === "scores" || clean === "scoring") return "scoring";
+  if (clean === "attendance") return "attendance";
+  if (clean === "mentors") return "mentors";
+  if (clean === "notes") return "notes";
+  return "overview";
+}
+
 export function InternDetailModal({
   internId,
+  initialTab,
+  onTabChange,
   onClose,
   onUpdated,
 }: {
   internId: number | null;
+  initialTab?: string | null;
+  onTabChange?: (tab: DetailTab) => void;
   onClose: () => void;
   onUpdated: () => Promise<void> | void;
 }) {
@@ -43,9 +59,7 @@ export function InternDetailModal({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const [tab, setTab] = useState<"overview" | "mentors" | "attendance" | "scores" | "notes">(
-    "overview"
-  );
+  const [tab, setTab] = useState<DetailTab>(() => normalizeTab(initialTab));
 
   // Single Edit Mode inside Profile (all fields including start/end dates & status)
   const [editing, setEditing] = useState(false);
@@ -94,7 +108,7 @@ export function InternDetailModal({
 
   useEffect(() => {
     if (internId !== null) {
-      setTab("overview");
+      setTab(normalizeTab(initialTab));
       setEditing(false);
       setNotice(null);
       setMentorPickerSlot(null);
@@ -108,7 +122,7 @@ export function InternDetailModal({
     } else {
       setDetail(null);
     }
-  }, [internId, adminAccess, loadDetail]);
+  }, [internId, initialTab, adminAccess, loadDetail]);
 
   const isDirty =
     !!detail &&
@@ -300,7 +314,7 @@ export function InternDetailModal({
                   { id: "overview", label: "Overview", icon: UserCheck },
                   { id: "mentors", label: "Mentors History", icon: Users },
                   { id: "attendance", label: "Attendance", icon: Calendar },
-                  { id: "scores", label: "Scores", icon: GraduationCap },
+                  { id: "scoring", label: "Scores", icon: GraduationCap },
                   { id: "notes", label: "Notes", icon: FileText },
                 ].map((t) => {
                   const Icon = t.icon;
@@ -308,7 +322,11 @@ export function InternDetailModal({
                     <button
                       key={t.id}
                       type="button"
-                      onClick={() => setTab(t.id as typeof tab)}
+                      onClick={() => {
+                        const nextTab = t.id as DetailTab;
+                        setTab(nextTab);
+                        onTabChange?.(nextTab);
+                      }}
                       className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-medium transition ${
                         tab === t.id
                           ? "bg-surface text-primary-pressed shadow-sm font-semibold"
@@ -670,7 +688,7 @@ export function InternDetailModal({
             )}
 
             {/* TAB: SCORES (Reuses EXACT shared InternScoringPanel) */}
-            {tab === "scores" && (
+            {tab === "scoring" && (
               <InternScoringPanel
                 internId={detail.intern.id}
                 internName={detail.intern.name}

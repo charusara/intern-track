@@ -67,17 +67,17 @@ def test_mentor_score_isolation_across_phases(client, fakes):
         },
     ).json()
 
-    # Phase 1: Mentor 1 logs in and scores Riya
+    # Mentor 1 (primary slot) scores Excel subtopic & overall
     m1_jwt = client.post("/auth/google", json={"token": "mentor1-token"}).json()["access_token"]
     subtopics = client.get("/scoring/subtopics", headers=auth_headers(m1_jwt)).json()
+    excel_sub = next(s for s in subtopics if s["subject"] == "Excel")
     assert (
         client.post(
             "/scoring/subtopic-scores",
             headers=auth_headers(m1_jwt),
             json={
                 "intern_id": intern["id"],
-                "phase": 1,
-                "scores": [{"subtopic_id": subtopics[0]["id"], "score": 5}],
+                "scores": [{"subtopic_id": excel_sub["id"], "score": 5}],
             },
         ).status_code
         == 201
@@ -88,45 +88,31 @@ def test_mentor_score_isolation_across_phases(client, fakes):
             headers=auth_headers(m1_jwt),
             json={
                 "intern_id": intern["id"],
-                "phase": 1,
                 "scores": [{"subject": "Excel", "score": 4}],
             },
         ).status_code
         == 201
     )
 
-    # Phase 2 rotation: Riya rotates to Mentor 2
-    client.post(
-        "/rotation/assign",
+    # Replace mentor with Mentor 2 -> Mentor 2 inherits primary slot and sees current Excel score (5.0 from subtopic)
+    client.patch(
+        f"/people/interns/{intern['id']}/mentors",
         headers=auth_headers(head_jwt),
-        json={"intern_id": intern["id"], "mentor_id": m2["id"], "phase": 2},
+        json={"slot": "primary", "mentor_id": m2["id"]},
     )
     m2_jwt = client.post("/auth/google", json={"token": "mentor2-token"}).json()["access_token"]
 
-    # Mentor 2 MUST NOT see Mentor 1's Phase 1 scores anywhere
     m2_summary = client.get(f"/scoring/interns/{intern['id']}", headers=auth_headers(m2_jwt)).json()
-    assert m2_summary["overall_average"] is None
-    assert m2_summary["history"] == []
-
-    m2_detail = client.get(f"/people/interns/{intern['id']}", headers=auth_headers(m2_jwt)).json()
-    assert m2_detail["overall_score_average"] is None
+    assert m2_summary["overall_average"] == 5.0
+    assert "history" not in m2_summary
+    assert m2_summary["editable_subjects"] == ["Excel", "SQL"]
 
     m2_dash = client.get("/dashboard/summary", headers=auth_headers(m2_jwt)).json()
     assert m2_dash["top_performers"] == []
     assert client.get("/scoring/ranking", headers=auth_headers(m2_jwt)).status_code == 403
 
-    # Head sees all scores and can filter by phase (subtopic average 5.0 drives Excel subject score)
-    head_p1 = client.get(
-        f"/scoring/interns/{intern['id']}?phase=1", headers=auth_headers(head_jwt)
-    ).json()
-    assert head_p1["overall_average"] == 5.0
-
-    head_p2 = client.get(
-        f"/scoring/interns/{intern['id']}?phase=2", headers=auth_headers(head_jwt)
-    ).json()
-    assert head_p2["overall_average"] is None
-
-    # Mentor 2 cannot access Learning endpoints (403)
+    # Mentor 1 no longer owns slot and cannot access intern or Learning
+    assert client.get(f"/scoring/interns/{intern['id']}", headers=auth_headers(m1_jwt)).status_code == 403
     assert client.get("/learning-plan/weeks", headers=auth_headers(m2_jwt)).status_code == 403
 
 

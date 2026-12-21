@@ -251,22 +251,30 @@ def test_v2_scoring_weights_append_only_and_dashboard_visibility(client):
     ).json()
     m1_jwt = client.post("/auth/google", json={"token": "mentor1-token"}).json()["access_token"]
 
-    # Score outside 1..5 is rejected
+    # Score outside 0..5 is rejected
     assert (
         client.post(
             "/scoring/subject-scores",
             headers=auth_headers(m1_jwt),
-            json={"intern_id": intern["id"], "scores": [{"subject": "SQL", "score": 0}]},
+            json={"intern_id": intern["id"], "scores": [{"subject": "SQL", "score": -1}]},
+        ).status_code
+        == 422
+    )
+    assert (
+        client.post(
+            "/scoring/subject-scores",
+            headers=auth_headers(m1_jwt),
+            json={"intern_id": intern["id"], "scores": [{"subject": "SQL", "score": 6}]},
         ).status_code
         == 422
     )
 
-    # First score (3) then edit (5) appends version history instead of overwriting
+    # First score (3) then edit (5) updates single current row (no version history)
     assert (
         client.post(
             "/scoring/subject-scores",
             headers=auth_headers(m1_jwt),
-            json={"intern_id": intern["id"], "scores": [{"subject": "SQL", "score": 3}], "comment": "Initial"},
+            json={"intern_id": intern["id"], "scores": [{"subject": "SQL", "score": 3, "comment": "Initial"}]},
         ).status_code
         == 201
     )
@@ -279,14 +287,29 @@ def test_v2_scoring_weights_append_only_and_dashboard_visibility(client):
                 "scores": [
                     {"subject": "Excel", "score": 4},
                     {"subject": "SQL", "score": 5, "comment": "Improved"},
+                ],
+            },
+        ).status_code
+        == 201
+    )
+    # Head can score Python & Data Fundamentals
+    assert (
+        client.post(
+            "/scoring/subject-scores",
+            headers=auth_headers(head_jwt),
+            json={
+                "intern_id": intern["id"],
+                "scores": [
                     {"subject": "Python", "score": 5},
+                    {"subject": "Data Fundamentals", "score": 4},
                 ],
             },
         ).status_code
         == 201
     )
     summary = client.get(f"/scoring/interns/{intern['id']}", headers=auth_headers(m1_jwt)).json()
-    assert len(summary["history"]) == 4
+    assert "history" not in summary
+    assert summary["overall_average"] == 4.5
 
     # Weights update & scorecard visible to Head, forbidden (403) to Mentor
     assert client.get("/scoring/scorecard", headers=auth_headers(m1_jwt)).status_code == 403
@@ -294,12 +317,12 @@ def test_v2_scoring_weights_append_only_and_dashboard_visibility(client):
         client.put(
             "/scoring/weights",
             headers=auth_headers(head_jwt),
-            json={"Excel": 0.2, "SQL": 0.5, "Python": 0.3},
+            json={"Excel": 0.2, "SQL": 0.4, "Python": 0.2, "Data Fundamentals": 0.2},
         ).status_code
         == 200
     )
     sc = client.get(f"/scoring/scorecard?batch_id={batch['id']}", headers=auth_headers(head_jwt)).json()
-    assert sc["rows"][0]["weighted_total"] == 4.8
+    assert sc["rows"][0]["weighted_total"] == 4.6
     assert "Advisory only. The Manager decides." in sc["rows"][0]["role_fit"]["explanation"]
 
     # Intern suitability and role-fit weights endpoints are Head/Manager-only and dynamic

@@ -352,68 +352,55 @@ def run_demo_seed() -> None:
             excel_subs = [s for s in subtopics if s.subject == "Excel"][:3]
             sql_subs = [s for s in subtopics if s.subject == "SQL"][:3]
             py_subs = [s for s in subtopics if s.subject == "Python"][:3]
-            sample_subtopics = excel_subs + sql_subs + py_subs
-            month_offsets = [95, 65, 35, 12]
+            df_subs = [s for s in subtopics if s.subject == "Data Fundamentals"][:3]
+            sample_subtopics = excel_subs + sql_subs + py_subs + df_subs
             for idx, intern in enumerate(created_interns):
                 if intern.status == "selected":
                     continue
-                mentor_id = intern.mentor_id or admin_actor.id
+                primary_mid = intern.mentor_id or admin_actor.id
+                secondary_mid = intern.second_mentor_id or admin_actor.id
                 base = 2 + (idx % 4)
                 excel_score = min(5, base)
-                sql_score = max(1, base - (1 if idx % 5 == 0 else 0))
+                sql_score = max(0, base - (1 if idx % 5 == 0 else 0))
                 py_score = min(5, base + (1 if idx % 3 == 0 else 0))
-
-                # Historical progression across multiple months
-                for m_idx, days_ago in enumerate(month_offsets):
-                    hist_date = today - timedelta(days=days_ago)
-                    delta = -1 if m_idx == 0 else (0 if m_idx < 3 else 0)
-                    db.add_all(
-                        [
-                            SubjectScore(
-                                intern_id=intern.id,
-                                mentor_id=mentor_id,
-                                subject="Excel",
-                                score=max(1, min(5, excel_score + delta)),
-                                assessment_date=hist_date,
-                                comment="Good grasp of formulas and pivot summaries.",
-                            ),
-                            SubjectScore(
-                                intern_id=intern.id,
-                                mentor_id=mentor_id,
-                                subject="SQL",
-                                score=max(1, min(5, sql_score + delta)),
-                                assessment_date=hist_date + timedelta(days=2),
-                                comment=(
-                                    "Needs extra practice on LEFT JOIN and NULL filtering."
-                                    if sql_score <= 2
-                                    else "Writes clean aggregations and joins."
-                                ),
-                            ),
-                            SubjectScore(
-                                intern_id=intern.id,
-                                mentor_id=mentor_id,
-                                subject="Python",
-                                score=max(1, min(5, py_score + delta)),
-                                assessment_date=hist_date + timedelta(days=4),
-                                comment="Comfortable with functions and Pandas filtering.",
-                            ),
-                        ]
+                df_score = min(5, max(1, base))
+                score_map = {
+                    "Excel": (excel_score, primary_mid, "Good grasp of formulas and pivot summaries."),
+                    "SQL": (
+                        sql_score,
+                        primary_mid,
+                        "Needs extra practice on LEFT JOIN and NULL filtering."
+                        if sql_score <= 2
+                        else "Writes clean aggregations and joins.",
+                    ),
+                    "Python": (py_score, secondary_mid, "Comfortable with functions and Pandas filtering."),
+                    "Data Fundamentals": (df_score, secondary_mid, "Understands schema design and data quality checks."),
+                }
+                for subj_name, (val, saver_id, comment) in score_map.items():
+                    db.add(
+                        SubjectScore(
+                            intern_id=intern.id,
+                            mentor_id=saver_id,
+                            saved_by=saver_id,
+                            subject=subj_name,
+                            score=val,
+                            assessment_date=today - timedelta(days=7 + (idx % 10)),
+                            comment=comment,
+                        )
                     )
 
                 for st_idx, st in enumerate(sample_subtopics):
-                    subj_target = (
-                        excel_score if st.subject == "Excel" else sql_score if st.subject == "SQL" else py_score
-                    )
-                    days_ago = month_offsets[st_idx % len(month_offsets)]
+                    subj_target, saver_id, _ = score_map[st.subject]
                     db.add(
                         SubtopicScore(
                             intern_id=intern.id,
-                            mentor_id=mentor_id,
+                            mentor_id=saver_id,
+                            saved_by=saver_id,
                             subtopic_id=st.id,
-                            score=max(1, min(5, subj_target + ((st_idx + idx) % 2) - 1)),
+                            score=max(0, min(5, subj_target + ((st_idx + idx) % 2) - 1)),
                             max_score=5,
-                            assessment_date=today - timedelta(days=days_ago),
-                            comment="Assessed during weekly mentor check-in.",
+                            assessment_date=today - timedelta(days=7 + (st_idx % 10)),
+                            comment="Assessed during mentor check-in.",
                         )
                     )
             db.commit()

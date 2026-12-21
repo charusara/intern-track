@@ -61,11 +61,26 @@ DEFAULT_SUBTOPIC_CATALOG: list[tuple[str, str, list[str]]] = [
     ("Python", "Files", ["Reading and writing text files", "Reading and writing CSV files"]),
     ("Python", "Pandas", ["Read a CSV", "DataFrames", "Select and filter", "groupby", "Missing values"]),
     ("Python", "Charts", ["Line, bar and scatter charts with matplotlib"]),
+    (
+        "Data Fundamentals",
+        "Data modeling",
+        ["Dimensions and facts", "Star schema", "Normalization basics"],
+    ),
+    (
+        "Data Fundamentals",
+        "Data quality & governance",
+        ["Data profiling", "Handling missing or duplicate data", "Data lineage basics"],
+    ),
+    (
+        "Data Fundamentals",
+        "Analytics & visualization",
+        ["KPI design", "Choosing the right chart", "Storytelling with data"],
+    ),
 ]
 
 
 def seed_default_subtopics(db: Session) -> int:
-    """Idempotently ensure the default Excel/SQL/Python subtopic catalog exists."""
+    """Idempotently ensure the default Excel/SQL/Python/Data Fundamentals subtopic catalog exists."""
     existing = {
         (s.subject, s.topic, s.name)
         for s in db.scalars(select(Subtopic)).all()

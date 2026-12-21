@@ -75,12 +75,13 @@ def test_leave_sync_upsert_and_scoring_authorization(client, fakes):
     # Mentor 1 logs in
     m1_jwt = client.post("/auth/google", json={"token": "mentor1-token"}).json()["access_token"]
 
-    # Mentor 1 can score Kiran (assigned), cannot score Neha (unassigned)
+    # Mentor 1 (primary slot) can score Excel & SQL for Kiran (assigned), not Python (403) or Neha (403)
     subtopics = client.get("/scoring/subtopics", headers=auth_headers(m1_jwt)).json()
+    excel_sub = next(s for s in subtopics if s["subject"] == "Excel")
     ok_sub = client.post(
         "/scoring/subtopic-scores",
         headers=auth_headers(m1_jwt),
-        json={"intern_id": i1["id"], "scores": [{"subtopic_id": subtopics[0]["id"], "score": 4}]},
+        json={"intern_id": i1["id"], "scores": [{"subtopic_id": excel_sub["id"], "score": 4}]},
     )
     assert ok_sub.status_code == 201
 
@@ -92,11 +93,17 @@ def test_leave_sync_upsert_and_scoring_authorization(client, fakes):
             "scores": [
                 {"subject": "Excel", "score": 4},
                 {"subject": "SQL", "score": 3},
-                {"subject": "Python", "score": 5},
             ],
         },
     )
     assert ok_subj.status_code == 201
+
+    forbidden_slot = client.post(
+        "/scoring/subject-scores",
+        headers=auth_headers(m1_jwt),
+        json={"intern_id": i1["id"], "scores": [{"subject": "Python", "score": 5}]},
+    )
+    assert forbidden_slot.status_code == 403
 
     forbidden_other = client.post(
         "/scoring/subject-scores",
@@ -116,4 +123,4 @@ def test_leave_sync_upsert_and_scoring_authorization(client, fakes):
     assert ranking.status_code == 200
     assert len(ranking.json()) == 2
     assert ranking.json()[0]["intern_name"] == "Kiran"
-    assert ranking.json()[0]["overall_average"] == 4.0
+    assert ranking.json()[0]["overall_average"] == 3.5

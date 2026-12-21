@@ -69,7 +69,6 @@ def submit_subtopic_scores(
         mentor_user=current_user,
         intern_id=body.intern_id,
         scores=[s.model_dump() for s in body.scores],
-        phase=body.phase,
     )
     return {"saved": count}
 
@@ -85,7 +84,6 @@ def submit_subject_scores(
         mentor_user=current_user,
         intern_id=body.intern_id,
         scores=[s.model_dump() for s in body.scores],
-        phase=body.phase,
     )
     return {"saved": count}
 
@@ -93,12 +91,11 @@ def submit_subject_scores(
 @router.get("/interns/{intern_id}", response_model=InternScoreSummaryResponse)
 def get_intern_scores(
     intern_id: int,
-    phase: int | None = Query(default=None, ge=1, le=2),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
     return scoring_service.get_intern_score_summary(
-        db, requesting_user=current_user, intern_id=intern_id, phase=phase
+        db, requesting_user=current_user, intern_id=intern_id
     )
 
 
@@ -120,15 +117,11 @@ def list_scoring_interns(
 @router.get("/scorecard")
 def get_scorecard(
     batch_id: int | None = Query(default=None),
-    phase: int | None = Query(default=None, ge=1, le=2),
     current_user: User = Depends(require_head),
     db: Session = Depends(get_db),
 ):
     return scoring_service.get_scorecard(
-        db,
-        requesting_user=current_user,
-        batch_id=batch_id,
-        phase=phase,
+        db, requesting_user=current_user, batch_id=batch_id
     )
 
 
@@ -172,10 +165,9 @@ def get_intern_suitability(
 @router.get("/ranking", response_model=list[RankingRow])
 def get_ranking(
     on_date: date | None = Query(default=None),
-    phase: int | None = Query(default=None, ge=1, le=2),
     current_user: User = Depends(require_head),
     db: Session = Depends(get_db),
 ):
     return scoring_service.get_ranking(
-        db, requesting_user=current_user, on_date=on_date, phase=phase
+        db, requesting_user=current_user, on_date=on_date
     )

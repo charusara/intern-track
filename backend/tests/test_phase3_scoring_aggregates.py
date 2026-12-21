@@ -128,11 +128,11 @@ def test_mentor_scoping_and_phase_isolation_in_aggregates(client):
         },
     )
 
-    # Rotate to Mentor 2 in Phase 2, who submits score = 3
-    client.post(
-        "/rotation/assign",
+    # Replace primary mentor with Mentor 2 -> single current score updates from 5.0 to 3.0
+    client.patch(
+        f"/people/interns/{intern['id']}/mentors",
         headers=auth_headers(head_jwt),
-        json={"intern_id": intern["id"], "mentor_id": m2["id"], "phase": 2},
+        json={"slot": "primary", "mentor_id": m2["id"]},
     )
     m2_jwt = client.post("/auth/google", json={"token": "mentor2-token"}).json()["access_token"]
     client.post(
@@ -140,12 +140,10 @@ def test_mentor_scoping_and_phase_isolation_in_aggregates(client):
         headers=auth_headers(m2_jwt),
         json={
             "intern_id": intern["id"],
-            "phase": 2,
             "scores": [{"subtopic_id": excel_sub["id"], "score": 3}],
         },
     )
 
-    # Mentor 2 sees ONLY their own score (3.0), never Mentor 1's (5.0), and never ranking/scorecard/dashboard scores
     m2_intern = client.get(f"/scoring/interns/{intern['id']}", headers=auth_headers(m2_jwt)).json()
     assert m2_intern["overall_average"] == 3.0
     m2_dash = client.get("/dashboard/summary", headers=auth_headers(m2_jwt)).json()
@@ -153,8 +151,6 @@ def test_mentor_scoping_and_phase_isolation_in_aggregates(client):
     assert client.get("/scoring/ranking", headers=auth_headers(m2_jwt)).status_code == 403
     assert client.get("/scoring/scorecard", headers=auth_headers(m2_jwt)).status_code == 403
 
-    # Head sees latest overall (3.0) and can isolate Phase 1 (5.0) vs Phase 2 (3.0)
-    head_p1 = client.get(f"/scoring/interns/{intern['id']}?phase=1", headers=auth_headers(head_jwt)).json()
-    assert head_p1["overall_average"] == 5.0
-    head_p2 = client.get(f"/scoring/interns/{intern['id']}?phase=2", headers=auth_headers(head_jwt)).json()
-    assert head_p2["overall_average"] == 3.0
+    # Head sees the exact same single current score (3.0) with no phase split
+    head_sum = client.get(f"/scoring/interns/{intern['id']}", headers=auth_headers(head_jwt)).json()
+    assert head_sum["overall_average"] == 3.0

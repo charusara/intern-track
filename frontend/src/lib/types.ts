@@ -500,6 +500,7 @@ export interface ScorecardRow {
   excel: number | null;
   sql: number | null;
   python: number | null;
+  data_fundamentals?: number | null;
   overall_average: number | null;
   weighted_total: number | null;
   role_fit: RoleSuitability;
@@ -540,7 +541,7 @@ export interface PastePeoplePreviewResponse {
 
 export interface Subtopic {
   id: number;
-  subject: "Excel" | "SQL" | "Python";
+  subject: "Excel" | "SQL" | "Python" | "Data Fundamentals";
   topic: string;
   name: string;
   display_order: number;
@@ -554,6 +555,8 @@ export interface InternScoreSummary {
   subtopic_average: number | null;
   rated_subjects_count: number;
   scored_subtopics_count: number;
+  editable_subjects?: string[];
+  slot_owners?: Record<string, string>;
   subject_summaries: {
     subject: string;
     subtopic_average: number | null;
@@ -561,6 +564,11 @@ export interface InternScoreSummary {
     overall_rating: number | null;
     effective_score: number | null;
     comment: string;
+    mentor_id?: number | null;
+    saved_by?: number | null;
+    saved_by_name?: string | null;
+    scored_at?: string | null;
+    updated_at?: string | null;
   }[];
   topic_averages: {
     subject: string;
@@ -577,21 +585,13 @@ export interface InternScoreSummary {
     max_score: number;
     assessment_date: string | null;
     comment: string;
+    mentor_id?: number | null;
+    saved_by?: number | null;
+    saved_by_name?: string | null;
     scored_at: string | null;
+    updated_at?: string | null;
   }[];
   improvement_areas?: string[];
-  history: {
-    id: number;
-    label: string;
-    subject: string;
-    score: number;
-    max_score: number;
-    assessment_date: string | null;
-    comment: string;
-    mentor_id: number;
-    mentor_name: string;
-    scored_at: string;
-  }[];
 }
 
 export interface RoleSuitability {

@@ -40,9 +40,7 @@ def get_permitted_intern_ids(db: Session, user: User) -> set[int] | None:
 
 
 def get_visible_score_mentor_id(user: User | None) -> int | None:
-    """For mentors, restrict score rows to only those entered by this mentor (updated in Phase 2)."""
-    if user is not None and user.role == "mentor":
-        return user.id
+    """Under slot-based scoring, all authorized staff view the single current score per subject."""
     return None
 
 

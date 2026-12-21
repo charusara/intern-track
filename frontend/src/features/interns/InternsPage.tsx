@@ -640,11 +640,21 @@ export function InternsPage() {
 
       <InternDetailModal
         internId={selectedInternId}
+        initialTab={searchParams.get("tab")}
+        onTabChange={(nextTab) => {
+          if (selectedInternId === null) return;
+          const next = new URLSearchParams(searchParams);
+          next.set("open", String(selectedInternId));
+          next.set("tab", nextTab);
+          setSearchParams(next, { replace: true });
+        }}
         onClose={() => {
           setSelectedInternId(null);
-          if (searchParams.has("open")) {
-            searchParams.delete("open");
-            setSearchParams(searchParams, { replace: true });
+          if (searchParams.has("open") || searchParams.has("tab")) {
+            const next = new URLSearchParams(searchParams);
+            next.delete("open");
+            next.delete("tab");
+            setSearchParams(next, { replace: true });
           }
         }}
         onUpdated={refreshAll}

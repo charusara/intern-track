@@ -1,14 +1,54 @@
 from collections import defaultdict
 from statistics import mean
 
-SUBJECTS = ("Excel", "SQL", "Python")
+SUBJECTS: tuple[str, ...] = ("Excel", "SQL", "Python", "Data Fundamentals")
+
+# Single source of truth: which mentor slot owns which subjects for an intern.
+MENTOR_SLOT_SUBJECTS: dict[str, tuple[str, ...]] = {
+    "primary": ("Excel", "SQL"),
+    "secondary": ("Python", "Data Fundamentals"),
+}
+
+DEFAULT_SCORE_WEIGHTS: dict[str, float] = {
+    "Excel": 0.20,
+    "SQL": 0.30,
+    "Python": 0.30,
+    "Data Fundamentals": 0.20,
+}
+
+
+def get_subject_slot(subject: str) -> str | None:
+    """Return 'primary' or 'secondary' for a subject, or None if unmapped."""
+    for slot, subjects in MENTOR_SLOT_SUBJECTS.items():
+        if subject in subjects:
+            return slot
+    return None
+
+
+def get_editable_subjects_for_user(
+    user_role: str,
+    user_id: int,
+    intern_mentor_id: int | None,
+    intern_second_mentor_id: int | None,
+) -> tuple[str, ...]:
+    """Return the subjects a given user may edit for a specific intern."""
+    if user_role in ("head", "manager"):
+        return SUBJECTS
+    if user_role == "mentor":
+        editable: list[str] = []
+        if intern_mentor_id == user_id:
+            editable.extend(MENTOR_SLOT_SUBJECTS["primary"])
+        if intern_second_mentor_id == user_id:
+            editable.extend(MENTOR_SLOT_SUBJECTS["secondary"])
+        return tuple(editable)
+    return ()
 
 
 def validate_score_value(score: int, max_score: int = 5) -> int:
-    """Ensure every score is an integer from 1 to max_score inclusive."""
-    if not isinstance(score, int) or score < 1 or score > max_score:
+    """Ensure every score is an integer from 0 to max_score inclusive."""
+    if not isinstance(score, int) or isinstance(score, bool) or score < 0 or score > max_score:
         raise ValueError(
-            f"Score must be an integer between 1 and {max_score}, got {score!r}"
+            f"Score must be an integer between 0 and {max_score}, got {score!r}"
         )
     return score
 
@@ -17,8 +57,8 @@ def compute_weighted_total(
     subject_summaries: list[dict],
     subject_weights: dict[str, float] | None = None,
 ) -> float | None:
-    """Compute weighted score total across assessed subjects on the 1..5 scale."""
-    weights = subject_weights or {"Excel": 0.25, "SQL": 0.40, "Python": 0.35}
+    """Compute weighted score total across assessed subjects on the 0..5 scale."""
+    weights = subject_weights or DEFAULT_SCORE_WEIGHTS
     weighted_sum = 0.0
     weight_sum = 0.0
     for s in subject_summaries:
@@ -70,7 +110,10 @@ def compute_intern_score_summary(
                 "assessment_date": entry.get("assessment_date") if entry else None,
                 "comment": entry["comment"] if entry else "",
                 "mentor_id": entry["mentor_id"] if entry else None,
+                "saved_by": entry.get("saved_by") if entry else None,
+                "saved_by_name": entry.get("saved_by_name") if entry else None,
                 "scored_at": entry["scored_at"] if entry else None,
+                "updated_at": entry.get("updated_at") if entry else None,
             }
         )
 
@@ -109,7 +152,10 @@ def compute_intern_score_summary(
                 "effective_score": effective_subj_score,
                 "comment": overall_entry["comment"] if overall_entry else "",
                 "mentor_id": overall_entry["mentor_id"] if overall_entry else None,
+                "saved_by": overall_entry.get("saved_by") if overall_entry else None,
+                "saved_by_name": overall_entry.get("saved_by_name") if overall_entry else None,
                 "scored_at": overall_entry["scored_at"] if overall_entry else None,
+                "updated_at": overall_entry.get("updated_at") if overall_entry else None,
             }
         )
 
@@ -174,9 +220,9 @@ def rank_interns(summaries: list[dict]) -> list[dict]:
 
 
 DEFAULT_ROLE_FIT_WEIGHTS: dict[str, dict[str, float]] = {
-    "Data Engineering": {"Excel": 0.10, "SQL": 0.55, "Python": 0.35},
-    "Power BI": {"Excel": 0.55, "SQL": 0.35, "Python": 0.10},
-    "Data Science": {"Excel": 0.15, "SQL": 0.30, "Python": 0.55},
+    "Data Engineering": {"Excel": 0.05, "SQL": 0.45, "Python": 0.30, "Data Fundamentals": 0.20},
+    "Power BI": {"Excel": 0.45, "SQL": 0.30, "Python": 0.05, "Data Fundamentals": 0.20},
+    "Data Science": {"Excel": 0.10, "SQL": 0.25, "Python": 0.45, "Data Fundamentals": 0.20},
 }
 
 
@@ -193,8 +239,9 @@ def recommend_role_suitability(
     excel = subj_map.get("Excel", {}).get("effective_score")
     sql = subj_map.get("SQL", {}).get("effective_score")
     python = subj_map.get("Python", {}).get("effective_score")
+    fundamentals = subj_map.get("Data Fundamentals", {}).get("effective_score")
 
-    assessed_count = sum(1 for v in (excel, sql, python) if v is not None)
+    assessed_count = sum(1 for v in (excel, sql, python, fundamentals) if v is not None)
     if assessed_count < 2:
         return {
             "intern_id": summary["intern_id"],
@@ -205,50 +252,54 @@ def recommend_role_suitability(
                 "Excel": excel,
                 "SQL": sql,
                 "Python": python,
+                "Data Fundamentals": fundamentals,
                 "overall_average": summary.get("overall_average"),
             },
             "strengths": [],
             "improvement_areas": summary.get("improvement_areas", []),
             "explanation": (
                 "Insufficient assessment data to make a reliable department recommendation "
-                "(at least two assessed subjects among Excel, SQL, and Python are required)."
+                "(at least two assessed subjects among Excel, SQL, Python, and Data Fundamentals are required)."
             ),
         }
 
-    e = excel or 0.0
-    s = sql or 0.0
-    p = python or 0.0
+    vals = {
+        "Excel": excel or 0.0,
+        "SQL": sql or 0.0,
+        "Python": python or 0.0,
+        "Data Fundamentals": fundamentals or 0.0,
+    }
 
     mapping = role_weights or DEFAULT_ROLE_FIT_WEIGHTS
     role_scores: dict[str, float] = {}
     for role_name, rw in mapping.items():
-        we = float(rw.get("Excel", 0.0))
-        ws = float(rw.get("SQL", 0.0))
-        wp = float(rw.get("Python", 0.0))
-        w_sum = we + ws + wp
+        w_sum = 0.0
+        weighted = 0.0
+        for subj_name in SUBJECTS:
+            w = float(rw.get(subj_name, 0.0))
+            if w > 0:
+                weighted += w * vals[subj_name]
+                w_sum += w
         if w_sum > 0:
-            role_scores[role_name] = round(((we * e) + (ws * s) + (wp * p)) / w_sum, 2)
+            role_scores[role_name] = round(weighted / w_sum, 2)
     if not role_scores:
         role_scores = {
-            "Data Engineering": round((0.55 * s) + (0.35 * p) + (0.10 * e), 2),
+            "Data Engineering": round((0.45 * vals["SQL"]) + (0.30 * vals["Python"]) + (0.20 * vals["Data Fundamentals"]) + (0.05 * vals["Excel"]), 2),
         }
     best_role = max(role_scores.items(), key=lambda x: x[1])[0]
 
     strengths = [
         f"{subj} ({score}/5)"
-        for subj, score in (("Excel", excel), ("SQL", sql), ("Python", python))
+        for subj, score in (
+            ("Excel", excel),
+            ("SQL", sql),
+            ("Python", python),
+            ("Data Fundamentals", fundamentals),
+        )
         if score is not None and score >= 3.5
     ]
 
-    # Check upward trend from history if available
-    trend_note = ""
-    if history_entries and len(history_entries) >= 4:
-        older = mean(h["score"] for h in history_entries[len(history_entries) // 2 :])
-        newer = mean(h["score"] for h in history_entries[: len(history_entries) // 2])
-        if newer > older + 0.25:
-            trend_note = " Showing positive upward assessment trend."
-
-    confidence = "high" if assessed_count == 3 and summary.get("scored_subtopics_count", 0) >= 3 else "moderate"
+    confidence = "high" if assessed_count >= 3 and summary.get("scored_subtopics_count", 0) >= 3 else "moderate"
 
     return {
         "intern_id": summary["intern_id"],
@@ -260,13 +311,14 @@ def recommend_role_suitability(
             "Excel": excel,
             "SQL": sql,
             "Python": python,
+            "Data Fundamentals": fundamentals,
             "overall_average": summary.get("overall_average"),
         },
         "strengths": strengths,
         "improvement_areas": summary.get("improvement_areas", []),
         "explanation": (
-            f"Recommended for {best_role} based on Excel {excel}, SQL {sql}, Python {python}.{trend_note} "
-            "Advisory only. The Manager decides."
+            f"Recommended for {best_role} based on Excel {excel}, SQL {sql}, Python {python}, "
+            f"Data Fundamentals {fundamentals}. Advisory only. The Manager decides."
         ),
     }
 

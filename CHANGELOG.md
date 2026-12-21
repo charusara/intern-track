@@ -14,9 +14,16 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 | Login Roles | `head`, `manager`, `mentor`, `intern` | Staff only: `head`, `manager`, `mentor` (`intern` records have no login) |
 | Mentor Changes | Manual update via profile edit or batch shuffle only | Dedicated **Change mentor** slot action (`primary` / `secondary`) sharing one transactional service with batch shuffle, enforcing distinct active mentors and audit logging |
 | Mentor Visibility | Current slot OR prior rotation history | Strictly `intern.mentor_id == user.id` OR `intern.second_mentor_id == user.id` |
+| Scoring Model | Phase-based, append-only version history, `1–5`, 3 subjects | No phases, no version history, **one current score** per `(intern, subject)` / `(intern, subtopic)` with `saved_by` & `updated_at` + audit logs, `0–5` CHECK constraint, **4 subjects** (`Excel`, `SQL`, `Python`, `Data Fundamentals`) |
+| Score Ownership | Mentor sees only own rows | Slot-based (`MENTOR_SLOT_SUBJECTS`): first mentor owns `Excel` & `SQL`; second mentor owns `Python` & `Data Fundamentals` (`403` otherwise); Head/Manager edit all |
 | Version Metadata | FastAPI `2.0.0`, Frontend `1.0.0` | Synchronized `1.1.0` across FastAPI metadata, `frontend/package.json`, and sidebar footer |
 
 ### Added
+- **Scoring**
+  - Fourth subject **`Data Fundamentals`** added across `SUBJECTS`, default subtopic catalog (`seed_service.py`), `DEFAULT_SCORE_WEIGHTS`, `DEFAULT_ROLE_FIT_WEIGHTS`, Scorecard, and UI.
+  - `MENTOR_SLOT_SUBJECTS` constant and `get_editable_subjects_for_user` in `domain/scoring.py` defining slot-based ownership (`primary`: Excel & SQL; `secondary`: Python & Data Fundamentals).
+  - URL-driven tabs in **Intern Detail** (`/interns?open=ID&tab=scoring`, `attendance`, `overview`, `mentors`, `notes`).
+  - Phase 2 permission matrix tests in `backend/tests/test_v110_phase2_scoring.py`.
 - **Interns and Mentors**
   - `PATCH /people/interns/{intern_id}/mentors` endpoint (`ChangeMentorSlotRequest`) backed by shared transactional helper `rotation_service.update_intern_mentor_slot(...)`.
   - **Change mentor** action in **Intern Detail → Overview** for both First Mentor (`mentor_id`) and Second Mentor (`second_mentor_id`) slots with searchable `TealSelect` and confirmation dialog.
@@ -42,6 +49,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Database migrations
 - `0010_phase1_staff_only_roles.py`: Deactivates existing `users` with `role='intern'` (`is_active=FALSE`, sets `deactivated_at` and `deactivation_note`) without deleting rows or touching the `interns` table. **Deletes data: No.**
+- `0011_phase2_scoring_slots_no_phase.py`: Keeps only the latest row per `(intern_id, subtopic_id)` and `(intern_id, subject)`, drops `phase`, adds `saved_by` & `updated_at`, adds UNIQUE constraints and `CHECK (score >= 0 AND score <= 5)`. **Deletes data: Yes (older duplicate history rows only; latest score per intern/subject/subtopic is preserved).**
 
 ### Breaking changes
 - **Staff-only logins**: Creating a user via `POST /people/users` with `role="intern"` now returns `422 Unprocessable Entity`. Create intern records via `POST /people/interns` or `POST /people/persons`.
