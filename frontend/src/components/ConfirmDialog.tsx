@@ -133,9 +133,9 @@ export function ConfirmDialog({
             disabled={saving}
             onClick={onCancel}
             aria-label="Close confirmation"
-            className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-ink-muted hover:bg-ice hover:text-ink disabled:opacity-50"
+            className="inline-flex h-control-sm w-control-sm shrink-0 items-center justify-center rounded-lg text-ink-muted hover:bg-ice hover:text-ink disabled:opacity-50"
           >
-            <X className="h-4 w-4" />
+            <X className="h-4 w-4" strokeWidth={1.75} />
           </button>
         </div>
 

@@ -1,7 +1,6 @@
 import { Award, CalendarDays, CheckCircle2, Clock, Home, PlayCircle, UserCheck, UserMinus, UserPlus, Users } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
-import { StatusBadge } from "../../components/StatusBadge";
 import { Card, Chip, ErrorState, PageHeader, RankBadge, Skeleton } from "../../components/ui";
 import { api } from "../../lib/api";
 import { isHeadOrManager, useAuth } from "../../lib/auth";
@@ -42,14 +41,14 @@ export function DashboardPage() {
     return (
       <div className="space-y-4">
         <PageHeader title="Dashboard" subtitle="Loading programme summary..." />
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+        <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-6">
           {Array.from({ length: 6 }).map((_, idx) => (
-            <Skeleton key={idx} className="h-[88px] rounded-xl" />
+            <Skeleton key={idx} className="h-24 rounded-xl" />
           ))}
         </div>
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
           {Array.from({ length: 4 }).map((_, idx) => (
-            <Skeleton key={idx} className="h-[262px] rounded-xl" />
+            <Skeleton key={idx} className="h-72 rounded-xl" />
           ))}
         </div>
       </div>
@@ -123,23 +122,25 @@ export function DashboardPage() {
       />
 
       {/* Six identical KPI cards with thin sapphire top rule */}
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+      <div className="grid grid-cols-2 items-stretch gap-4 sm:grid-cols-3 lg:grid-cols-6">
         {kpiCards.map((card) => {
           const Icon = card.icon;
           const inner = (
             <div className="flex h-full flex-col overflow-hidden rounded-xl border border-border-subtle bg-surface shadow-card transition duration-150 hover:border-steel">
               <div className="kpi-accent" />
-              <div className="flex flex-1 flex-col justify-between p-3.5">
-                <div className="flex items-center justify-between gap-1.5">
-                  <span className="text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
+              <div className="flex flex-1 flex-col justify-between p-4">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="truncate text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
                     {card.label}
                   </span>
-                  <Icon className="h-3.5 w-3.5 shrink-0 text-steel" aria-hidden="true" />
+                  <Icon className="h-4 w-4 shrink-0 text-steel" strokeWidth={1.75} aria-hidden="true" />
                 </div>
                 <div className="mt-1.5 text-2xl font-semibold tracking-tight tabular-nums text-ink">
                   {card.value}
                 </div>
-                <div className="mt-0.5 truncate text-[11px] text-ink-muted">{card.hint}</div>
+                <div className="mt-0.5 truncate text-[11px] text-ink-muted" title={card.hint}>
+                  {card.hint}
+                </div>
               </div>
             </div>
           );
@@ -156,12 +157,12 @@ export function DashboardPage() {
         })}
       </div>
 
-      {/* Fixed 5-row height summary cards: no scrollbar unless > 5 rows */}
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+      {/* Fixed 5-row height summary cards: exact 8px + 5*48px + 8px = 256px body, no phantom scrollbars */}
+      <div className="grid grid-cols-1 items-stretch gap-4 lg:grid-cols-2">
         <Card
           title={
-            <span className="inline-flex items-center gap-1.5">
-              <CalendarDays className="h-4 w-4 text-steel" aria-hidden="true" />
+            <span className="inline-flex items-center gap-2">
+              <CalendarDays className="h-4 w-4 text-steel" strokeWidth={1.75} aria-hidden="true" />
               Most leave taken
             </span>
           }
@@ -170,24 +171,28 @@ export function DashboardPage() {
               View all
             </Link>
           }
-          className="flex h-[262px] flex-col"
-          bodyClassName={`scroll-thin min-h-0 flex-1 px-4 py-1.5 ${
+          className="flex flex-col"
+          bodyClassName={`h-list-card-body px-4 py-2 ${
             mostLeave.length > 5 ? "overflow-y-auto" : "overflow-y-hidden"
           }`}
         >
           {mostLeave.length === 0 ? (
-            <p className="py-10 text-center text-xs text-ink-muted">No leave records yet.</p>
+            <p className="py-12 text-center text-xs text-ink-muted">No leave records yet.</p>
           ) : (
-            <div className="divide-y divide-border-subtle">
+            <div>
               {mostLeave.map((item) => (
                 <Link
                   key={item.intern_id}
                   to={`/interns/${item.intern_id}?tab=attendance`}
                   state={{ backgroundLocation: location }}
-                  className="flex h-10 items-center justify-between gap-2 rounded-md px-2 text-xs transition hover:bg-ice/60"
+                  className="flex h-row items-center justify-between gap-3 border-b border-border-subtle px-2 text-xs transition last:border-b-0 hover:bg-ice/60"
                 >
-                  <span className="truncate font-semibold text-ink">{item.intern_name}</span>
-                  <Chip>{formatDays(item.days)}</Chip>
+                  <span className="min-w-0 truncate font-semibold text-ink" title={item.intern_name}>
+                    {item.intern_name}
+                  </span>
+                  <div className="flex w-24 shrink-0 justify-end">
+                    <Chip kind="days">{formatDays(item.days)}</Chip>
+                  </div>
                 </Link>
               ))}
             </div>
@@ -196,8 +201,8 @@ export function DashboardPage() {
 
         <Card
           title={
-            <span className="inline-flex items-center gap-1.5">
-              <Home className="h-4 w-4 text-steel" aria-hidden="true" />
+            <span className="inline-flex items-center gap-2">
+              <Home className="h-4 w-4 text-steel" strokeWidth={1.75} aria-hidden="true" />
               Top WFH
             </span>
           }
@@ -206,24 +211,28 @@ export function DashboardPage() {
               View all
             </Link>
           }
-          className="flex h-[262px] flex-col"
-          bodyClassName={`scroll-thin min-h-0 flex-1 px-4 py-1.5 ${
+          className="flex flex-col"
+          bodyClassName={`h-list-card-body px-4 py-2 ${
             topWfh.length > 5 ? "overflow-y-auto" : "overflow-y-hidden"
           }`}
         >
           {topWfh.length === 0 ? (
-            <p className="py-10 text-center text-xs text-ink-muted">No WFH records yet.</p>
+            <p className="py-12 text-center text-xs text-ink-muted">No WFH records yet.</p>
           ) : (
-            <div className="divide-y divide-border-subtle">
+            <div>
               {topWfh.map((item) => (
                 <Link
                   key={item.intern_id}
                   to={`/interns/${item.intern_id}?tab=attendance`}
                   state={{ backgroundLocation: location }}
-                  className="flex h-10 items-center justify-between gap-2 rounded-md px-2 text-xs transition hover:bg-ice/60"
+                  className="flex h-row items-center justify-between gap-3 border-b border-border-subtle px-2 text-xs transition last:border-b-0 hover:bg-ice/60"
                 >
-                  <span className="truncate font-semibold text-ink">{item.intern_name}</span>
-                  <Chip>{formatDays(item.days)}</Chip>
+                  <span className="min-w-0 truncate font-semibold text-ink" title={item.intern_name}>
+                    {item.intern_name}
+                  </span>
+                  <div className="flex w-24 shrink-0 justify-end">
+                    <Chip kind="days">{formatDays(item.days)}</Chip>
+                  </div>
                 </Link>
               ))}
             </div>
@@ -233,8 +242,8 @@ export function DashboardPage() {
         {adminAccess && (
           <Card
             title={
-              <span className="inline-flex items-center gap-1.5">
-                <Award className="h-4 w-4 text-steel" aria-hidden="true" />
+              <span className="inline-flex items-center gap-2">
+                <Award className="h-4 w-4 text-steel" strokeWidth={1.75} aria-hidden="true" />
                 Top Scores
               </span>
             }
@@ -243,29 +252,31 @@ export function DashboardPage() {
                 View all
               </Link>
             }
-            className="flex h-[262px] flex-col"
-            bodyClassName={`scroll-thin min-h-0 flex-1 px-4 py-1.5 ${
+            className="flex flex-col"
+            bodyClassName={`h-list-card-body px-4 py-2 ${
               topScores.length > 5 ? "overflow-y-auto" : "overflow-y-hidden"
             }`}
           >
             {topScores.length === 0 ? (
-              <p className="py-10 text-center text-xs text-ink-muted">
+              <p className="py-12 text-center text-xs text-ink-muted">
                 No scored interns in this batch yet.
               </p>
             ) : (
-              <div className="divide-y divide-border-subtle">
+              <div>
                 {topScores.map((p, idx) => (
                   <Link
                     key={p.intern_id}
                     to={`/interns/${p.intern_id}?tab=scoring`}
                     state={{ backgroundLocation: location }}
-                    className="flex h-10 items-center justify-between gap-2 rounded-md px-2 text-xs transition hover:bg-ice/60"
+                    className="flex h-row items-center justify-between gap-3 border-b border-border-subtle px-2 text-xs transition last:border-b-0 hover:bg-ice/60"
                   >
-                    <div className="flex min-w-0 items-center gap-2">
+                    <div className="flex min-w-0 items-center gap-2.5">
                       <RankBadge rank={p.rank ?? idx + 1} />
-                      <span className="truncate font-semibold text-ink">{p.intern_name}</span>
+                      <span className="truncate font-semibold text-ink" title={p.intern_name}>
+                        {p.intern_name}
+                      </span>
                     </div>
-                    <div className="flex shrink-0 items-center gap-2">
+                    <div className="flex shrink-0 items-center justify-end gap-2.5">
                       <div className="hidden h-1.5 w-16 overflow-hidden rounded-full bg-ice sm:block">
                         <div
                           className="h-full rounded-full bg-sapphire"
@@ -274,7 +285,9 @@ export function DashboardPage() {
                           }}
                         />
                       </div>
-                      <Chip>{p.overall_average !== null ? `${formatScore(p.overall_average)} / 5` : "N/A"}</Chip>
+                      <Chip kind="score">
+                        {p.overall_average !== null ? `${formatScore(p.overall_average)} / 5` : "N/A"}
+                      </Chip>
                     </div>
                   </Link>
                 ))}
@@ -285,8 +298,8 @@ export function DashboardPage() {
 
         <Card
           title={
-            <span className="inline-flex items-center gap-1.5">
-              <UserPlus className="h-4 w-4 text-steel" aria-hidden="true" />
+            <span className="inline-flex items-center gap-2">
+              <UserPlus className="h-4 w-4 text-steel" strokeWidth={1.75} aria-hidden="true" />
               Mentors &amp; Scoring Progress
             </span>
           }
@@ -295,34 +308,37 @@ export function DashboardPage() {
               View all
             </Link>
           }
-          className={`flex h-[262px] flex-col ${adminAccess ? "" : "lg:col-span-2"}`}
-          bodyClassName={`scroll-thin min-h-0 flex-1 p-0 ${
+          className={`flex flex-col ${adminAccess ? "" : "lg:col-span-2"}`}
+          bodyClassName={`h-list-card-body p-0 ${
             data.mentors_summary.length > 5 ? "overflow-y-auto" : "overflow-y-hidden"
           }`}
         >
           {data.mentors_summary.length === 0 ? (
-            <p className="py-10 text-center text-xs text-ink-muted">
+            <p className="py-12 text-center text-xs text-ink-muted">
               No mentors linked to this batch yet.
             </p>
           ) : (
             <table className="w-full border-collapse text-xs">
-              <thead className="sticky top-0 h-8 bg-table-head text-left text-[11px] font-semibold uppercase tracking-wider text-table-head-ink">
+              <thead className="sticky top-0 h-table-head bg-table-head text-[11px] font-bold uppercase tracking-wider text-table-head-ink">
                 <tr className="border-b border-border-subtle">
-                  <th className="px-4 py-1.5">Mentor</th>
-                  <th className="px-3 py-1.5">Interns</th>
-                  <th className="px-4 py-1.5 text-right">Pending</th>
+                  <th className="px-4 py-0 text-left align-middle">Mentor</th>
+                  <th className="w-20 px-3 py-0 text-right align-middle">Interns</th>
+                  <th className="w-28 px-4 py-0 text-right align-middle">Pending</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-border-subtle">
                 {data.mentors_summary.map((m) => (
-                  <tr key={m.mentor_id} className="h-9 transition hover:bg-ice/50">
-                    <td className="px-4 py-1.5 font-medium text-ink">{m.mentor_name}</td>
-                    <td className="px-3 py-1.5 tabular-nums text-ink">{m.current_interns_count}</td>
-                    <td className="px-4 py-1.5 text-right">
-                      <StatusBadge
-                        label={String(m.scores_pending)}
-                        variant={m.scores_pending > 0 ? "warning" : "success"}
-                      />
+                  <tr key={m.mentor_id} className="h-row-compact transition hover:bg-ice/50">
+                    <td className="max-w-xs truncate px-4 py-0 align-middle font-medium text-ink" title={m.mentor_name}>
+                      {m.mentor_name}
+                    </td>
+                    <td className="w-20 px-3 py-0 text-right align-middle tabular-nums text-ink">
+                      {m.current_interns_count}
+                    </td>
+                    <td className="w-28 px-4 py-0 text-right align-middle">
+                      <Chip kind="count" tone={m.scores_pending > 0 ? "warning" : "success"}>
+                        {m.scores_pending}
+                      </Chip>
                     </td>
                   </tr>
                 ))}

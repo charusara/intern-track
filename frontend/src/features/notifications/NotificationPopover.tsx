@@ -1,6 +1,7 @@
 import { Bell, Check, History, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { StatusBadge } from "../../components/StatusBadge";
+import { SegmentedControl } from "../../components/ui";
 import { ApiError, api, formatIstDateTime } from "../../lib/api";
 import { useAuth } from "../../lib/auth";
 import type { AppNotification, AuditLog } from "../../lib/types";
@@ -51,67 +52,53 @@ export function NotificationPopover({
 
   return (
     <div
-      className="scroll-thin fixed right-3 top-14 z-50 max-h-[75vh] w-[min(440px,calc(100vw-24px))] overflow-y-auto rounded-xl border border-border-subtle bg-surface p-4 shadow-modal sm:right-6"
+      className="fixed right-3 top-14 z-50 max-h-[75vh] w-[calc(100vw-24px)] max-w-md overflow-y-auto rounded-xl border border-border-subtle bg-surface p-4 shadow-modal sm:right-6"
       role="dialog"
       aria-label="Notifications and Audit"
     >
       <div className="mb-3 flex items-center justify-between gap-2 border-b border-border-subtle pb-2.5">
         <div className="flex items-center gap-2 text-sm font-semibold text-ink">
-          <Bell className="h-4 w-4 text-steel" />
+          <Bell className="h-4 w-4 text-steel" strokeWidth={1.75} />
           <span>Notifications{isHeadOrManager ? " & Audit" : ""}</span>
         </div>
         <div className="flex items-center gap-1.5">
           {tab === "notifications" && notifications.some((n) => !n.is_read) && (
             <button
               type="button"
-              className="btn-secondary px-2 py-1 text-xs"
+              className="btn-secondary !h-control-sm !px-2.5"
               onClick={async () => {
                 await api.post("/dashboard/notifications/read-all");
                 await loadData();
               }}
             >
-              <Check className="h-3 w-3" />
+              <Check className="h-3.5 w-3.5" />
               Mark all read
             </button>
           )}
           <button
             type="button"
-            className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-border-subtle text-ink-muted hover:bg-surface-subtle hover:text-ink"
+            className="inline-flex h-control-sm w-control-sm items-center justify-center rounded-lg border border-border-subtle text-ink-muted hover:bg-surface-subtle hover:text-ink"
             onClick={onClose}
             aria-label="Close notifications"
             title="Close"
           >
-            <X className="h-3.5 w-3.5" />
+            <X className="h-4 w-4" strokeWidth={1.75} />
           </button>
         </div>
       </div>
 
       {isHeadOrManager && (
-        <div className="mb-3 inline-flex rounded-lg border border-border-subtle bg-surface-subtle p-1 gap-1">
-          <button
-            type="button"
-            onClick={() => setTab("notifications")}
-            className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition ${
-              tab === "notifications"
-                ? "bg-surface text-primary-pressed shadow-sm font-semibold"
-                : "text-ink-muted hover:text-ink"
-            }`}
-          >
-            <Bell className="h-3 w-3" />
-            Updates
-          </button>
-          <button
-            type="button"
-            onClick={() => setTab("audit")}
-            className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition ${
-              tab === "audit"
-                ? "bg-surface text-primary-pressed shadow-sm font-semibold"
-                : "text-ink-muted hover:text-ink"
-            }`}
-          >
-            <History className="h-3 w-3" />
-            Audit History
-          </button>
+        <div className="mb-3">
+          <SegmentedControl
+            size="sm"
+            ariaLabel="Notifications view"
+            value={tab}
+            onChange={setTab}
+            options={[
+              { value: "notifications", label: "Updates", icon: <Bell className="h-3.5 w-3.5" /> },
+              { value: "audit", label: "Audit History", icon: <History className="h-3.5 w-3.5" /> },
+            ]}
+          />
         </div>
       )}
 
@@ -141,7 +128,7 @@ export function NotificationPopover({
                   {!n.is_read && (
                     <button
                       type="button"
-                      className="btn-secondary px-2 py-0.5 text-[11px]"
+                      className="btn-secondary !h-control-sm !px-2.5"
                       onClick={async () => {
                         await api.post(`/dashboard/notifications/${n.id}/read`);
                         await loadData();

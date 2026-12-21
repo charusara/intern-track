@@ -236,12 +236,12 @@ export function MentorAllocationModal({
           ) : (
             <div className="overflow-x-auto rounded-xl border border-border-subtle">
               <table className="w-full border-collapse text-xs">
-                <thead className="sticky top-0 bg-table-head text-left text-[11px] font-semibold uppercase tracking-wider text-table-head-ink">
+                <thead className="sticky top-0 h-table-head bg-table-head text-left text-[11px] font-semibold uppercase tracking-wider text-table-head-ink">
                   <tr>
-                    <th className="px-3 py-2">Intern</th>
-                    <th className="px-3 py-2">Previous Mentor</th>
-                    <th className="px-3 py-2">New Mentor</th>
-                    <th className="px-3 py-2">Check</th>
+                    <th className="px-3 py-0 align-middle">Intern</th>
+                    <th className="px-3 py-0 align-middle">Previous Mentor</th>
+                    <th className="px-3 py-0 align-middle">New Mentor</th>
+                    <th className="w-24 px-3 py-0 text-center align-middle">Check</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border-subtle bg-surface">
@@ -253,8 +253,8 @@ export function MentorAllocationModal({
                       row.previous_mentor_id !== null &&
                       row.previous_mentor_id === row.mentor_id;
                     return (
-                      <tr key={row.intern_id} className="hover:bg-surface-hover">
-                        <td className="px-3 py-2 font-medium text-ink">
+                      <tr key={row.intern_id} className="h-row-compact hover:bg-surface-hover">
+                        <td className="px-3 py-0 align-middle font-medium text-ink">
                           {row.intern_name}
                           {row.intern_code ? (
                             <span className="ml-1.5 text-[11px] text-ink-muted">

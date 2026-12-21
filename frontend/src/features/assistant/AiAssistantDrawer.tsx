@@ -2,7 +2,7 @@ import { AlertTriangle, Download, Sparkles, Target } from "lucide-react";
 import React, { useEffect, useState } from "react";
 import { Select } from "../../components/Select";
 import { StatusBadge } from "../../components/StatusBadge";
-import { Button, Drawer } from "../../components/ui";
+import { Button, Drawer, SegmentedControl } from "../../components/ui";
 import { ApiError, api, downloadReport, formatIstDateTime } from "../../lib/api";
 import { useAuth } from "../../lib/auth";
 import type { AssistantAnswer, EarlyWarning, Intern, RoleSuitability } from "../../lib/types";
@@ -117,44 +117,17 @@ export function AiAssistantDrawer({
       onClose={onClose}
     >
       <div className="space-y-4">
-          <div className="inline-flex flex-wrap gap-1 rounded-lg border border-border-subtle bg-surface-subtle p-1">
-            <button
-              type="button"
-              onClick={() => setTab("ask")}
-              className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition ${
-                tab === "ask"
-                  ? "bg-surface text-sapphire shadow-sm font-semibold"
-                  : "text-ink-muted hover:text-ink"
-              }`}
-            >
-              <Sparkles className="h-3.5 w-3.5" />
-              Ask AI
-            </button>
-            <button
-              type="button"
-              onClick={() => setTab("suitability")}
-              className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition ${
-                tab === "suitability"
-                  ? "bg-surface text-sapphire shadow-sm font-semibold"
-                  : "text-ink-muted hover:text-ink"
-              }`}
-            >
-              <Target className="h-3.5 w-3.5" />
-              Role Suitability
-            </button>
-            <button
-              type="button"
-              onClick={() => setTab("warnings")}
-              className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition ${
-                tab === "warnings"
-                  ? "bg-surface text-sapphire shadow-sm font-semibold"
-                  : "text-ink-muted hover:text-ink"
-              }`}
-            >
-              <AlertTriangle className="h-3.5 w-3.5" />
-              Early Warnings
-            </button>
-          </div>
+          <SegmentedControl
+            size="sm"
+            ariaLabel="AI assistant tabs"
+            value={tab}
+            onChange={setTab}
+            options={[
+              { value: "ask", label: "Ask AI", icon: <Sparkles className="h-3.5 w-3.5" /> },
+              { value: "suitability", label: "Role Suitability", icon: <Target className="h-3.5 w-3.5" /> },
+              { value: "warnings", label: "Early Warnings", icon: <AlertTriangle className="h-3.5 w-3.5" /> },
+            ]}
+          />
 
           {error && (
             <div className="rounded-lg border border-danger-border bg-danger-soft px-3 py-2 text-xs text-danger-ink">
@@ -170,7 +143,7 @@ export function AiAssistantDrawer({
                     key={q}
                     type="button"
                     onClick={() => setQuestion(q)}
-                    className="rounded-md border border-border-strong bg-surface px-2.5 py-1 text-left text-[11px] font-medium text-sapphire transition hover:border-sapphire hover:bg-ice"
+                    className="btn-secondary !h-control-sm !px-2.5 text-left"
                   >
                     {q}
                   </button>
@@ -179,7 +152,7 @@ export function AiAssistantDrawer({
 
               <form onSubmit={handleAsk} className="space-y-2.5">
                 <textarea
-                  className="field-input min-h-[90px]"
+                  className="field-input min-h-24"
                   value={question}
                   onChange={(e) => setQuestion(e.target.value)}
                   placeholder="Ask about intern performance, SQL/Python/Excel scores, attendance, or role fit..."
@@ -209,20 +182,20 @@ export function AiAssistantDrawer({
                       {formatIstDateTime(answer.generated_at)}
                     </div>
                     <div className="flex gap-1.5">
-                      <button
-                        type="button"
-                        className="btn-secondary px-2.5 py-1 text-xs"
+                      <Button
+                        size="sm"
+                        variant="secondary"
                         onClick={() => downloadReport("InternTrack Report", answer.answer, "pdf")}
                       >
-                        <Download className="h-3 w-3" /> PDF
-                      </button>
-                      <button
-                        type="button"
-                        className="btn-secondary px-2.5 py-1 text-xs"
+                        <Download className="h-3.5 w-3.5" /> PDF
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="secondary"
                         onClick={() => downloadReport("InternTrack Report", answer.answer, "docx")}
                       >
-                        <Download className="h-3 w-3" /> DOCX
-                      </button>
+                        <Download className="h-3.5 w-3.5" /> DOCX
+                      </Button>
                     </div>
                   </div>
                   <div className="whitespace-pre-wrap rounded-lg border border-border-subtle bg-surface-subtle p-3.5 text-sm leading-relaxed text-ink">

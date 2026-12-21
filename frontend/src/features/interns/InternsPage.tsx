@@ -21,7 +21,7 @@ import {
   internStatusVariant,
 } from "../../components/StatusBadge";
 import { Select } from "../../components/Select";
-import { Button, PageHeader } from "../../components/ui";
+import { Button, PageHeader, SegmentedControl } from "../../components/ui";
 import { ApiError, api } from "../../lib/api";
 import { useAuth } from "../../lib/auth";
 import { useBatch } from "../../lib/batch";
@@ -216,41 +216,34 @@ export function InternsPage() {
         subtitle={`${selectedBatch ? selectedBatch.name : "All batches"} · ${paged.total} intern(s)`}
         action={
           <>
-            <div className="inline-flex rounded-lg border border-border-subtle bg-surface p-0.5">
-              {(["current", "exited"] as const).map((mode) => (
-                <button
-                  key={mode}
-                  type="button"
-                  onClick={() => {
-                    setViewMode(mode);
-                    setPage(1);
-                    const next = new URLSearchParams(searchParams);
-                    if (mode === "exited") next.set("view", "exited");
-                    else next.delete("view");
-                    setSearchParams(next, { replace: true });
-                  }}
-                  className={`rounded-md px-3 py-1 text-xs font-semibold capitalize transition ${
-                    viewMode === mode
-                      ? "bg-sapphire text-white shadow-sm"
-                      : "text-ink-muted hover:text-ink"
-                  }`}
-                >
-                  {mode}
-                </button>
-              ))}
-            </div>
+            <SegmentedControl
+              ariaLabel="Intern lifecycle view"
+              value={viewMode}
+              onChange={(mode) => {
+                setViewMode(mode);
+                setPage(1);
+                const next = new URLSearchParams(searchParams);
+                if (mode === "exited") next.set("view", "exited");
+                else next.delete("view");
+                setSearchParams(next, { replace: true });
+              }}
+              options={[
+                { value: "current", label: "Current" },
+                { value: "exited", label: "Exited" },
+              ]}
+            />
 
             {canViewHierarchy && viewMode === "current" && (
-              <Button variant="secondary" size="sm" onClick={() => setAllocationModalOpen(true)}>
-                <Shuffle className="h-3.5 w-3.5 text-steel" aria-hidden="true" />
+              <Button variant="secondary" size="md" onClick={() => setAllocationModalOpen(true)}>
+                <Shuffle className="h-4 w-4 text-steel" strokeWidth={1.75} aria-hidden="true" />
                 Shuffle / Allocation
               </Button>
             )}
 
             {isHeadOrManager && (
               <>
-                <Button variant="primary" size="sm" onClick={() => setAddPersonOpen(true)}>
-                  <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                <Button variant="primary" size="md" onClick={() => setAddPersonOpen(true)}>
+                  <Plus className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
                   Add Person
                 </Button>
 
@@ -260,9 +253,9 @@ export function InternsPage() {
                     onClick={() => setMoreMenuOpen((prev) => !prev)}
                     title="More actions"
                     aria-label="More actions"
-                    className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-border-strong bg-surface text-ink hover:border-sapphire hover:bg-ice"
+                    className="inline-flex h-control-md w-control-md items-center justify-center rounded-lg border border-border-strong bg-surface text-ink hover:border-sapphire hover:bg-ice"
                   >
-                    <MoreVertical className="h-4 w-4" />
+                    <MoreVertical className="h-4 w-4" strokeWidth={1.75} />
                   </button>
                   {moreMenuOpen && (
                     <div className="absolute right-0 top-full z-30 mt-1.5 w-48 rounded-xl border border-border-subtle bg-surface p-1.5 text-xs shadow-modal">
@@ -390,9 +383,9 @@ export function InternsPage() {
               onClick={() => setSortDir((d) => (d === "asc" ? "desc" : "asc"))}
               title={`Direction: ${sortDir.toUpperCase()}`}
               aria-label={`Sort direction ${sortDir.toUpperCase()}`}
-              className="inline-flex h-[38px] items-center gap-1 rounded-lg border border-border-strong bg-surface px-2.5 text-xs font-medium text-ink hover:border-sapphire"
+              className="inline-flex h-control-md items-center gap-1 rounded-lg border border-border-strong bg-surface px-2.5 text-xs font-medium text-ink hover:border-sapphire"
             >
-              <ArrowDownUp className="h-3.5 w-3.5" />
+              <ArrowDownUp className="h-4 w-4" strokeWidth={1.75} />
               <span className="uppercase">{sortDir}</span>
             </button>
           </div>
@@ -436,6 +429,8 @@ export function InternsPage() {
             {
               key: "code",
               header: "Intern ID",
+              headerClassName: "w-28",
+              cellClassName: "w-28 whitespace-nowrap",
               render: (i) => (
                 <span className="font-mono text-xs font-semibold text-primary-pressed whitespace-nowrap">
                   {i.intern_code || "—"}
@@ -446,15 +441,21 @@ export function InternsPage() {
               key: "name",
               header: "Intern",
               render: (i) => (
-                <div>
-                  <div className="font-semibold text-ink">{i.name}</div>
-                  <div className="hidden text-[11px] text-ink-muted sm:block">{i.email}</div>
+                <div className="min-w-0 max-w-xs">
+                  <div className="truncate font-semibold text-ink" title={i.name}>
+                    {i.name}
+                  </div>
+                  <div className="hidden truncate text-[11px] text-ink-muted sm:block" title={i.email}>
+                    {i.email}
+                  </div>
                 </div>
               ),
             },
             {
               key: "status",
               header: "Status",
+              headerClassName: "w-status-col",
+              cellClassName: "w-status-col",
               render: (i) => (
                 <StatusBadge
                   label={formatInternStatusLabel(i.status)}
@@ -468,6 +469,8 @@ export function InternsPage() {
                   {
                     key: "exit_date",
                     header: "Exit Date",
+                    headerClassName: "w-32",
+                    cellClassName: "w-32 whitespace-nowrap",
                     render: (i: Intern) => (
                       <span className="whitespace-nowrap text-xs text-ink-muted">
                         {formatDate(i.exit_date)}
@@ -478,7 +481,9 @@ export function InternsPage() {
                     key: "exit_note",
                     header: "Reason",
                     render: (i: Intern) => (
-                      <span className="text-xs text-ink">{i.exit_note || "—"}</span>
+                      <span className="block max-w-64 truncate text-xs text-ink" title={i.exit_note || undefined}>
+                        {i.exit_note || "—"}
+                      </span>
                     ),
                   },
                 ]
@@ -487,14 +492,18 @@ export function InternsPage() {
                     key: "mentor",
                     header: "Current Mentor",
                     render: (i: Intern) => (
-                      <span className="text-xs text-ink">{i.mentor_name || "Unassigned"}</span>
+                      <span className="block max-w-44 truncate text-xs text-ink" title={i.mentor_name || "Unassigned"}>
+                        {i.mentor_name || "Unassigned"}
+                      </span>
                     ),
                   },
                 ]),
             {
               key: "actions",
               header: "Action",
-              cellClassName: "whitespace-nowrap text-right",
+              align: "right",
+              headerClassName: "w-action-col",
+              cellClassName: "w-action-col whitespace-nowrap",
               render: (i) => (
                 <button
                   type="button"
@@ -502,9 +511,9 @@ export function InternsPage() {
                     e.stopPropagation();
                     navigate(`/interns/${i.id}`, { state: { backgroundLocation: location } });
                   }}
-                  className="btn-soft px-2.5 py-1 text-xs"
+                  className="btn-soft !h-control-sm !px-3"
                 >
-                  <ExternalLink className="h-3.5 w-3.5" />
+                  <ExternalLink className="h-3.5 w-3.5" strokeWidth={1.75} />
                   Open
                 </button>
               ),
@@ -589,15 +598,15 @@ export function InternsPage() {
               <span>Mark as Current Batch</span>
             </label>
             <div className="flex justify-end">
-              <button type="submit" className="btn-primary-gradient px-3.5 py-1.5 text-xs">
+              <Button type="submit" variant="primary" size="md">
                 Add Batch
-              </button>
+              </Button>
             </div>
           </form>
 
           <div className="divide-y divide-border-subtle rounded-xl border border-border-subtle">
             {batches.map((b) => (
-              <div key={b.id} className="space-y-2 px-3 py-2">
+              <div key={b.id} className="space-y-2 px-3 py-2.5">
                 <div className="flex items-center justify-between gap-2">
                   <div>
                     <strong className="text-ink">{b.name}</strong>
@@ -605,10 +614,10 @@ export function InternsPage() {
                       {b.start_date} → {b.end_date || "Ongoing"}
                     </div>
                   </div>
-                  <div className="flex items-center gap-1.5">
-                    <button
-                      type="button"
-                      className="btn-secondary px-2 py-1 text-[11px]"
+                  <div className="flex items-center gap-2">
+                    <Button
+                      size="sm"
+                      variant="secondary"
                       onClick={() => {
                         if (editingBatchId === b.id) {
                           setEditingBatchId(null);
@@ -620,13 +629,13 @@ export function InternsPage() {
                       }}
                     >
                       {editingBatchId === b.id ? "Close" : "Edit dates"}
-                    </button>
+                    </Button>
                     {b.is_current ? (
                       <StatusBadge label="Current" variant="active" />
                     ) : (
-                      <button
-                        type="button"
-                        className="btn-secondary px-2 py-1 text-[11px]"
+                      <Button
+                        size="sm"
+                        variant="secondary"
                         onClick={() =>
                           confirm({
                             title: `Set "${b.name}" as Current Batch?`,
@@ -641,17 +650,17 @@ export function InternsPage() {
                         }
                       >
                         Set Current
-                      </button>
+                      </Button>
                     )}
                   </div>
                 </div>
                 {editingBatchId === b.id && (
-                  <div className="flex flex-wrap items-end gap-2 rounded-lg border border-border-subtle bg-surface-subtle p-2">
+                  <div className="flex flex-wrap items-end gap-2 rounded-lg border border-border-subtle bg-surface-subtle p-2.5">
                     <label className="text-[11px]">
                       <span className="block font-medium text-ink-muted">Start Date</span>
                       <input
                         type="date"
-                        className="field-input mt-0.5 py-1 text-xs"
+                        className="field-input mt-1"
                         value={editBatchStart}
                         onChange={(e) => setEditBatchStart(e.target.value)}
                       />
@@ -660,14 +669,14 @@ export function InternsPage() {
                       <span className="block font-medium text-ink-muted">End Date</span>
                       <input
                         type="date"
-                        className="field-input mt-0.5 py-1 text-xs"
+                        className="field-input mt-1"
                         value={editBatchEnd}
                         onChange={(e) => setEditBatchEnd(e.target.value)}
                       />
                     </label>
-                    <button
-                      type="button"
-                      className="btn-primary-gradient px-3 py-1 text-xs"
+                    <Button
+                      size="md"
+                      variant="primary"
                       onClick={() =>
                         confirm({
                           title: `Update dates for "${b.name}"?`,
@@ -686,7 +695,7 @@ export function InternsPage() {
                       }
                     >
                       Save
-                    </button>
+                    </Button>
                   </div>
                 )}
               </div>

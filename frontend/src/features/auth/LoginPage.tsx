@@ -198,7 +198,7 @@ export function LoginPage() {
                     setDevEmail(preset.email);
                     setError(null);
                   }}
-                  className="rounded-md border border-border-strong bg-surface px-2.5 py-1 text-[11px] font-medium text-primary-pressed transition hover:border-primary hover:bg-primary-soft"
+                  className="btn-secondary !h-control-sm !px-2.5"
                 >
                   {formatRoleLabel(preset.role)}
                 </button>
@@ -207,7 +207,7 @@ export function LoginPage() {
 
             <button
               type="submit"
-              className="btn-primary-gradient w-full"
+              className="btn-primary-gradient !h-control-lg !text-sm w-full"
               disabled={submitting}
             >
               {submitting ? "Signing in..." : "Sign in (Dev Mode)"}

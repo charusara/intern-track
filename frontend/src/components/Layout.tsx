@@ -221,7 +221,6 @@ export function Layout() {
               <div className="w-40 sm:w-56">
                 <Select
                   ariaLabel="Batch scope"
-                  compact
                   value={selectedBatchId !== null ? String(selectedBatchId) : ""}
                   options={batchOptions}
                   placeholder="Select batch"
@@ -232,21 +231,21 @@ export function Layout() {
           </div>
 
           <div className="flex items-center gap-2">
-            <Button variant="secondary" size="sm" onClick={() => setAiOpen(true)}>
-              <Sparkles className="h-3.5 w-3.5 text-steel" aria-hidden="true" />
+            <Button variant="secondary" size="md" onClick={() => setAiOpen(true)}>
+              <Sparkles className="h-4 w-4 text-steel" strokeWidth={1.75} aria-hidden="true" />
               <span className="hidden sm:inline">AI Assistant</span>
             </Button>
 
             <button
               type="button"
-              className="relative inline-flex h-9 w-9 items-center justify-center rounded-lg border border-border-subtle bg-surface text-ink transition hover:border-sapphire hover:bg-ice hover:text-sapphire"
+              className="relative inline-flex h-control-md w-control-md items-center justify-center rounded-lg border border-border-subtle bg-surface text-ink transition hover:border-sapphire hover:bg-ice hover:text-sapphire"
               aria-label="Notifications and Audit"
               title="Notifications"
               onClick={() => setNotifOpen((prev) => !prev)}
             >
-              <Bell className="h-4 w-4" />
+              <Bell className="h-4 w-4" strokeWidth={1.75} />
               {unreadCount > 0 && (
-                <span className="absolute -right-1 -top-1 inline-flex h-4 min-w-[16px] items-center justify-center rounded-full bg-sapphire px-1 text-[10px] font-bold text-white">
+                <span className="absolute -right-1 -top-1 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-sapphire px-1 text-[10px] font-bold leading-none text-white tabular-nums">
                   {unreadCount}
                 </span>
               )}
@@ -259,10 +258,10 @@ export function Layout() {
                 onClick={() => setAccessOpen((prev) => !prev)}
                 aria-expanded={accessOpen}
                 aria-label="My access"
-                className="inline-flex items-center gap-2 rounded-lg border border-border-subtle bg-surface px-2 py-1 text-xs transition hover:border-sapphire hover:bg-ice/60"
+                className="inline-flex h-control-md items-center gap-2 rounded-lg border border-border-subtle bg-surface px-1.5 text-xs transition hover:border-sapphire hover:bg-ice/60"
               >
                 <Avatar name={user?.name || "U"} size="sm" />
-                <span className="hidden max-w-[110px] truncate font-medium text-ink md:inline">
+                <span className="hidden max-w-28 truncate font-medium text-ink md:inline">
                   {user?.name}
                 </span>
                 <StatusBadge
@@ -270,7 +269,7 @@ export function Layout() {
                   variant={adminAccess ? "upcoming" : "info"}
                   showIcon={false}
                 />
-                <ChevronDown className="h-3.5 w-3.5 text-ink-muted" />
+                <ChevronDown className="h-4 w-4 text-ink-muted" strokeWidth={1.75} />
               </button>
 
               {accessOpen && (
@@ -307,9 +306,9 @@ export function Layout() {
                       <Link
                         to="/users"
                         onClick={() => setAccessOpen(false)}
-                        className="btn-secondary !px-2.5 !py-1 !text-xs"
+                        className="btn-secondary !h-control-sm !px-3"
                       >
-                        <UserCog className="h-3.5 w-3.5" />
+                        <UserCog className="h-4 w-4" strokeWidth={1.75} />
                         Manage Users
                       </Link>
                     ) : (
@@ -318,9 +317,9 @@ export function Layout() {
                     <button
                       type="button"
                       onClick={logout}
-                      className="btn-danger !px-2.5 !py-1 !text-xs"
+                      className="btn-danger !h-control-sm !px-3"
                     >
-                      <LogOut className="h-3.5 w-3.5" />
+                      <LogOut className="h-4 w-4" strokeWidth={1.75} />
                       Sign out
                     </button>
                   </div>
@@ -336,8 +335,8 @@ export function Layout() {
           />
         </header>
 
-        <main className="scroll-thin min-h-0 flex-1 overflow-y-auto px-3.5 py-4 sm:px-6 sm:py-5">
-          <div className="mx-auto w-full max-w-[1440px]">
+        <main className="min-h-0 flex-1 overflow-y-auto px-4 py-4 sm:px-6 sm:py-5">
+          <div className="mx-auto w-full max-w-screen-2xl">
             <Outlet context={{ openAiAssistant: () => setAiOpen(true) }} />
           </div>
         </main>

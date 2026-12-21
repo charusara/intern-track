@@ -536,7 +536,7 @@ export function InternDetailModal({
 
                   {adminAccess && mentorPickerSlot && (
                     <div className="flex flex-wrap items-end gap-2 rounded-xl border border-primary-border bg-primary-soft/40 p-3">
-                      <div className="min-w-[200px] flex-1">
+                      <div className="min-w-48 flex-1">
                         <FormField
                           label={
                             mentorPickerSlot === "primary"
@@ -566,14 +566,14 @@ export function InternDetailModal({
                       </div>
                       <button
                         type="button"
-                        className="btn-secondary px-3 py-1.5 text-xs"
+                        className="btn-secondary"
                         onClick={() => setMentorPickerSlot(null)}
                       >
                         Cancel
                       </button>
                       <button
                         type="button"
-                        className="btn-primary-gradient px-3 py-1.5 text-xs"
+                        className="btn-primary-gradient"
                         onClick={async () => {
                           const newMid = pickedMentorId ? Number(pickedMentorId) : null;
                           const newName =
@@ -639,23 +639,23 @@ export function InternDetailModal({
                   <p className="text-ink-muted">No mentor rotation history recorded yet.</p>
                 ) : (
                   <table className="w-full border-collapse text-xs">
-                    <thead className="bg-table-head text-left text-[11px] font-semibold uppercase tracking-wider text-table-head-ink">
+                    <thead className="h-table-head bg-table-head text-left text-[11px] font-semibold uppercase tracking-wider text-table-head-ink">
                       <tr>
-                        <th className="px-2.5 py-1.5">Mentor</th>
-                        <th className="px-2.5 py-1.5">Phase</th>
-                        <th className="px-2.5 py-1.5">Period</th>
-                        <th className="px-2.5 py-1.5">Confirmed</th>
+                        <th className="px-3 py-0 align-middle">Mentor</th>
+                        <th className="px-3 py-0 align-middle">Phase</th>
+                        <th className="px-3 py-0 align-middle">Period</th>
+                        <th className="px-3 py-0 align-middle">Confirmed</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-border-subtle">
                       {detail.mentor_history.map((h) => (
-                        <tr key={`${h.batch_id}-${h.mentor_role}-${h.mentor_id}`}>
-                          <td className="px-2.5 py-1.5 font-medium text-ink">{h.mentor_name}</td>
-                          <td className="px-2.5 py-1.5">Phase {h.phase}</td>
-                          <td className="px-2.5 py-1.5 text-ink-muted">
+                        <tr key={`${h.batch_id}-${h.mentor_role}-${h.mentor_id}`} className="h-row-compact">
+                          <td className="px-3 py-0 align-middle font-medium text-ink">{h.mentor_name}</td>
+                          <td className="px-3 py-0 align-middle">Phase {h.phase}</td>
+                          <td className="px-3 py-0 align-middle text-ink-muted">
                             {formatDate(h.period_start)} → {formatDate(h.period_end)}
                           </td>
-                          <td className="px-2.5 py-1.5 text-ink-muted">
+                          <td className="px-3 py-0 align-middle text-ink-muted">
                             {h.confirmed_at ? formatIstDateTime(h.confirmed_at) : "—"}
                           </td>
                         </tr>
@@ -737,7 +737,7 @@ export function InternDetailModal({
                     type="submit"
                     disabled={isExitedIntern(detail.intern.status)}
                     title={isExitedIntern(detail.intern.status) ? EXITED_LOCK_TOOLTIP : undefined}
-                    className="btn-primary-gradient px-3 py-1.5 text-xs"
+                    className="btn-primary-gradient shrink-0"
                   >
                     Add Note
                   </button>
