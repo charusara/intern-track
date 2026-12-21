@@ -12,16 +12,17 @@ import {
   Upload,
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { useNavigate } from "react-router-dom";
 import { useConfirm } from "../../components/ConfirmDialog";
 import { DataTable } from "../../components/DataTable";
 import { FormField } from "../../components/FormField";
+import { Modal } from "../../components/Modal";
 import { Select } from "../../components/Select";
 import { StatusBadge } from "../../components/StatusBadge";
 import { PageHeader, SegmentedControl } from "../../components/ui";
 import { ApiError, api, downloadWorkbookFile, formatIstDateTime } from "../../lib/api";
 import type { Batch, LearningWeekSummary, WorkbookFileInfo } from "../../lib/types";
 import { UseCasesSection } from "./UseCasesSection";
+import { WeekEmailConfigurePanel } from "./WeekEmailConfigurePage";
 
 function renderEmailStatusBadge(status: string, reason?: string) {
   switch (status) {
@@ -72,9 +73,9 @@ function renderEmailStatusBadge(status: string, reason?: string) {
 
 export function LearningCommunicationsPage() {
   const confirm = useConfirm();
-  const navigate = useNavigate();
 
   const [mainTab, setMainTab] = useState<"weekly" | "use-cases">("weekly");
+  const [configuringWeekNumber, setConfiguringWeekNumber] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
@@ -190,15 +191,14 @@ export function LearningCommunicationsPage() {
   }
 
   function openConfigurePage(weekNumber: number) {
-    const qs = planBatchId ? `?batch_id=${encodeURIComponent(planBatchId)}` : "";
-    navigate(`/learning/weeks/${weekNumber}${qs}`);
+    setConfiguringWeekNumber(weekNumber);
   }
 
   return (
     <div className="space-y-4">
       <PageHeader
         title="Learning"
-        subtitle="Weekly curriculum plan, resource links, and practical use-case assignments"
+        subtitle="Select any week to review synced curriculum topics, edit recipients and content, preview, and schedule or send emails"
       />
 
       {error && (
@@ -378,6 +378,38 @@ export function LearningCommunicationsPage() {
           onNotice={setNotice}
         />
       )}
+
+      <Modal
+        open={configuringWeekNumber !== null}
+        title={(() => {
+          const activeWeek = weeks.find((w) => w.week_number === configuringWeekNumber);
+          return configuringWeekNumber !== null
+            ? activeWeek
+              ? `Week ${configuringWeekNumber}: ${activeWeek.title}`
+              : `Configure Week ${configuringWeekNumber} Email`
+            : "Configure Weekly Email";
+        })()}
+        subtitle="Manage recipients, edit synced learning content, preview, and schedule or send within this workspace"
+        maxWidthClass="max-w-6xl"
+        onClose={() => {
+          setConfiguringWeekNumber(null);
+          loadBatchesAndWeeks(planBatchId);
+        }}
+      >
+        {configuringWeekNumber !== null && (
+          <WeekEmailConfigurePanel
+            embedded
+            weekNumber={configuringWeekNumber}
+            batchId={planBatchId}
+            onWeekChange={(nextW) => setConfiguringWeekNumber(nextW)}
+            onSaved={() => loadBatchesAndWeeks(planBatchId)}
+            onClose={() => {
+              setConfiguringWeekNumber(null);
+              loadBatchesAndWeeks(planBatchId);
+            }}
+          />
+        )}
+      </Modal>
     </div>
   );
 }

@@ -12,8 +12,7 @@ import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { useConfirm } from "../../components/ConfirmDialog";
 import { EmptyState } from "../../components/EmptyState";
 import { InternScoringPanel } from "../../components/InternScoringPanel";
-import { StatusBadge } from "../../components/StatusBadge";
-import { RoleFitBadge } from "../../components/StatusBadge";
+import { ALLOCATED_DEPARTMENTS, RoleFitBadge, StatusBadge, roleFitBadgeClasses } from "../../components/StatusBadge";
 import { Button, Chip, PageHeader, RankBadge, SegmentedControl, Skeleton } from "../../components/ui";
 import { api } from "../../lib/api";
 import { isHeadOrManager, useAuth } from "../../lib/auth";
@@ -42,6 +41,10 @@ export function ScoringPage() {
 
   const [scorecard, setScorecard] = useState<ScorecardResponse | null>(null);
   const [loadingScorecard, setLoadingScorecard] = useState(false);
+  const [scorecardSearch, setScorecardSearch] = useState("");
+  const [departmentFilter, setDepartmentFilter] = useState<string>("");
+  const [weightMin, setWeightMin] = useState<string>("");
+  const [weightMax, setWeightMax] = useState<string>("");
   const [weightDraft, setWeightDraft] = useState<Record<string, string>>({
     Excel: "0.2",
     SQL: "0.3",
@@ -149,6 +152,45 @@ export function ScoringPage() {
         await loadScorecard();
       },
     });
+  }
+
+  const filteredScorecardRows = useMemo(() => {
+    if (!scorecard) return [];
+    const q = scorecardSearch.trim().toLowerCase();
+    const minVal = weightMin.trim() === "" ? null : Number(weightMin);
+    const maxVal = weightMax.trim() === "" ? null : Number(weightMax);
+    const hasMin = minVal !== null && Number.isFinite(minVal);
+    const hasMax = maxVal !== null && Number.isFinite(maxVal);
+
+    return scorecard.rows.filter((r) => {
+      if (q) {
+        const hitName = r.intern_name.toLowerCase().includes(q);
+        const hitCode = (r.intern_code || "").toLowerCase().includes(q);
+        const hitBatch = (r.batch_name || "").toLowerCase().includes(q);
+        if (!hitName && !hitCode && !hitBatch) return false;
+      }
+      if (departmentFilter) {
+        const suggested = (r.role_fit?.suggested_role || "").trim().toLowerCase();
+        if (suggested !== departmentFilter.toLowerCase()) return false;
+      }
+      if (hasMin || hasMax) {
+        if (r.weighted_total === null) return false;
+        if (hasMin && minVal !== null && r.weighted_total < minVal) return false;
+        if (hasMax && maxVal !== null && r.weighted_total > maxVal) return false;
+      }
+      return true;
+    });
+  }, [scorecard, scorecardSearch, departmentFilter, weightMin, weightMax]);
+
+  const hasScorecardFilters = Boolean(
+    scorecardSearch.trim() || departmentFilter || weightMin.trim() || weightMax.trim()
+  );
+
+  function clearScorecardFilters() {
+    setScorecardSearch("");
+    setDepartmentFilter("");
+    setWeightMin("");
+    setWeightMax("");
   }
 
   return (
@@ -402,17 +444,102 @@ export function ScoringPage() {
                     Weighted Totals &amp; Ranking
                   </span>
                   <div className="flex flex-wrap items-center gap-2 text-[11px] text-ink-muted">
-                    <span className="inline-flex items-center gap-1.5">
-                      <RoleFitBadge role="Data Engineering" />
-                      <RoleFitBadge role="Power BI" />
-                      <RoleFitBadge role="Data Science" />
-                    </span>
                     <span className="inline-flex items-center gap-1">
                       <CheckCircle2 className="h-3.5 w-3.5 text-steel" aria-hidden="true" />
                       Role fit is advisory only. The Manager decides.
                     </span>
                   </div>
                 </div>
+
+                {/* Search + Department Filter + Weightage Range Filter */}
+                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border-subtle bg-surface-subtle px-4 py-2.5 text-xs">
+                  <div className="flex flex-wrap items-center gap-2.5">
+                    <div className="relative w-56">
+                      <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ink-muted" />
+                      <input
+                        type="search"
+                        aria-label="Search scorecard interns"
+                        className="field-input h-control-sm pl-8 text-xs"
+                        placeholder="Search intern name or ID..."
+                        value={scorecardSearch}
+                        onChange={(e) => setScorecardSearch(e.target.value)}
+                      />
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Filter by department">
+                      <button
+                        type="button"
+                        onClick={() => setDepartmentFilter("")}
+                        className={`inline-flex h-chip items-center rounded-control border px-2.5 text-[11px] font-semibold transition ${
+                          departmentFilter === ""
+                            ? "border-sapphire bg-sapphire text-white"
+                            : "border-border-subtle bg-surface text-ink-muted hover:text-ink"
+                        }`}
+                      >
+                        All Departments
+                      </button>
+                      {ALLOCATED_DEPARTMENTS.map((dept) => {
+                        const active = departmentFilter === dept;
+                        return (
+                          <button
+                            key={dept}
+                            type="button"
+                            onClick={() => setDepartmentFilter(active ? "" : dept)}
+                            aria-pressed={active}
+                            className={`inline-flex h-chip items-center rounded-control border px-2.5 text-[11px] font-semibold transition ${
+                              active
+                                ? `${roleFitBadgeClasses(dept)} ring-1 ring-current`
+                                : `${roleFitBadgeClasses(dept)} opacity-80 hover:opacity-100`
+                            }`}
+                          >
+                            {dept}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-[11px] font-medium text-ink-muted">Weightage:</span>
+                    <input
+                      type="number"
+                      step="0.1"
+                      min="0"
+                      max="5"
+                      aria-label="Minimum weightage"
+                      placeholder="Min"
+                      className="field-input h-control-sm w-24 text-xs tabular-nums"
+                      value={weightMin}
+                      onChange={(e) => setWeightMin(e.target.value)}
+                    />
+                    <span className="text-ink-muted">–</span>
+                    <input
+                      type="number"
+                      step="0.1"
+                      min="0"
+                      max="5"
+                      aria-label="Maximum weightage"
+                      placeholder="Max"
+                      className="field-input h-control-sm w-24 text-xs tabular-nums"
+                      value={weightMax}
+                      onChange={(e) => setWeightMax(e.target.value)}
+                    />
+                    {hasScorecardFilters && (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        onClick={clearScorecardFilters}
+                      >
+                        Clear filters
+                      </Button>
+                    )}
+                    <span className="text-[11px] tabular-nums text-ink-muted">
+                      {filteredScorecardRows.length} of {scorecard.rows.length}
+                    </span>
+                  </div>
+                </div>
+
                 <div className="overflow-x-auto">
                   <table className="w-full border-collapse text-xs">
                     <thead className="h-table-head bg-table-head text-[11px] font-semibold uppercase tracking-wider text-table-head-ink">
@@ -428,7 +555,23 @@ export function ScoringPage() {
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-border-subtle bg-surface">
-                      {scorecard.rows.map((r) => (
+                      {filteredScorecardRows.length === 0 ? (
+                        <tr>
+                          <td colSpan={8} className="px-4 py-8 text-center text-ink-muted">
+                            No scorecard records match the active search or filters.{" "}
+                            {hasScorecardFilters && (
+                              <button
+                                type="button"
+                                className="font-semibold text-link hover:underline"
+                                onClick={clearScorecardFilters}
+                              >
+                                Clear filters
+                              </button>
+                            )}
+                          </td>
+                        </tr>
+                      ) : (
+                        filteredScorecardRows.map((r) => (
                         <tr key={r.intern_id} className="h-row hover:bg-ice/45">
                           <td className="w-16 whitespace-nowrap px-3 py-0 align-middle font-semibold text-ink">
                             {r.rank !== null ? <RankBadge rank={r.rank} /> : <span className="text-ink-muted">—</span>}
@@ -454,7 +597,8 @@ export function ScoringPage() {
                             )}
                           </td>
                         </tr>
-                      ))}
+                        ))
+                      )}
                     </tbody>
                   </table>
                 </div>

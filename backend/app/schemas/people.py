@@ -242,12 +242,29 @@ class AttendanceRecordOut(BaseModel):
     created_at: datetime
 
 
+class WfhRecordBriefOut(BaseModel):
+    id: int
+    intern_id: int
+    date: date
+    notes: str = ""
+
+
 class AttendanceSummaryOut(BaseModel):
     total_working_days: int
     days_present: int
     days_absent: int
     half_days: int
     attendance_percentage: float | None
+    joining_date: date | None = None
+    as_of_date: date | None = None
+    total_days_since_joining: int = 0
+    working_days_elapsed: int = 0
+    non_working_days: int = 0
+    present_days_in_duration: float = 0.0
+    leave_days_taken: float = 0.0
+    wfh_days_taken: float = 0.0
+    duration_attendance_percentage: float | None = None
+    wfh_records: list[WfhRecordBriefOut] = Field(default_factory=list)
     records: list[AttendanceRecordOut]
 
 

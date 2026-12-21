@@ -109,12 +109,29 @@ export interface AttendanceRecord {
   created_at: string;
 }
 
+export interface WfhRecordBrief {
+  id: number;
+  intern_id: number;
+  date: string;
+  notes: string;
+}
+
 export interface AttendanceSummary {
   total_working_days: number;
   days_present: number;
   days_absent: number;
   half_days: number;
   attendance_percentage: number | null;
+  joining_date?: string | null;
+  as_of_date?: string | null;
+  total_days_since_joining?: number;
+  working_days_elapsed?: number;
+  non_working_days?: number;
+  present_days_in_duration?: number;
+  leave_days_taken?: number;
+  wfh_days_taken?: number;
+  duration_attendance_percentage?: number | null;
+  wfh_records?: WfhRecordBrief[];
   records: AttendanceRecord[];
 }
 
@@ -512,6 +529,7 @@ export interface AttendanceSummaryRow {
   batch_name: string | null;
   status: string;
   start_date: string;
+  total_days_since_joining?: number;
   working_days_elapsed: number;
   leave_days: number;
   wfh_days: number;

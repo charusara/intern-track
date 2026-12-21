@@ -11,6 +11,7 @@ import {
   internStatusVariant,
 } from "../../components/StatusBadge";
 import { Select } from "../../components/Select";
+import { Chip } from "../../components/ui";
 import { ApiError, api, formatIstDateTime } from "../../lib/api";
 import { isHeadOrManager, useAuth } from "../../lib/auth";
 import { useBatch } from "../../lib/batch";
@@ -609,31 +610,6 @@ export function InternDetailModal({
                       </button>
                     </div>
                   )}
-
-                  {detail.status_history.length > 0 && (
-                    <div className="rounded-xl border border-border-subtle bg-surface p-3">
-                      <div className="mb-1.5 font-bold uppercase tracking-wider text-primary-pressed">
-                        Status History
-                      </div>
-                      <div className="divide-y divide-border-subtle">
-                        {detail.status_history.map((h) => (
-                          <div
-                            key={h.id}
-                            className="flex flex-wrap items-center justify-between gap-2 py-1.5"
-                          >
-                            <span>
-                              {h.from_status ? `${formatInternStatusLabel(h.from_status)} → ` : ""}
-                              <strong>{formatInternStatusLabel(h.to_status)}</strong>
-                              {h.reason ? ` · ${h.reason}` : ""}
-                            </span>
-                            <span className="text-ink-muted">
-                              {h.changed_by_name} · {formatIstDateTime(h.changed_at)}
-                            </span>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  )}
                 </div>
               ))}
 
@@ -672,44 +648,209 @@ export function InternDetailModal({
             )}
 
             {/* TAB: ATTENDANCE SUMMARY */}
-            {tab === "attendance" && (
-              <div className="space-y-3 rounded-xl border border-border-subtle bg-surface p-3.5">
-                <div className="grid grid-cols-3 gap-2 text-center">
-                  <div className="rounded-lg border border-border-subtle bg-surface-subtle p-2">
-                    <div className="text-[11px] text-ink-muted">Total Leave Days</div>
-                    <strong className="text-base text-ink">
-                      {detail.leave_summary.total_days}
-                    </strong>
-                  </div>
-                  <div className="rounded-lg border border-border-subtle bg-surface-subtle p-2">
-                    <div className="text-[11px] text-ink-muted">Leave Records</div>
-                    <strong className="text-base text-ink">
-                      {detail.leave_summary.record_count}
-                    </strong>
-                  </div>
-                  <div className="rounded-lg border border-border-subtle bg-surface-subtle p-2">
-                    <div className="text-[11px] text-ink-muted">Recorded Attendance %</div>
-                    <strong className="text-base text-ink">
-                      {detail.attendance.attendance_percentage !== null
-                        ? `${detail.attendance.attendance_percentage}%`
-                        : "N/A"}
-                    </strong>
-                  </div>
-                </div>
-                {detail.leave_records.length > 0 && (
-                  <div className="max-h-48 overflow-y-auto divide-y divide-border-subtle rounded-lg border border-border-subtle">
-                    {detail.leave_records.map((lr) => (
-                      <div key={lr.id} className="flex items-center justify-between px-3 py-1.5">
-                        <span>
-                          <strong>{formatDate(lr.date)}</strong> · Leave ({formatDays(lr.days)})
-                        </span>
-                        <span className="text-ink-muted">{lr.reason || "—"}</span>
+            {tab === "attendance" && (() => {
+              const att = detail.attendance;
+              const joiningDateStr = att.joining_date || detail.intern.start_date;
+              const totalDays = att.total_days_since_joining ?? 0;
+              const workingDays = att.working_days_elapsed ?? 0;
+              const nonWorkingDays = att.non_working_days ?? Math.max(0, totalDays - workingDays);
+              const leaveTaken = att.leave_days_taken ?? detail.leave_summary.total_days;
+              const wfhTaken = att.wfh_days_taken ?? (att.wfh_records?.length ?? 0);
+              const presentDays =
+                att.present_days_in_duration ?? Math.max(0, workingDays - leaveTaken);
+              const attPct = att.duration_attendance_percentage ?? att.attendance_percentage;
+              const workingPct =
+                totalDays > 0 ? ((workingDays / totalDays) * 100).toFixed(1) : null;
+              const nonWorkingPct =
+                totalDays > 0 ? ((nonWorkingDays / totalDays) * 100).toFixed(1) : null;
+              const presentPct =
+                workingDays > 0 ? ((presentDays / workingDays) * 100).toFixed(1) : null;
+
+              const combinedHistory = [
+                ...detail.leave_records.map((lr) => ({
+                  key: `leave-${lr.id}`,
+                  kind: "leave" as const,
+                  date: lr.date,
+                  days: lr.days,
+                  note: lr.reason || "—",
+                })),
+                ...(att.wfh_records || []).map((wr) => ({
+                  key: `wfh-${wr.id}`,
+                  kind: "wfh" as const,
+                  date: wr.date,
+                  days: 1,
+                  note: wr.notes || "—",
+                })),
+              ].sort((a, b) => b.date.localeCompare(a.date));
+
+              return (
+                <div className="space-y-3 rounded-xl border border-border-subtle bg-surface p-3.5 text-xs">
+                  <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+                    <div className="rounded-lg border border-border-subtle bg-surface-subtle p-2.5">
+                      <div className="text-[11px] font-medium text-ink-muted">
+                        Total Duration (Joining → {isExitedIntern(detail.intern.status) ? "Exit" : "Today"})
                       </div>
-                    ))}
+                      <strong className="mt-0.5 block text-base tabular-nums text-ink">
+                        {formatDays(totalDays)}
+                      </strong>
+                      <div className="text-[11px] text-ink-muted">
+                        {formatDate(joiningDateStr)} → {att.as_of_date ? formatDate(att.as_of_date) : "Today"}
+                      </div>
+                    </div>
+                    <div className="rounded-lg border border-border-subtle bg-surface-subtle p-2.5">
+                      <div className="text-[11px] font-medium text-ink-muted">Working Days</div>
+                      <strong className="mt-0.5 block text-base tabular-nums text-ink">
+                        {formatDays(workingDays)}
+                      </strong>
+                      <div className="text-[11px] text-ink-muted">
+                        {workingPct !== null ? `${workingPct}% of total duration` : "Excludes weekends & holidays"}
+                      </div>
+                    </div>
+                    <div className="rounded-lg border border-border-subtle bg-surface-subtle p-2.5">
+                      <div className="text-[11px] font-medium text-ink-muted">Attendance</div>
+                      <strong className="mt-0.5 block text-base tabular-nums text-ink">
+                        {attPct !== null ? `${attPct}%` : "N/A"}
+                      </strong>
+                      <div className="text-[11px] text-ink-muted">
+                        {formatDays(presentDays)} present of {formatDays(workingDays)}
+                      </div>
+                    </div>
                   </div>
-                )}
-              </div>
-            )}
+
+                  <div className="overflow-x-auto rounded-lg border border-border-subtle">
+                    <table className="w-full border-collapse text-xs">
+                      <thead className="h-table-head bg-table-head text-[11px] font-semibold uppercase tracking-wider text-table-head-ink">
+                        <tr>
+                          <th className="px-3 py-0 text-left align-middle">Attendance Figure</th>
+                          <th className="w-28 px-3 py-0 text-right align-middle">Days</th>
+                          <th className="px-3 py-0 text-left align-middle">Share of Duration</th>
+                          <th className="px-3 py-0 text-left align-middle">Description</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-border-subtle bg-surface">
+                        <tr className="h-row-compact">
+                          <td className="px-3 py-0 align-middle font-semibold text-ink">
+                            Total Days Since Joining
+                          </td>
+                          <td className="w-28 px-3 py-0 text-right align-middle">
+                            <Chip kind="days">{formatDays(totalDays)}</Chip>
+                          </td>
+                          <td className="px-3 py-0 align-middle tabular-nums text-ink-muted">
+                            100% of total duration
+                          </td>
+                          <td className="px-3 py-0 align-middle text-ink-muted">
+                            Calendar days from joining date
+                          </td>
+                        </tr>
+                        <tr className="h-row-compact">
+                          <td className="px-3 py-0 align-middle font-semibold text-ink">
+                            Working Days
+                          </td>
+                          <td className="w-28 px-3 py-0 text-right align-middle">
+                            <Chip kind="days">{formatDays(workingDays)}</Chip>
+                          </td>
+                          <td className="px-3 py-0 align-middle tabular-nums text-ink-muted">
+                            {totalDays > 0
+                              ? `${formatDays(workingDays)} of ${formatDays(totalDays)} (${workingPct}%)`
+                              : "—"}
+                          </td>
+                          <td className="px-3 py-0 align-middle text-ink-muted">
+                            Scheduled weekdays excluding holidays
+                          </td>
+                        </tr>
+                        <tr className="h-row-compact">
+                          <td className="px-3 py-0 align-middle font-medium text-ink">
+                            Weekends &amp; Holidays
+                          </td>
+                          <td className="w-28 px-3 py-0 text-right align-middle tabular-nums text-ink-muted">
+                            {formatDays(nonWorkingDays)}
+                          </td>
+                          <td className="px-3 py-0 align-middle tabular-nums text-ink-muted">
+                            {totalDays > 0
+                              ? `${formatDays(nonWorkingDays)} of ${formatDays(totalDays)} (${nonWorkingPct}%)`
+                              : "—"}
+                          </td>
+                          <td className="px-3 py-0 align-middle text-ink-muted">
+                            Non-working calendar days
+                          </td>
+                        </tr>
+                        <tr className="h-row-compact">
+                          <td className="px-3 py-0 align-middle font-semibold text-ink">
+                            Days Present
+                          </td>
+                          <td className="w-28 px-3 py-0 text-right align-middle">
+                            <Chip kind="days">{formatDays(presentDays)}</Chip>
+                          </td>
+                          <td className="px-3 py-0 align-middle tabular-nums text-ink-muted">
+                            {workingDays > 0
+                              ? `${formatDays(presentDays)} of ${formatDays(workingDays)} working (${presentPct}%)`
+                              : "—"}
+                          </td>
+                          <td className="px-3 py-0 align-middle text-ink-muted">
+                            In-office &amp; WFH days worked
+                          </td>
+                        </tr>
+                        <tr className="h-row-compact">
+                          <td className="px-3 py-0 align-middle font-semibold text-ink">
+                            Leave Taken
+                          </td>
+                          <td className="w-28 px-3 py-0 text-right align-middle">
+                            <Chip kind="days">{formatDays(leaveTaken)}</Chip>
+                          </td>
+                          <td className="px-3 py-0 align-middle text-ink-muted">—</td>
+                          <td className="px-3 py-0 align-middle text-ink-muted">
+                            Total leave days taken
+                          </td>
+                        </tr>
+                        <tr className="h-row-compact">
+                          <td className="px-3 py-0 align-middle font-semibold text-ink">
+                            WFH Days
+                          </td>
+                          <td className="w-28 px-3 py-0 text-right align-middle">
+                            <Chip kind="days">{formatDays(wfhTaken)}</Chip>
+                          </td>
+                          <td className="px-3 py-0 align-middle text-ink-muted">—</td>
+                          <td className="px-3 py-0 align-middle text-ink-muted">
+                            Total work-from-home days taken
+                          </td>
+                        </tr>
+                      </tbody>
+                    </table>
+                  </div>
+
+                  {combinedHistory.length === 0 ? (
+                    <div className="rounded-lg border border-border-subtle bg-surface-subtle px-3 py-3 text-center text-ink-muted">
+                      No leave or WFH entries recorded yet.
+                    </div>
+                  ) : (
+                    <div className="max-h-44 divide-y divide-border-subtle overflow-y-auto rounded-lg border border-border-subtle">
+                      {combinedHistory.map((item) => (
+                        <div
+                          key={item.key}
+                          className="flex flex-wrap items-center justify-between gap-2 px-3 py-1.5"
+                        >
+                          <div className="flex items-center gap-2">
+                            <strong className="tabular-nums text-ink">{formatDate(item.date)}</strong>
+                            <StatusBadge
+                              label={
+                                item.kind === "wfh"
+                                  ? "WFH"
+                                  : item.days === 0.5
+                                  ? "Leave (Half day)"
+                                  : "Leave"
+                              }
+                              variant={item.kind === "wfh" ? "info" : "warning"}
+                            />
+                            <span className="tabular-nums text-ink-muted">{formatDays(item.days)}</span>
+                          </div>
+                          <span className="truncate text-ink-muted">{item.note}</span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
 
             {/* TAB: SCORES (Reuses EXACT shared InternScoringPanel) */}
             {tab === "scoring" && (

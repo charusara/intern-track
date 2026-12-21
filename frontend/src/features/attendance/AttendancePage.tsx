@@ -388,6 +388,21 @@ export function AttendancePage() {
               ),
             },
             {
+              key: "total_days",
+              header: "Total days",
+              align: "right",
+              headerClassName: "w-32",
+              cellClassName: "w-32 whitespace-nowrap",
+              sortValue: (r) => r.total_days_since_joining ?? 0,
+              render: (r) => (
+                <Chip kind="days">
+                  {r.total_days_since_joining !== undefined
+                    ? formatDays(r.total_days_since_joining)
+                    : "—"}
+                </Chip>
+              ),
+            },
+            {
               key: "leave",
               header: "Leave taken",
               align: "right",

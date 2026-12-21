@@ -144,6 +144,12 @@ export function formatRoleLabel(role: string): string {
   }
 }
 
+export const ALLOCATED_DEPARTMENTS = [
+  "Data Engineering",
+  "Power BI",
+  "Data Science",
+] as const;
+
 export function roleFitBadgeClasses(role: string): string {
   const norm = role.trim().toLowerCase();
   if (norm.includes("power")) {
@@ -164,11 +170,10 @@ export function RoleFitBadge({ role }: { role: string | null | undefined }) {
   }
   return (
     <span
-      className={`inline-flex h-chip items-center gap-1.5 rounded-full border px-2.5 text-[11px] font-semibold leading-none whitespace-nowrap ${roleFitBadgeClasses(
+      className={`inline-flex h-chip items-center rounded-full border px-2.5 text-[11px] font-semibold leading-none whitespace-nowrap ${roleFitBadgeClasses(
         role
       )}`}
     >
-      <span className="h-1.5 w-1.5 rounded-full bg-current opacity-75" aria-hidden="true" />
       <span>{role}</span>
     </span>
   );

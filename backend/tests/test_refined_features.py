@@ -114,7 +114,45 @@ def test_batch_level_mentor_isolation_dept_allocation_and_intern_role(client):
         json={"date": "2026-12-10", "status": "present", "notes": "On time"},
     )
     assert att.status_code == 200
-    assert att.json()["attendance_percentage"] == 100.0
+    att_json = att.json()
+    assert att_json["attendance_percentage"] == 100.0
+    assert att_json["total_days_since_joining"] >= 1
+    assert att_json["working_days_elapsed"] >= 0
+    assert att_json["leave_days_taken"] == 0.0
+    assert att_json["wfh_days_taken"] == 0.0
+
+    # Add Leave and WFH entries for Priya and verify detail reflects total duration + days taken
+    assert (
+        client.post(
+            "/attendance/leave",
+            headers=auth_headers(head_jwt),
+            json={
+                "intern_id": priya["id"],
+                "date": "2026-12-09",
+                "leave_type": "casual",
+                "half_day": False,
+                "reason": "Family event",
+            },
+        ).status_code
+        in {200, 201}
+    )
+    assert (
+        client.post(
+            "/attendance/wfh",
+            headers=auth_headers(head_jwt),
+            json={
+                "intern_id": priya["id"],
+                "date": "2026-12-08",
+                "notes": "Remote sprint",
+            },
+        ).status_code
+        in {200, 201}
+    )
+    priya_detail = client.get(f"/people/interns/{priya['id']}", headers=auth_headers(head_jwt)).json()
+    assert priya_detail["attendance"]["total_days_since_joining"] >= 1
+    assert priya_detail["attendance"]["leave_days_taken"] == 1.0
+    assert priya_detail["attendance"]["wfh_days_taken"] == 1.0
+    assert len(priya_detail["attendance"]["wfh_records"]) == 1
 
     note = client.post(
         f"/people/interns/{priya['id']}/notes",

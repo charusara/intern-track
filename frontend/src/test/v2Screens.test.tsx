@@ -5,6 +5,8 @@ import { ConfirmProvider } from "../components/ConfirmDialog";
 import { InternScoringPanel } from "../components/InternScoringPanel";
 import { AttendancePage } from "../features/attendance/AttendancePage";
 import { DashboardPage } from "../features/dashboard/DashboardPage";
+import { InternDetailModal } from "../features/interns/InternDetailModal";
+import { ScoringPage } from "../features/scoring/ScoringPage";
 import * as apiModule from "../lib/api";
 
 let mockRole: "head" | "manager" | "mentor" = "manager";
@@ -123,6 +125,7 @@ describe("InternTrack v2 screens", () => {
               batch_name: "2026 Batch",
               status: "active",
               start_date: "2026-10-05",
+              total_days_since_joining: 75,
               working_days_elapsed: 50,
               leave_days: 2,
               wfh_days: 3,
@@ -145,8 +148,10 @@ describe("InternTrack v2 screens", () => {
       </MemoryRouter>
     );
 
-    expect(await screen.findByText("Leave taken")).toBeInTheDocument();
+    expect(await screen.findByText("Total days")).toBeInTheDocument();
+    expect(screen.getByText("Leave taken")).toBeInTheDocument();
     expect(screen.getByText("WFH taken")).toBeInTheDocument();
+    expect(screen.getByText("75 days")).toBeInTheDocument();
     expect(screen.getByText("2 days")).toBeInTheDocument();
     expect(screen.getByText("3 days")).toBeInTheDocument();
     expect(screen.queryByText("Working days so far")).not.toBeInTheDocument();
@@ -206,5 +211,193 @@ describe("InternTrack v2 screens", () => {
         expect.objectContaining({ intern_id: 10 })
       );
     });
+  });
+
+  it("InternDetailModal removes Status History from Overview and shows duration + leave/WFH columns in Attendance", async () => {
+    mockRole = "head";
+    vi.spyOn(apiModule.api, "get").mockImplementation(async (path: string) => {
+      if (path.startsWith("/people/interns/10")) {
+        return {
+          intern: {
+            id: 10,
+            intern_code: "INT-2026-010",
+            name: "Aarav Sharma",
+            email: "aarav@example.com",
+            role_title: "Data & Analytics Intern",
+            status: "active",
+            batch_id: 1,
+            batch_name: "2026 Batch",
+            department_allocation: "Data Engineering",
+            mentor_id: 2,
+            mentor_name: "Rohan Verma",
+            second_mentor_id: 3,
+            second_mentor_name: "Priya Nair",
+            start_date: "2026-07-01",
+            end_date: "2026-12-31",
+            exit_date: null,
+            exit_reason: "",
+            notes: "",
+            created_at: "2026-07-01T00:00:00Z",
+            updated_at: "2026-10-01T00:00:00Z",
+          },
+          status_history: [
+            {
+              id: 1,
+              from_status: "selected",
+              to_status: "active",
+              reason: "Joined",
+              changed_by_name: "Head",
+              changed_at: "2026-07-01T09:00:00Z",
+            },
+          ],
+          mentor_history: [],
+          activities: [],
+          attendance: {
+            total_working_days: 5,
+            days_present: 4,
+            days_absent: 1,
+            half_days: 0,
+            attendance_percentage: 80,
+            joining_date: "2026-07-01",
+            as_of_date: "2026-12-21",
+            total_days_since_joining: 174,
+            working_days_elapsed: 120,
+            non_working_days: 54,
+            present_days_in_duration: 118,
+            leave_days_taken: 2,
+            wfh_days_taken: 3,
+            duration_attendance_percentage: 98.3,
+            wfh_records: [{ id: 1, intern_id: 10, date: "2026-12-10", notes: "Remote work" }],
+            records: [],
+          },
+          leave_summary: { total_days: 2, record_count: 1, by_category: { sick: 2 } },
+          leave_records: [{ id: 5, date: "2026-12-12", category: "sick", days: 2, reason: "Rest" }],
+          notes_list: [],
+          overall_score_average: 4.1,
+          subtopic_score_average: 4.0,
+        } as never;
+      }
+      return [] as never;
+    });
+
+    render(
+      <MemoryRouter>
+        <ConfirmProvider>
+          <InternDetailModal internId={10} onClose={vi.fn()} onUpdated={vi.fn()} />
+        </ConfirmProvider>
+      </MemoryRouter>
+    );
+
+    expect(await screen.findByText(/Aarav Sharma \(INT-2026-010\)/)).toBeInTheDocument();
+    expect(screen.queryByText("Status History")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /^Attendance$/i }));
+    expect(await screen.findByText("Total Days Since Joining")).toBeInTheDocument();
+    expect(screen.getAllByText("174 days").length).toBeGreaterThanOrEqual(1);
+    expect(screen.getByText(/120 days of 174 days \(69\.0%\)/)).toBeInTheDocument();
+    expect(screen.getByText("Leave Taken")).toBeInTheDocument();
+    expect(screen.getByText("WFH Days")).toBeInTheDocument();
+    expect(screen.getAllByText("2 days").length).toBeGreaterThanOrEqual(1);
+    expect(screen.getAllByText("3 days").length).toBeGreaterThanOrEqual(1);
+    expect(screen.queryByText(/remaining/i)).not.toBeInTheDocument();
+  });
+
+  it("ScoringPage Scorecard supports search, department filter, weightage range, and clear filters", async () => {
+    mockRole = "head";
+    vi.spyOn(apiModule.api, "get").mockImplementation(async (path: string) => {
+      if (path.startsWith("/scoring/interns")) {
+        return { items: [] } as never;
+      }
+      if (path.startsWith("/scoring/scorecard")) {
+        return {
+          batch_id: 1,
+          batch_name: "2026 Batch",
+          weights: { Excel: 0.2, SQL: 0.3, Python: 0.3, "Data Fundamentals": 0.2 },
+          subject_averages: [],
+          rows: [
+            {
+              rank: 1,
+              intern_id: 1,
+              intern_code: "INT-001",
+              intern_name: "Aarav Sharma",
+              batch_name: "2026 Batch",
+              status: "active",
+              excel: 3.5,
+              sql: 4.5,
+              python: 4.2,
+              data_fundamentals: 4.0,
+              overall_average: 4.05,
+              weighted_total: 4.15,
+              role_fit: { suggested_role: "Data Engineering", scores: {}, explanation: "" },
+            },
+            {
+              rank: 2,
+              intern_id: 2,
+              intern_code: "INT-002",
+              intern_name: "Diya Nair",
+              batch_name: "2026 Batch",
+              status: "active",
+              excel: 4.6,
+              sql: 3.4,
+              python: 2.8,
+              data_fundamentals: 3.5,
+              overall_average: 3.58,
+              weighted_total: 3.48,
+              role_fit: { suggested_role: "Power BI", scores: {}, explanation: "" },
+            },
+            {
+              rank: 3,
+              intern_id: 3,
+              intern_code: "INT-003",
+              intern_name: "Kavya Reddy",
+              batch_name: "2026 Batch",
+              status: "active",
+              excel: 3.0,
+              sql: 3.6,
+              python: 4.6,
+              data_fundamentals: 4.0,
+              overall_average: 3.8,
+              weighted_total: 3.86,
+              role_fit: { suggested_role: "Data Science", scores: {}, explanation: "" },
+            },
+          ],
+        } as never;
+      }
+      return [] as never;
+    });
+
+    render(
+      <MemoryRouter>
+        <ConfirmProvider>
+          <ScoringPage />
+        </ConfirmProvider>
+      </MemoryRouter>
+    );
+
+    fireEvent.click(screen.getByRole("tab", { name: /Scorecard/i }));
+    expect(await screen.findByText("Aarav Sharma")).toBeInTheDocument();
+    expect(screen.getByText("Diya Nair")).toBeInTheDocument();
+    expect(screen.getByText("Kavya Reddy")).toBeInTheDocument();
+
+    // Filter by Department: Power BI
+    fireEvent.click(screen.getByRole("button", { name: "Power BI" }));
+    expect(screen.getByText("Diya Nair")).toBeInTheDocument();
+    expect(screen.queryByText("Aarav Sharma")).not.toBeInTheDocument();
+    expect(screen.queryByText("Kavya Reddy")).not.toBeInTheDocument();
+
+    // Clear filters -> all back
+    fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
+    expect(screen.getByText("Aarav Sharma")).toBeInTheDocument();
+    expect(screen.getByText("Diya Nair")).toBeInTheDocument();
+    expect(screen.getByText("Kavya Reddy")).toBeInTheDocument();
+
+    // Combine Search + Weightage Range (>= 4.0)
+    fireEvent.change(screen.getByLabelText("Minimum weightage"), { target: { value: "4.0" } });
+    expect(screen.getByText("Aarav Sharma")).toBeInTheDocument();
+    expect(screen.queryByText("Diya Nair")).not.toBeInTheDocument();
+    expect(screen.queryByText("Kavya Reddy")).not.toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText("Search scorecard interns"), { target: { value: "NonExistent" } });
+    expect(screen.getByText(/No scorecard records match/i)).toBeInTheDocument();
   });
 });

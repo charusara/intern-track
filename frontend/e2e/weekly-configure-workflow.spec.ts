@@ -24,30 +24,53 @@ test.describe("Refined Attendance, Role Fit Colours & Single-Page Week Configure
     await page.getByRole("button", { name: /Sign in \(Dev Mode\)/i }).click();
     await page.waitForSelector("nav", { timeout: 10000 });
 
-    // 1. Attendance shows ONLY days taken (no 'of X days' or Working days so far)
+    // 0. Intern Overview removes Status History & Attendance shows total duration + Leave/WFH figures
+    await page.getByRole("link", { name: "Interns", exact: true }).click();
+    await page.waitForURL(/\/interns/);
+    await page.getByRole("button", { name: "Open" }).first().click();
+    await expect(page.getByText("Status History")).toHaveCount(0);
+    await page.screenshot({ path: path.join(SCREENSHOT_DIR, "00_intern_overview.png") });
+    await page.getByRole("button", { name: /^Attendance$/i }).click();
+    await expect(page.getByText("Total Days Since Joining")).toBeVisible();
+    await expect(page.getByRole("cell", { name: "Leave Taken", exact: true })).toBeVisible();
+    await expect(page.getByRole("cell", { name: "WFH Days", exact: true })).toBeVisible();
+    await page.screenshot({ path: path.join(SCREENSHOT_DIR, "00b_intern_attendance.png") });
+    await page.getByRole("button", { name: "Close modal" }).click();
+
+    // 1. Attendance shows Total days plus Leave taken & WFH taken (no percentages or Working days so far)
     await page.getByRole("link", { name: "Attendance", exact: true }).click();
     await page.waitForURL(/\/attendance/);
+    await expect(page.getByRole("columnheader", { name: "Total days" })).toBeVisible();
     await expect(page.getByRole("columnheader", { name: "Leave taken" })).toBeVisible();
     await expect(page.getByRole("columnheader", { name: "WFH taken" })).toBeVisible();
     await expect(page.getByText("Working days so far")).toHaveCount(0);
     await page.screenshot({ path: path.join(SCREENSHOT_DIR, "01_attendance_days_taken.png") });
 
-    // 2. Scoring Scorecard shows distinct Role Fit colours
+    // 2. Scoring Scorecard shows dot-free Role Fit colours + search, department & weightage filters
     await page.getByRole("link", { name: "Scoring", exact: true }).click();
     await page.waitForURL(/\/scoring/);
     await page.getByRole("tab", { name: /Scorecard/i }).click();
     await expect(page.getByRole("columnheader", { name: /Role Fit/i })).toBeVisible();
+    await expect(page.getByLabel("Search scorecard interns")).toBeVisible();
+    await expect(page.getByRole("button", { name: "Power BI" })).toBeVisible();
     await page.screenshot({ path: path.join(SCREENSHOT_DIR, "02_scoring_role_fit_colours.png") });
 
-    // 3. Learning -> Weekly Plan -> Configure single-page experience
+    // 3. Learning -> Weekly Plan -> Clicking Configure opens in-place modal within /learning itself
     await page.getByRole("link", { name: "Learning", exact: true }).click();
     await page.waitForURL(/\/learning/);
     await expect(page.getByRole("tab", { name: "Weekly Plan" })).toBeVisible();
     await page.getByRole("button", { name: "Configure" }).first().click();
-    await page.waitForURL(/\/learning\/weeks\/\d+/);
-    await expect(page.getByRole("heading", { name: "Recipients" })).toBeVisible();
-    await expect(page.getByRole("heading", { name: "Email Content & Preview" })).toBeVisible();
-    await expect(page.getByText("Final Email Preview")).toBeVisible();
+    await expect(page).toHaveURL(/\/learning/);
+    const modal = page.getByRole("dialog");
+    await expect(modal).toBeVisible();
+    await expect(modal.getByRole("heading", { name: "Recipients" })).toBeVisible();
+    await expect(modal.getByRole("heading", { name: "Email Content & Preview" })).toBeVisible();
+    await expect(modal.getByText("Final Email Preview")).toBeVisible();
+    const nextWeekBtn = modal.getByRole("button", { name: "Next week" });
+    if (await nextWeekBtn.isEnabled()) {
+      await nextWeekBtn.click();
+      await expect(modal.getByText(/Week 2 Topics/i)).toBeVisible();
+    }
 
     await page.screenshot({
       path: path.join(SCREENSHOT_DIR, "03_week_configure_1440.png"),

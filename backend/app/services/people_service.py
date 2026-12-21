@@ -6,7 +6,9 @@ import re
 
 from sqlalchemy.orm import Session
 
-from app.domain.leave import compute_intern_attendance_stats
+from app.config import settings
+from app.domain.dates import get_public_holidays, today_in_tz
+from app.domain.leave import compute_intern_attendance_stats, count_working_days_elapsed
 from app.domain.lifecycle import (
     EXIT_INTERN_STATUSES,
     EXITED_STATUSES,
@@ -1048,8 +1050,57 @@ def get_intern_attendance_summary(
     leave_recs = LeaveRepository(db).list_records(intern_id=intern.id)
     wfh_recs = WfhRepository(db).list_records(intern_id=intern.id)
     stats = compute_intern_attendance_stats(recs, leave_recs, wfh_recs)
+
+    today = today_in_tz(settings.app_timezone)
+    as_of_date = (
+        intern.exit_date
+        if is_exited_status(intern.status) and intern.exit_date and intern.exit_date < today
+        else today
+    )
+    total_days_since_joining = (
+        max(0, (as_of_date - intern.start_date).days + 1)
+        if intern.start_date <= as_of_date
+        else 0
+    )
+    fixed_holidays: set[date] = set()
+    if intern.start_date <= as_of_date:
+        for yr in range(intern.start_date.year, as_of_date.year + 1):
+            fixed_holidays.update(get_public_holidays(yr).keys())
+    working_days_elapsed = count_working_days_elapsed(intern.start_date, as_of_date, fixed_holidays)
+    non_working_days = max(0, total_days_since_joining - working_days_elapsed)
+    leave_days_taken = round(sum(float(lr.days) for lr in leave_recs), 2)
+    wfh_days_taken = round(float(len(wfh_recs)), 2)
+    leave_days_in_duration = round(
+        sum(float(lr.days) for lr in leave_recs if intern.start_date <= lr.date <= as_of_date),
+        2,
+    )
+    present_days_in_duration = round(max(0.0, working_days_elapsed - leave_days_in_duration), 2)
+    duration_attendance_percentage = (
+        round((present_days_in_duration / working_days_elapsed) * 100.0, 1)
+        if working_days_elapsed > 0
+        else None
+    )
+
     return {
         **stats,
+        "joining_date": intern.start_date,
+        "as_of_date": as_of_date,
+        "total_days_since_joining": total_days_since_joining,
+        "working_days_elapsed": working_days_elapsed,
+        "non_working_days": non_working_days,
+        "present_days_in_duration": present_days_in_duration,
+        "leave_days_taken": leave_days_taken,
+        "wfh_days_taken": wfh_days_taken,
+        "duration_attendance_percentage": duration_attendance_percentage,
+        "wfh_records": [
+            {
+                "id": w.id,
+                "intern_id": w.intern_id,
+                "date": w.date,
+                "notes": w.notes,
+            }
+            for w in sorted(wfh_recs, key=lambda item: (item.date, item.id), reverse=True)
+        ],
         "records": [
             {
                 "id": r.id,

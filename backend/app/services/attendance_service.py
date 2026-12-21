@@ -342,6 +342,16 @@ def get_attendance_summary(
 
     for intern in interns:
         end_ref = min(today, intern.exit_date or intern.end_date or today)
+        as_of_joining = (
+            intern.exit_date
+            if is_exited_status(intern.status) and intern.exit_date and intern.exit_date < today
+            else today
+        )
+        total_days_since_joining = (
+            max(0, (as_of_joining - intern.start_date).days + 1)
+            if intern.start_date <= as_of_joining
+            else 0
+        )
         metrics = compute_intern_period_leave_wfh_summary(
             start_date=intern.start_date,
             as_of_date=end_ref,
@@ -358,6 +368,7 @@ def get_attendance_summary(
                 "batch_name": batch_names.get(intern.batch_id) if intern.batch_id else None,
                 "status": validate_status(intern.status),
                 "start_date": intern.start_date.isoformat(),
+                "total_days_since_joining": total_days_since_joining,
                 "working_days_elapsed": metrics["working_days_elapsed"],
                 "leave_days": metrics["leave_days"],
                 "wfh_days": metrics["wfh_days"],

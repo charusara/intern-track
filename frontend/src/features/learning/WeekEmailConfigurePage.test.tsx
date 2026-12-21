@@ -23,7 +23,7 @@ describe("WeekEmailConfigurePage & RoleFitBadge", () => {
     vi.restoreAllMocks();
   });
 
-  it("renders distinct semantic token colours for DE, Power BI, and Data Science", () => {
+  it("renders distinct semantic token colours without leading dots for DE, Power BI, and Data Science", () => {
     const { container } = render(
       <div>
         <RoleFitBadge role="Data Engineering" />
@@ -35,6 +35,7 @@ describe("WeekEmailConfigurePage & RoleFitBadge", () => {
     expect(html).toContain("bg-role-de-soft");
     expect(html).toContain("bg-role-pbi-soft");
     expect(html).toContain("bg-role-ds-soft");
+    expect(html).not.toContain("h-1.5 w-1.5");
   });
 
   it("manages recipients inline, edits dynamic weekly content, previews, and saves schedule on one page", async () => {

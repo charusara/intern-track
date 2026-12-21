@@ -130,6 +130,7 @@ def test_attendance_leave_college_wfh_present_and_rbac(client, fakes):
     assert client.post("/auth/google", json={"token": "outsider-token"}).status_code == 403
     att_sum = client.get("/attendance/summary", headers=auth_headers(m1_jwt)).json()
     assert [r["intern_name"] for r in att_sum["rows"]] == ["Meera"]
+    assert att_sum["rows"][0]["total_days_since_joining"] >= 1
     assert att_sum["rows"][0]["leave_days"] == 1.5
     assert att_sum["rows"][0]["wfh_days"] == 1.0
     assert "WFH" in att_sum["rows"][0]["summary_text"]
