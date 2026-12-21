@@ -14,6 +14,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - **Attendance & Date Formatting (`Group B`)**
   - Shared `formatDate` (`"29 Oct 2026"`) & `formatDateTime` / `formatIstDateTime` (`"29 Oct 2026, 9:30 am"`, lowercase `am/pm` in IST) helpers in `frontend/src/lib/format.ts` and `backend/app/domain/dates.py` (`format_ist_date`, `format_ist_datetime`).
   - Dedicated `Status` column, `Working days so far` column with explanatory tooltip, and `"X of Y days"` leave/WFH chips sorted by most leave taken first.
+- **Exited Interns Guard & Views (`Group C`)**
+  - Unified `Current | Exited` segmented control across **Interns**, **Attendance**, and **Scoring** lists (default `Current`); clicking the Dashboard **Exited** card navigates to `/interns?view=exited`.
+  - Backend `InternExitedError` (`409` with `code: "intern_exited"`) and `assert_intern_not_exited` enforced across all intern mutation endpoints (scoring, leave/WFH entries, intern edit/dept/mentor/notes, use-case assignment confirmation).
+  - Exports (`GET /people/interns/export`, `GET /learning-plan/use-cases/export`) exclude exited interns by default unless `include_exited=true`.
+  - Read-only banner (`"<Status> on <exit_date>: <reason>"`) and disabled write controls with tooltip on exited intern profiles; Leave/WFH sheet sync ignores post-exit rows while keeping exit-capped history.
+  - Added integration test `backend/tests/test_v111_exited_and_groups.py`.
 
 ### Changed
 - **Dashboard & Navigation (`Group A`)**

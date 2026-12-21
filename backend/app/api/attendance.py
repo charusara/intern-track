@@ -33,6 +33,8 @@ def get_summary(
     batch_id: int | None = Query(default=None),
     search: str = Query(default=""),
     status_filter: str | None = Query(default=None, alias="status"),
+    exited_only: bool = Query(default=False),
+    include_exited: bool = Query(default=False),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
@@ -42,6 +44,8 @@ def get_summary(
         batch_id=batch_id,
         search=search,
         status=status_filter,
+        exited_only=exited_only,
+        include_exited=include_exited,
     )
 
 

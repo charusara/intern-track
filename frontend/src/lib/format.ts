@@ -79,3 +79,12 @@ export function canonicalStatusLabel(status: string): string {
   const key = status.trim().toLowerCase().replace(/\s+/g, "_");
   return CANONICAL_STATUS_LABEL[key] ?? status;
 }
+
+export function isExitedIntern(status: string | null | undefined): boolean {
+  if (!status) return false;
+  const s = status.trim().toLowerCase();
+  return s === "resigned" || s === "withdrawn" || s === "terminated";
+}
+
+export const EXITED_LOCK_TOOLTIP =
+  "This intern has exited the programme, so their records can no longer be changed.";

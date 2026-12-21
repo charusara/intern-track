@@ -394,11 +394,12 @@ def confirm_use_cases(
 def export_use_cases_csv(
     batch_id: int | None = Query(default=None),
     technology: str = Query(default="ALL"),
+    include_exited: bool = Query(default=False),
     _: User = Depends(require_head),
     db: Session = Depends(get_db),
 ):
     csv_bytes = use_case_service.export_use_cases_csv(
-        db, batch_id=batch_id, technology=technology
+        db, batch_id=batch_id, technology=technology, include_exited=include_exited
     )
     fname = f"interntrack-use-cases-{technology.lower()}.csv"
     return Response(

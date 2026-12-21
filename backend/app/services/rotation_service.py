@@ -17,7 +17,7 @@ from app.repositories.lifecycle_repo import LifecycleRepository
 from app.repositories.rotation_repo import RotationRepository
 from app.repositories.user_repo import UserRepository
 from app.services.access_control import is_head_or_manager
-from app.services.exceptions import AuthorizationError, NotFoundError
+from app.services.exceptions import AuthorizationError, NotFoundError, assert_intern_not_exited
 
 
 def _resolve_period(
@@ -245,6 +245,7 @@ def update_intern_mentor_slot(
     intern = intern_repo.get_by_id(intern_id)
     if intern is None:
         raise NotFoundError(f"Intern {intern_id} not found.")
+    assert_intern_not_exited(intern)
 
     user_repo = UserRepository(db)
     new_mentor_user: User | None = None

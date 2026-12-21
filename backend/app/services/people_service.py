@@ -31,7 +31,12 @@ from app.services.access_control import (
     get_permitted_intern_ids,
     is_head_or_manager,
 )
-from app.services.exceptions import AuthorizationError, ConflictError, NotFoundError
+from app.services.exceptions import (
+    AuthorizationError,
+    ConflictError,
+    NotFoundError,
+    assert_intern_not_exited,
+)
 from app.services.scoring_service import get_intern_score_summary
 
 
@@ -632,8 +637,12 @@ def list_interns_for_user(
     *,
     requesting_user: User,
     include_inactive: bool = True,
+    include_exited: bool = False,
 ) -> list[dict]:
-    all_interns = InternRepository(db).list_interns(include_inactive=include_inactive)
+    all_interns = InternRepository(db).list_interns(
+        include_inactive=include_inactive,
+        include_exited=include_exited,
+    )
     permitted = get_permitted_intern_ids(db, requesting_user)
     if permitted is not None:
         all_interns = [i for i in all_interns if i.id in permitted]
@@ -649,6 +658,8 @@ def search_interns_for_user(
     mentor_id: int | None = None,
     status: str | None = None,
     include_inactive: bool = True,
+    include_exited: bool = False,
+    exited_only: bool = False,
     sort_by: str = "name",
     sort_dir: str = "asc",
     page: int = 1,
@@ -662,6 +673,8 @@ def search_interns_for_user(
         mentor_id=mentor_id,
         status=status,
         include_inactive=include_inactive,
+        include_exited=include_exited,
+        exited_only=exited_only,
         sort_by=sort_by,
         sort_dir=sort_dir,
         page=page,
@@ -797,6 +810,7 @@ def update_intern(
     intern = repo.get_by_id(intern_id)
     if intern is None:
         raise NotFoundError(f"Intern {intern_id} not found.")
+    assert_intern_not_exited(intern)
 
     if (department_allocation is not None or clear_department_allocation) and (
         actor is None or not is_head_or_manager(actor)
@@ -922,6 +936,7 @@ def update_department_allocation(
     intern = repo.get_by_id(intern_id)
     if intern is None:
         raise NotFoundError(f"Intern {intern_id} not found.")
+    assert_intern_not_exited(intern)
     cleaned = validate_department_allocation(department_allocation)
     updated = repo.update(intern, department_allocation=cleaned)
     lc = LifecycleRepository(db)
@@ -1065,6 +1080,7 @@ def record_intern_attendance(
     intern = repo.get_by_id(intern_id)
     if intern is None:
         raise NotFoundError(f"Intern {intern_id} not found.")
+    assert_intern_not_exited(intern)
     rec = repo.upsert_attendance(
         intern_id=intern.id,
         attendance_date=attendance_date,
@@ -1095,6 +1111,7 @@ def add_intern_note(
     intern = repo.get_by_id(intern_id)
     if intern is None:
         raise NotFoundError(f"Intern {intern_id} not found.")
+    assert_intern_not_exited(intern)
     ensure_can_add_intern_note(db, actor, intern)
     note = repo.add_note(intern_id=intern.id, author_id=actor.id, content=content)
     LifecycleRepository(db).add_audit_log(
@@ -1267,6 +1284,7 @@ def export_interns_csv(
     requesting_user: User,
     batch_id: int | None = None,
     status: str | None = None,
+    include_exited: bool = False,
 ) -> bytes:
     result = search_interns_for_user(
         db,
@@ -1274,6 +1292,7 @@ def export_interns_csv(
         batch_id=batch_id,
         status=status,
         include_inactive=True,
+        include_exited=include_exited,
         page=1,
         page_size=1000,
     )

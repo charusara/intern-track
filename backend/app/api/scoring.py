@@ -103,6 +103,7 @@ def get_intern_scores(
 def list_scoring_interns(
     batch_id: int | None = Query(default=None),
     pending_only: bool = Query(default=False),
+    exited_only: bool = Query(default=False),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
@@ -111,6 +112,7 @@ def list_scoring_interns(
         requesting_user=current_user,
         batch_id=batch_id,
         pending_only=pending_only,
+        exited_only=exited_only,
     )
 
 

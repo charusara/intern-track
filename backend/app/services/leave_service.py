@@ -7,6 +7,7 @@ from app.domain.leave import (
     normalize_leave_type,
     summarize_leave_records,
 )
+from app.domain.lifecycle import is_exited_status
 from app.models.user import User
 from app.repositories.intern_repo import InternRepository
 from app.repositories.leave_repo import LeaveRepository
@@ -31,6 +32,8 @@ def sync_leave_from_sheet(db: Session, *, sheets_adapter: SheetsAdapter) -> dict
         if intern is None:
             if row.intern_name not in skipped_unknown:
                 skipped_unknown.append(row.intern_name)
+            continue
+        if is_exited_status(intern.status) and intern.exit_date and row.leave_date > intern.exit_date:
             continue
 
         try:

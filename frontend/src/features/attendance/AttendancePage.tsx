@@ -71,6 +71,7 @@ export function AttendancePage() {
   const [internOptions, setInternOptions] = useState<Intern[]>([]);
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
+  const [viewMode, setViewMode] = useState<"current" | "exited">("current");
   const [loading, setLoading] = useState(true);
   const [syncing, setSyncing] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -98,7 +99,11 @@ export function AttendancePage() {
       const params = new URLSearchParams();
       if (selectedBatchId !== null) params.set("batch_id", String(selectedBatchId));
       if (search.trim()) params.set("search", search.trim());
-      if (statusFilter) params.set("status", statusFilter);
+      if (viewMode === "exited") {
+        params.set("exited_only", "true");
+      } else if (statusFilter) {
+        params.set("status", statusFilter);
+      }
       const res = await api.get<AttendanceSummaryPageResponse>(
         `/attendance/summary?${params.toString()}`
       );
@@ -108,7 +113,7 @@ export function AttendancePage() {
     } finally {
       setLoading(false);
     }
-  }, [selectedBatchId, search, statusFilter]);
+  }, [selectedBatchId, search, statusFilter, viewMode]);
 
   useEffect(() => {
     loadSummary();
@@ -225,22 +230,40 @@ export function AttendancePage() {
         title="Attendance"
         subtitle={`${selectedBatch ? selectedBatch.name : "All batches"} · Leave & WFH against working days so far`}
         action={
-          adminAccess ? (
-            <>
-              <Button variant="secondary" size="sm" onClick={handleSyncNow} loading={syncing}>
-                <RefreshCw className={`h-3.5 w-3.5 ${syncing ? "animate-spin" : ""}`} />
-                {syncing ? "Syncing..." : "Sync now"}
-              </Button>
-              <Button variant="secondary" size="sm" onClick={() => setAddKind("wfh")}>
-                <Plus className="h-3.5 w-3.5" />
-                Add WFH
-              </Button>
-              <Button variant="primary" size="sm" onClick={() => setAddKind("leave")}>
-                <Plus className="h-3.5 w-3.5" />
-                Add Leave
-              </Button>
-            </>
-          ) : undefined
+          <>
+            <div className="inline-flex rounded-lg border border-border-subtle bg-surface p-0.5">
+              {(["current", "exited"] as const).map((mode) => (
+                <button
+                  key={mode}
+                  type="button"
+                  onClick={() => setViewMode(mode)}
+                  className={`rounded-md px-3 py-1 text-xs font-semibold capitalize transition ${
+                    viewMode === mode
+                      ? "bg-sapphire text-white shadow-sm"
+                      : "text-ink-muted hover:text-ink"
+                  }`}
+                >
+                  {mode}
+                </button>
+              ))}
+            </div>
+            {adminAccess && (
+              <>
+                <Button variant="secondary" size="sm" onClick={handleSyncNow} loading={syncing}>
+                  <RefreshCw className={`h-3.5 w-3.5 ${syncing ? "animate-spin" : ""}`} />
+                  {syncing ? "Syncing..." : "Sync now"}
+                </Button>
+                <Button variant="secondary" size="sm" onClick={() => setAddKind("wfh")}>
+                  <Plus className="h-3.5 w-3.5" />
+                  Add WFH
+                </Button>
+                <Button variant="primary" size="sm" onClick={() => setAddKind("leave")}>
+                  <Plus className="h-3.5 w-3.5" />
+                  Add Leave
+                </Button>
+              </>
+            )}
+          </>
         }
       />
 

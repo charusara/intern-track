@@ -29,6 +29,7 @@ export function ScoringPage() {
   const confirm = useConfirm();
 
   const [tab, setTab] = useState<"rate" | "scorecard">("rate");
+  const [viewMode, setViewMode] = useState<"current" | "exited">("current");
   const [interns, setInterns] = useState<ScoringInternListItem[]>([]);
   const [selectedInternId, setSelectedInternId] = useState<number | null>(null);
   const [statusFilter, setStatusFilter] = useState<"all" | "scored" | "pending">("all");
@@ -51,6 +52,7 @@ export function ScoringPage() {
     try {
       const params = new URLSearchParams();
       if (selectedBatchId !== null) params.set("batch_id", String(selectedBatchId));
+      if (viewMode === "exited") params.set("exited_only", "true");
       const res = await api.get<{ items: ScoringInternListItem[] }>(
         `/scoring/interns?${params.toString()}`
       );
@@ -58,7 +60,7 @@ export function ScoringPage() {
     } finally {
       setLoadingList(false);
     }
-  }, [selectedBatchId]);
+  }, [selectedBatchId, viewMode]);
 
   const loadScorecard = useCallback(async () => {
     if (!adminAccess) return;
@@ -204,6 +206,26 @@ export function ScoringPage() {
 
             <div className="flex items-center justify-between gap-2 text-xs">
               <div className="inline-flex rounded-lg border border-border-subtle bg-surface-subtle p-0.5">
+                {(["current", "exited"] as const).map((vm) => (
+                  <button
+                    key={vm}
+                    type="button"
+                    onClick={() => {
+                      setViewMode(vm);
+                      setSelectedInternId(null);
+                      setPage(1);
+                    }}
+                    className={`rounded-md px-2.5 py-1 text-[11px] font-semibold capitalize transition ${
+                      viewMode === vm
+                        ? "bg-sapphire text-white shadow-xs"
+                        : "text-ink-muted hover:text-ink"
+                    }`}
+                  >
+                    {vm}
+                  </button>
+                ))}
+              </div>
+              <div className="inline-flex rounded-lg border border-border-subtle bg-surface-subtle p-0.5">
                 {(["all", "scored", "pending"] as const).map((mode) => (
                   <button
                     key={mode}
@@ -212,9 +234,9 @@ export function ScoringPage() {
                       setStatusFilter(mode);
                       setPage(1);
                     }}
-                    className={`rounded-md px-2.5 py-1 text-[11px] font-semibold capitalize transition ${
+                    className={`rounded-md px-2 py-1 text-[11px] font-semibold capitalize transition ${
                       statusFilter === mode
-                        ? "bg-primary text-white shadow-xs"
+                        ? "bg-sapphire text-white shadow-xs"
                         : "text-ink-muted hover:text-ink"
                     }`}
                   >
@@ -222,9 +244,6 @@ export function ScoringPage() {
                   </button>
                 ))}
               </div>
-              <span className="text-[11px] text-ink-muted">
-                {filteredInterns.length} shown
-              </span>
             </div>
 
             <div className="scroll-thin max-h-[460px] space-y-1.5 overflow-y-auto pr-0.5">
@@ -305,6 +324,7 @@ export function ScoringPage() {
                   key={activeIntern.intern_id}
                   internId={activeIntern.intern_id}
                   internName={activeIntern.intern_name}
+                  readOnly={viewMode === "exited"}
                   onScoreSubmitted={() => {
                     setHasUnsavedChanges(false);
                     loadInternList();

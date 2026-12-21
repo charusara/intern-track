@@ -204,11 +204,15 @@ def update_batch(
 @router.get("/interns", response_model=list[InternResponse])
 def list_interns(
     include_inactive: bool = Query(default=True),
+    include_exited: bool = Query(default=False),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
     return people_service.list_interns_for_user(
-        db, requesting_user=current_user, include_inactive=include_inactive
+        db,
+        requesting_user=current_user,
+        include_inactive=include_inactive,
+        include_exited=include_exited,
     )
 
 
@@ -219,6 +223,8 @@ def search_interns(
     mentor_id: int | None = Query(default=None),
     status_filter: str | None = Query(default=None, alias="status"),
     include_inactive: bool = Query(default=True),
+    include_exited: bool = Query(default=False),
+    exited_only: bool = Query(default=False),
     sort_by: str = Query(default="name"),
     sort_dir: str = Query(default="asc"),
     page: int = Query(default=1, ge=1),
@@ -234,6 +240,8 @@ def search_interns(
         mentor_id=mentor_id,
         status=status_filter,
         include_inactive=include_inactive,
+        include_exited=include_exited,
+        exited_only=exited_only,
         sort_by=sort_by,
         sort_dir=sort_dir,
         page=page,
@@ -245,11 +253,16 @@ def search_interns(
 def export_interns_csv(
     batch_id: int | None = Query(default=None),
     status_filter: str | None = Query(default=None, alias="status"),
+    include_exited: bool = Query(default=False),
     current_user: User = Depends(require_head),
     db: Session = Depends(get_db),
 ):
     csv_bytes = people_service.export_interns_csv(
-        db, requesting_user=current_user, batch_id=batch_id, status=status_filter
+        db,
+        requesting_user=current_user,
+        batch_id=batch_id,
+        status=status_filter,
+        include_exited=include_exited,
     )
     return Response(
         content=csv_bytes,

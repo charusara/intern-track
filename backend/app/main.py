@@ -30,7 +30,12 @@ from app.config import settings
 from app.database import get_engine, get_session_factory
 from app.domain.rotation import RotationInfeasibleError
 from app.services.curriculum_extractor import seed_workbook_curriculum
-from app.services.exceptions import AuthorizationError, ConflictError, NotFoundError
+from app.services.exceptions import (
+    AuthorizationError,
+    ConflictError,
+    InternExitedError,
+    NotFoundError,
+)
 from app.services.learning_plan_service import dispatch_due_email_schedules
 from app.services.seed_service import bootstrap_users_from_config, seed_default_subtopics
 
@@ -143,6 +148,14 @@ def handle_authz_error(_request: Request, exc: AuthorizationError):
 @app.exception_handler(NotFoundError)
 def handle_not_found(_request: Request, exc: NotFoundError):
     return JSONResponse(status_code=status.HTTP_404_NOT_FOUND, content={"detail": str(exc)})
+
+
+@app.exception_handler(InternExitedError)
+def handle_intern_exited(_request: Request, exc: InternExitedError):
+    return JSONResponse(
+        status_code=status.HTTP_409_CONFLICT,
+        content={"code": exc.code, "message": str(exc), "detail": str(exc)},
+    )
 
 
 @app.exception_handler(ConflictError)

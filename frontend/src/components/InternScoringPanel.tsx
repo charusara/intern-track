@@ -4,6 +4,7 @@ import { useConfirm } from "./ConfirmDialog";
 import { StatusBadge } from "./StatusBadge";
 import { ApiError, api, formatIstDateTime } from "../lib/api";
 import { isHeadOrManager, useAuth } from "../lib/auth";
+import { EXITED_LOCK_TOOLTIP } from "../lib/format";
 import type { InternScoreSummary, RoleSuitability } from "../lib/types";
 
 const SUBJECTS = ["Excel", "SQL", "Python", "Data Fundamentals"] as const;
@@ -12,6 +13,7 @@ const SCORE_CHOICES = [0, 1, 2, 3, 4, 5] as const;
 interface InternScoringPanelProps {
   internId: number;
   internName: string;
+  readOnly?: boolean;
   onScoreSubmitted?: () => void;
   onDirtyChange?: (dirty: boolean) => void;
   compact?: boolean;
@@ -20,6 +22,7 @@ interface InternScoringPanelProps {
 export function InternScoringPanel({
   internId,
   internName,
+  readOnly = false,
   onScoreSubmitted,
   onDirtyChange,
 }: InternScoringPanelProps) {
@@ -97,9 +100,10 @@ export function InternScoringPanel({
   }, [loadData]);
 
   const editableSet = useMemo(() => {
+    if (readOnly) return new Set<string>();
     if (adminAccess) return new Set<string>(SUBJECTS);
     return new Set<string>(summary?.editable_subjects ?? []);
-  }, [adminAccess, summary]);
+  }, [readOnly, adminAccess, summary]);
 
   const isSubjectDirty = useMemo(() => {
     for (const subj of SUBJECTS) {
@@ -333,7 +337,7 @@ export function InternScoringPanel({
             const val = subjectScores[subj] ?? null;
             const currentSum = summary.subject_summaries.find((s) => s.subject === subj);
             const canEdit = editableSet.has(subj);
-            const ownerLabel = slotOwners[subj] || "Read-only";
+            const ownerLabel = readOnly ? EXITED_LOCK_TOOLTIP : slotOwners[subj] || "Read-only";
 
             return (
               <div

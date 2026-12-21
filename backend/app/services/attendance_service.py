@@ -15,7 +15,7 @@ from app.domain.leave import (
     compute_intern_period_leave_wfh_summary,
     normalize_leave_type,
 )
-from app.domain.lifecycle import validate_status
+from app.domain.lifecycle import is_exited_status, validate_status
 from app.models.user import User
 from app.repositories.intern_repo import InternRepository
 from app.repositories.leave_repo import LeaveRepository, WfhRepository
@@ -25,7 +25,7 @@ from app.services.access_control import (
     get_permitted_intern_ids,
     is_head_or_manager,
 )
-from app.services.exceptions import AuthorizationError, NotFoundError
+from app.services.exceptions import AuthorizationError, NotFoundError, assert_intern_not_exited
 
 SheetKind = Literal["leave", "wfh"]
 DetailSheetKind = Literal["all", "leave", "wfh"]
@@ -283,6 +283,8 @@ def get_attendance_summary(
     batch_id: int | None = None,
     search: str = "",
     status: str | None = None,
+    exited_only: bool = False,
+    include_exited: bool = False,
 ) -> dict:
     """Change 2 per-intern Leave & WFH summary across elapsed working days."""
     today = today_in_tz(settings.app_timezone)
@@ -306,6 +308,10 @@ def get_attendance_summary(
         interns = [
             i for i in interns if validate_status(i.status) == canon_status
         ]
+    elif exited_only:
+        interns = [i for i in interns if is_exited_status(i.status)]
+    elif not include_exited:
+        interns = [i for i in interns if not is_exited_status(i.status)]
 
     q = search.strip().lower()
     if q:
@@ -527,6 +533,7 @@ def upsert_leave_entry(
     intern = InternRepository(db).get_by_id(intern_id)
     if intern is None:
         raise NotFoundError(f"Intern {intern_id} not found.")
+    assert_intern_not_exited(intern)
     norm_type = normalize_leave_type(leave_type)
     day_type = "half" if half_day else "full"
     days = 0.5 if half_day else 1.0
@@ -570,6 +577,7 @@ def delete_leave_entry(db: Session, *, actor: User, record_id: int) -> None:
     rec = repo.get_by_id(record_id)
     if rec is None:
         raise NotFoundError(f"Leave record {record_id} not found.")
+    assert_intern_not_exited(InternRepository(db).get_by_id(rec.intern_id))
     repo.delete(rec)
 
 
@@ -586,6 +594,7 @@ def upsert_wfh_entry(
     intern = InternRepository(db).get_by_id(intern_id)
     if intern is None:
         raise NotFoundError(f"Intern {intern_id} not found.")
+    assert_intern_not_exited(intern)
     rec, created = WfhRepository(db).upsert(
         intern_id=intern.id,
         wfh_date=wfh_date,
@@ -615,6 +624,7 @@ def delete_wfh_entry(db: Session, *, actor: User, record_id: int) -> None:
     rec = repo.get_by_id(record_id)
     if rec is None:
         raise NotFoundError(f"WFH record {record_id} not found.")
+    assert_intern_not_exited(InternRepository(db).get_by_id(rec.intern_id))
     repo.delete(rec)
 
 
@@ -634,6 +644,8 @@ def sync_wfh_from_sheet(db: Session, *, sheets_adapter: SheetsAdapter, actor: Us
         if intern is None:
             if row.intern_name not in skipped_unknown:
                 skipped_unknown.append(row.intern_name)
+            continue
+        if is_exited_status(intern.status) and intern.exit_date and row.wfh_date > intern.exit_date:
             continue
         _, was_created = wfh_repo.upsert(
             intern_id=intern.id,

@@ -33,7 +33,7 @@ from app.services.access_control import (
     get_permitted_intern_ids,
     is_head_or_manager,
 )
-from app.services.exceptions import AuthorizationError, NotFoundError
+from app.services.exceptions import AuthorizationError, NotFoundError, assert_intern_not_exited
 
 
 def _slot_owner_labels() -> dict[str, str]:
@@ -91,6 +91,7 @@ def submit_subtopic_scores(
     intern = InternRepository(db).get_by_id(intern_id)
     if intern is None:
         raise NotFoundError(f"Intern {intern_id} not found.")
+    assert_intern_not_exited(intern)
     ensure_can_edit_intern_scores(db, mentor_user, intern)
 
     repo = ScoringRepository(db)
@@ -142,6 +143,7 @@ def submit_subject_scores(
     intern = InternRepository(db).get_by_id(intern_id)
     if intern is None:
         raise NotFoundError(f"Intern {intern_id} not found.")
+    assert_intern_not_exited(intern)
     ensure_can_edit_intern_scores(db, mentor_user, intern)
 
     auto_date = today_in_tz(settings.app_timezone)
@@ -464,6 +466,7 @@ def get_batch_scoring_interns(
     requesting_user: User,
     batch_id: int | None = None,
     pending_only: bool = False,
+    exited_only: bool = False,
 ) -> dict:
     """List interns for the Scoring page left pane with Scored/Pending indicator."""
     if not is_head_or_manager(requesting_user) and requesting_user.role != "mentor":
@@ -476,7 +479,12 @@ def get_batch_scoring_interns(
     elif batch_id is None and batches:
         selected_batch = next((b for b in batches if getattr(b, "is_current", False)), None)
 
-    interns = [i for i in intern_repo.list_interns(include_inactive=True) if not is_exited_status(i.status)]
+    all_i = intern_repo.list_interns(include_inactive=True)
+    interns = (
+        [i for i in all_i if is_exited_status(i.status)]
+        if exited_only
+        else [i for i in all_i if not is_exited_status(i.status)]
+    )
     permitted = get_permitted_intern_ids(db, requesting_user)
     if permitted is not None:
         interns = [i for i in interns if i.id in permitted]

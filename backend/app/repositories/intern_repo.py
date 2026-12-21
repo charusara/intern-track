@@ -4,6 +4,7 @@ from sqlalchemy import delete, func, or_, select
 from sqlalchemy.orm import Session
 
 from app.domain.dates import is_intern_active_in_period, is_intern_active_on
+from app.domain.lifecycle import EXITED_STATUSES, is_exited_status
 from app.models.batch import AttendanceRecord, Batch, BatchMentor, InternNote
 from app.models.intern import Intern
 from app.models.user import User
@@ -142,10 +143,12 @@ class InternRepository:
                 continue
         return f"{prefix}{max_num + 1:03d}"
 
-    def list_interns(self, include_inactive: bool = True) -> list[Intern]:
+    def list_interns(self, include_inactive: bool = True, include_exited: bool = True) -> list[Intern]:
         stmt = select(Intern).order_by(Intern.name.asc())
         if not include_inactive:
             stmt = stmt.where(Intern.is_active.is_(True))
+        if not include_exited:
+            stmt = stmt.where(~Intern.status.in_(tuple(EXITED_STATUSES)))
         return list(self.db.scalars(stmt).all())
 
     def search_interns(
@@ -156,6 +159,8 @@ class InternRepository:
         mentor_id: int | None = None,
         status: str | None = None,
         include_inactive: bool = True,
+        include_exited: bool = False,
+        exited_only: bool = False,
         sort_by: str = "name",
         sort_dir: str = "asc",
         page: int = 1,
@@ -166,6 +171,10 @@ class InternRepository:
 
         if not include_inactive:
             stmt = stmt.where(Intern.is_active.is_(True))
+        if exited_only:
+            stmt = stmt.where(Intern.status.in_(tuple(EXITED_STATUSES)))
+        elif not include_exited and not is_exited_status(status):
+            stmt = stmt.where(~Intern.status.in_(tuple(EXITED_STATUSES)))
         if allowed_intern_ids is not None:
             if not allowed_intern_ids:
                 return [], 0

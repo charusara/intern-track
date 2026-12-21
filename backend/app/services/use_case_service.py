@@ -17,7 +17,12 @@ from app.models.use_case import UseCase, UseCaseAssignment
 from app.models.user import User
 from app.repositories.intern_repo import InternRepository
 from app.repositories.lifecycle_repo import LifecycleRepository
-from app.services.exceptions import ConflictError, NotFoundError
+from app.domain.lifecycle import is_exited_status
+from app.services.exceptions import (
+    ConflictError,
+    NotFoundError,
+    assert_intern_not_exited,
+)
 
 VALID_TECHNOLOGIES = ("Excel", "SQL", "Python")
 
@@ -531,6 +536,8 @@ def confirm_use_case_assignments(
     for item in assignments:
         iid = item["intern_id"]
         uc_id = item["use_case_id"]
+        target_intern = InternRepository(db).get_by_id(iid)
+        assert_intern_not_exited(target_intern)
         if iid not in eligible_ids:
             raise ValueError(f"Intern {iid} is not eligible in this batch.")
         if iid in seen_interns:
@@ -585,6 +592,7 @@ def export_use_cases_csv(
     *,
     batch_id: int | None,
     technology: str,
+    include_exited: bool = False,
 ) -> bytes:
     tech_filter = None if technology.upper() == "ALL" else technology
     data = list_use_cases_and_assignments(db, batch_id=batch_id, technology=tech_filter)
@@ -606,6 +614,8 @@ def export_use_cases_csv(
     batches = {b.id: b.name for b in InternRepository(db).list_batches(include_inactive=True)}
     for a in data["assignments"]:
         intern = interns.get(a["intern_id"])
+        if intern is not None and not include_exited and is_exited_status(intern.status):
+            continue
         b_name = batches.get(intern.batch_id, "") if intern and intern.batch_id else ""
         writer.writerow(
             [

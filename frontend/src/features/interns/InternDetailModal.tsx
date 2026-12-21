@@ -13,7 +13,7 @@ import { Select } from "../../components/Select";
 import { ApiError, api, formatIstDateTime } from "../../lib/api";
 import { isHeadOrManager, useAuth } from "../../lib/auth";
 import { useBatch } from "../../lib/batch";
-import { formatDate, formatDays } from "../../lib/format";
+import { EXITED_LOCK_TOOLTIP, formatDate, formatDays, isExitedIntern } from "../../lib/format";
 import type { AllocatedDepartment, InternDetail, InternStatus } from "../../lib/types";
 
 const STATUS_OPTIONS: InternStatus[] = [
@@ -281,6 +281,12 @@ export function InternDetailModal({
             <button
               type="button"
               className="btn-primary-gradient px-3.5 py-1.5 text-xs"
+              disabled={isExitedIntern(detail.intern.status)}
+              title={
+                isExitedIntern(detail.intern.status)
+                  ? EXITED_LOCK_TOOLTIP
+                  : "Edit intern details"
+              }
               onClick={() => {
                 setTab("overview");
                 setEditing(true);
@@ -308,6 +314,19 @@ export function InternDetailModal({
 
         {detail && (
           <>
+            {isExitedIntern(detail.intern.status) && (
+              <div
+                role="status"
+                className="rounded-xl border border-danger-border bg-danger-soft/75 px-3.5 py-2.5 text-xs font-medium text-danger-ink"
+              >
+                <strong>
+                  {formatInternStatusLabel(detail.intern.status)} on{" "}
+                  {detail.intern.exit_date ? formatDate(detail.intern.exit_date) : "—"}:
+                </strong>{" "}
+                {detail.intern.exit_note || "No reason recorded."} Records are preserved read-only.
+              </div>
+            )}
+
             {/* Compact Status Bar & Tabs */}
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="inline-flex flex-wrap gap-1 rounded-lg border border-border-subtle bg-surface-subtle p-1">
@@ -464,10 +483,10 @@ export function InternDetailModal({
                         <strong className="text-ink">
                           {detail.intern.mentor_name || "Unassigned"}
                         </strong>
-                        {adminAccess && (
+                        {adminAccess && !isExitedIntern(detail.intern.status) && (
                           <button
                             type="button"
-                            className="text-[11px] font-semibold text-primary hover:underline"
+                            className="text-[11px] font-semibold text-link hover:underline"
                             onClick={() => {
                               setMentorPickerSlot("primary");
                               setPickedMentorId(
@@ -486,10 +505,10 @@ export function InternDetailModal({
                         <strong className="text-ink">
                           {detail.intern.second_mentor_name || "Unassigned"}
                         </strong>
-                        {adminAccess && (
+                        {adminAccess && !isExitedIntern(detail.intern.status) && (
                           <button
                             type="button"
-                            className="text-[11px] font-semibold text-primary hover:underline"
+                            className="text-[11px] font-semibold text-link hover:underline"
                             onClick={() => {
                               setMentorPickerSlot("secondary");
                               setPickedMentorId(
@@ -692,6 +711,7 @@ export function InternDetailModal({
               <InternScoringPanel
                 internId={detail.intern.id}
                 internName={detail.intern.name}
+                readOnly={isExitedIntern(detail.intern.status)}
                 compact
                 onScoreSubmitted={() => loadDetail(detail.intern.id)}
               />
@@ -703,11 +723,22 @@ export function InternDetailModal({
                 <form onSubmit={handleAddNote} className="flex gap-2">
                   <input
                     className="field-input flex-1"
-                    placeholder="Add progress or check-in note..."
+                    disabled={isExitedIntern(detail.intern.status)}
+                    title={isExitedIntern(detail.intern.status) ? EXITED_LOCK_TOOLTIP : undefined}
+                    placeholder={
+                      isExitedIntern(detail.intern.status)
+                        ? EXITED_LOCK_TOOLTIP
+                        : "Add progress or check-in note..."
+                    }
                     value={noteContent}
                     onChange={(e) => setNoteContent(e.target.value)}
                   />
-                  <button type="submit" className="btn-primary-gradient px-3 py-1.5 text-xs">
+                  <button
+                    type="submit"
+                    disabled={isExitedIntern(detail.intern.status)}
+                    title={isExitedIntern(detail.intern.status) ? EXITED_LOCK_TOOLTIP : undefined}
+                    className="btn-primary-gradient px-3 py-1.5 text-xs"
+                  >
                     Add Note
                   </button>
                 </form>

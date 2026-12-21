@@ -25,6 +25,7 @@ import { Button, PageHeader } from "../../components/ui";
 import { ApiError, api } from "../../lib/api";
 import { useAuth } from "../../lib/auth";
 import { useBatch } from "../../lib/batch";
+import { formatDate } from "../../lib/format";
 import type {
   Intern,
   InternStatus,
@@ -94,19 +95,13 @@ export function InternsPage() {
   const [pasteOpen, setPasteOpen] = useState(false);
   const [batchModalOpen, setBatchModalOpen] = useState(false);
   const [moreMenuOpen, setMoreMenuOpen] = useState(false);
-  const [exitedOpen, setExitedOpen] = useState(() => searchParams.get("view") === "exited");
-  const [exitedInterns, setExitedInterns] = useState<Intern[]>([]);
+  const [viewMode, setViewMode] = useState<"current" | "exited">(() =>
+    searchParams.get("view") === "exited" ? "exited" : "current"
+  );
 
   useEffect(() => {
-    if (searchParams.get("view") === "exited") {
-      setExitedOpen(true);
-      const qs = selectedBatchId !== null ? `?batch_id=${selectedBatchId}` : "";
-      api
-        .get<Intern[]>(`/people/interns/exited${qs}`)
-        .then((rows) => setExitedInterns(rows))
-        .catch(() => setExitedInterns([]));
-    }
-  }, [searchParams, selectedBatchId]);
+    setViewMode(searchParams.get("view") === "exited" ? "exited" : "current");
+  }, [searchParams]);
 
   // Batch creation & editing state
   const [bName, setBName] = useState("");
@@ -147,7 +142,11 @@ export function InternsPage() {
         });
         if (selectedBatchId !== null) params.set("batch_id", String(selectedBatchId));
         if (search.trim()) params.set("search", search.trim());
-        if (filterStatus) params.set("status", filterStatus);
+        if (viewMode === "exited") {
+          params.set("exited_only", "true");
+        } else if (filterStatus) {
+          params.set("status", filterStatus);
+        }
         if (filterMentorId) params.set("mentor_id", filterMentorId);
         const res = await api.get<PaginatedInterns>(`/people/interns/search?${params.toString()}`);
         setPaged(res);
@@ -157,7 +156,7 @@ export function InternsPage() {
         setLoading(false);
       }
     },
-    [page, pageSize, sortBy, sortDir, selectedBatchId, search, filterStatus, filterMentorId]
+    [page, pageSize, sortBy, sortDir, selectedBatchId, search, filterStatus, filterMentorId, viewMode]
   );
 
   useEffect(() => {
@@ -217,24 +216,31 @@ export function InternsPage() {
         subtitle={`${selectedBatch ? selectedBatch.name : "All batches"} · ${paged.total} intern(s)`}
         action={
           <>
-            <Button
-              variant="secondary"
-              size="sm"
-              onClick={async () => {
-                setExitedOpen(true);
-                try {
-                  const qs = selectedBatchId !== null ? `?batch_id=${selectedBatchId}` : "";
-                  const rows = await api.get<Intern[]>(`/people/interns/exited${qs}`);
-                  setExitedInterns(rows);
-                } catch {
-                  setExitedInterns([]);
-                }
-              }}
-            >
-              Exited interns
-            </Button>
+            <div className="inline-flex rounded-lg border border-border-subtle bg-surface p-0.5">
+              {(["current", "exited"] as const).map((mode) => (
+                <button
+                  key={mode}
+                  type="button"
+                  onClick={() => {
+                    setViewMode(mode);
+                    setPage(1);
+                    const next = new URLSearchParams(searchParams);
+                    if (mode === "exited") next.set("view", "exited");
+                    else next.delete("view");
+                    setSearchParams(next, { replace: true });
+                  }}
+                  className={`rounded-md px-3 py-1 text-xs font-semibold capitalize transition ${
+                    viewMode === mode
+                      ? "bg-sapphire text-white shadow-sm"
+                      : "text-ink-muted hover:text-ink"
+                  }`}
+                >
+                  {mode}
+                </button>
+              ))}
+            </div>
 
-            {canViewHierarchy && (
+            {canViewHierarchy && viewMode === "current" && (
               <Button variant="secondary" size="sm" onClick={() => setAllocationModalOpen(true)}>
                 <Shuffle className="h-3.5 w-3.5 text-steel" aria-hidden="true" />
                 Shuffle / Allocation
@@ -457,13 +463,34 @@ export function InternsPage() {
                 />
               ),
             },
-            {
-              key: "mentor",
-              header: "Current Mentor",
-              render: (i) => (
-                <span className="text-xs text-ink">{i.mentor_name || "Unassigned"}</span>
-              ),
-            },
+            ...(viewMode === "exited"
+              ? [
+                  {
+                    key: "exit_date",
+                    header: "Exit Date",
+                    render: (i: Intern) => (
+                      <span className="whitespace-nowrap text-xs text-ink-muted">
+                        {formatDate(i.exit_date)}
+                      </span>
+                    ),
+                  },
+                  {
+                    key: "exit_note",
+                    header: "Reason",
+                    render: (i: Intern) => (
+                      <span className="text-xs text-ink">{i.exit_note || "—"}</span>
+                    ),
+                  },
+                ]
+              : [
+                  {
+                    key: "mentor",
+                    header: "Current Mentor",
+                    render: (i: Intern) => (
+                      <span className="text-xs text-ink">{i.mentor_name || "Unassigned"}</span>
+                    ),
+                  },
+                ]),
             {
               key: "actions",
               header: "Action",
@@ -473,7 +500,7 @@ export function InternsPage() {
                   type="button"
                   onClick={(e) => {
                     e.stopPropagation();
-                    setSelectedInternId(i.id);
+                    navigate(`/interns/${i.id}`, { state: { backgroundLocation: location } });
                   }}
                   className="btn-soft px-2.5 py-1 text-xs"
                 >
@@ -699,64 +726,6 @@ export function InternsPage() {
         onClose={() => setAllocationModalOpen(false)}
         onUpdated={refreshAll}
       />
-
-      <Modal
-        open={exitedOpen}
-        onClose={() => setExitedOpen(false)}
-        title="Exited Interns"
-        subtitle="Resigned and terminated interns (excluded from active metrics, preserved for history)"
-        wide
-      >
-        {exitedInterns.length === 0 ? (
-          <p className="py-6 text-center text-xs text-ink-muted">No exited interns in this view.</p>
-        ) : (
-          <div className="overflow-x-auto rounded-lg border border-border-subtle">
-            <table className="w-full border-collapse text-xs">
-              <thead className="bg-table-head text-left text-[11px] font-semibold uppercase tracking-wider text-table-head-ink">
-                <tr>
-                  <th className="px-3 py-2">Intern</th>
-                  <th className="px-3 py-2">Status</th>
-                  <th className="px-3 py-2">Exit Date</th>
-                  <th className="px-3 py-2">Reason</th>
-                  <th className="px-3 py-2 text-right">Scorecard</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-border-subtle bg-surface">
-                {exitedInterns.map((ei) => (
-                  <tr key={ei.id} className="hover:bg-surface-hover">
-                    <td className="px-3 py-2 font-semibold text-ink">{ei.name}</td>
-                    <td className="px-3 py-2">
-                      <StatusBadge
-                        label={formatInternStatusLabel(ei.status)}
-                        variant={internStatusVariant(ei.status)}
-                        showIcon
-                      />
-                    </td>
-                    <td className="whitespace-nowrap px-3 py-2 text-ink-muted">
-                      {ei.exit_date || "—"}
-                    </td>
-                    <td className="px-3 py-2 text-ink">{ei.exit_note || "—"}</td>
-                    <td className="whitespace-nowrap px-3 py-2 text-right">
-                      <button
-                        type="button"
-                        className="btn-soft px-2.5 py-1 text-xs"
-                        onClick={() => {
-                          setExitedOpen(false);
-                          navigate(`/interns/${ei.id}?tab=scoring`, {
-                            state: { backgroundLocation: location },
-                          });
-                        }}
-                      >
-                        View scorecard
-                      </button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </Modal>
     </div>
   );
 }
