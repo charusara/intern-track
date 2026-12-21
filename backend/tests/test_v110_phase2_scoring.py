@@ -182,3 +182,97 @@ def test_scoring_permission_matrix_and_single_current_row(client, db_session):
         == 200
     )
     assert client.get(f"/scoring/interns/{intern['id']}", headers=auth_headers(m1_jwt)).status_code == 403
+
+
+def test_0011_migration_deduplicates_keeping_latest_score(tmp_path):
+    """Verify migration 0011 keeps only the latest row per (intern, subject/subtopic) and drops phase."""
+    import importlib.util
+    from pathlib import Path
+    from alembic.migration import MigrationContext
+    from alembic.operations import Operations
+    import sqlalchemy as sa
+
+    mig_path = (
+        Path(__file__).resolve().parents[1]
+        / "alembic"
+        / "versions"
+        / "0011_phase2_scoring_slots_no_phase.py"
+    )
+    spec = importlib.util.spec_from_file_location("mig_0011", mig_path)
+    assert spec and spec.loader
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+
+    db_url = f"sqlite:///{tmp_path / 'dup_test.db'}"
+    engine = sa.create_engine(db_url)
+    with engine.begin() as conn:
+        conn.execute(sa.text("CREATE TABLE users (id INTEGER PRIMARY KEY)"))
+        conn.execute(sa.text("INSERT INTO users (id) VALUES (1)"))
+        conn.execute(
+            sa.text(
+                """
+                CREATE TABLE subtopic_scores (
+                    id INTEGER PRIMARY KEY,
+                    intern_id INTEGER NOT NULL,
+                    mentor_id INTEGER NOT NULL,
+                    subtopic_id INTEGER NOT NULL,
+                    score INTEGER NOT NULL,
+                    max_score INTEGER NOT NULL,
+                    phase INTEGER NOT NULL,
+                    assessment_date DATE,
+                    comment TEXT NOT NULL,
+                    scored_at DATETIME NOT NULL
+                )
+                """
+            )
+        )
+        conn.execute(
+            sa.text(
+                """
+                CREATE TABLE subject_scores (
+                    id INTEGER PRIMARY KEY,
+                    intern_id INTEGER NOT NULL,
+                    mentor_id INTEGER NOT NULL,
+                    subject VARCHAR(64) NOT NULL,
+                    score INTEGER NOT NULL,
+                    max_score INTEGER NOT NULL,
+                    phase INTEGER NOT NULL,
+                    assessment_date DATE,
+                    comment TEXT NOT NULL,
+                    scored_at DATETIME NOT NULL
+                )
+                """
+            )
+        )
+        conn.execute(
+            sa.text(
+                """
+                INSERT INTO subtopic_scores (id, intern_id, mentor_id, subtopic_id, score, max_score, phase, comment, scored_at) VALUES
+                (1, 10, 1, 5, 2, 5, 1, 'old', '2026-09-01 10:00:00'),
+                (2, 10, 1, 5, 5, 5, 2, 'new', '2026-10-01 10:00:00')
+                """
+            )
+        )
+        conn.execute(
+            sa.text(
+                """
+                INSERT INTO subject_scores (id, intern_id, mentor_id, subject, score, max_score, phase, comment, scored_at) VALUES
+                (1, 10, 1, 'SQL', 1, 5, 1, 'old', '2026-09-01 10:00:00'),
+                (2, 10, 1, 'SQL', 4, 5, 2, 'new', '2026-10-01 10:00:00')
+                """
+            )
+        )
+
+        ctx = MigrationContext.configure(conn)
+        with Operations.context(ctx):
+            mod.op = Operations(ctx)
+            mod.upgrade()
+
+        subj_rows = conn.execute(sa.text("SELECT id, score, comment FROM subject_scores")).fetchall()
+        subt_rows = conn.execute(sa.text("SELECT id, score, comment FROM subtopic_scores")).fetchall()
+        assert subj_rows == [(2, 4, "new")]
+        assert subt_rows == [(2, 5, "new")]
+        cols = [r[1] for r in conn.execute(sa.text("PRAGMA table_info(subject_scores)")).fetchall()]
+        assert "phase" not in cols
+        assert "saved_by" in cols
+        assert "updated_at" in cols

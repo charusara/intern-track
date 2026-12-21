@@ -432,28 +432,44 @@ export function InternScoringPanel({
           </div>
         </div>
 
-        {activeCriterionSubject && (
+        {activeCriterionSubject && (() => {
+          const subjectItems = summary.subtopic_scores.filter(
+            (st) => st.subject === activeCriterionSubject
+          );
+          const scoredCount = subjectItems.filter(
+            (st) => (subtopicDrafts[st.subtopic_id]?.score ?? null) !== null
+          ).length;
+          const liveVals = subjectItems
+            .map((st) => subtopicDrafts[st.subtopic_id]?.score ?? null)
+            .filter((v): v is number => v !== null);
+          const liveAvg =
+            liveVals.length > 0
+              ? (liveVals.reduce((a, b) => a + b, 0) / liveVals.length).toFixed(2)
+              : "N/A";
+          return (
           <div className="space-y-2 pt-1">
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="text-xs text-ink-muted">
-                {editableSet.has(activeCriterionSubject)
-                  ? `Rate individual ${activeCriterionSubject} criteria (0–5)`
-                  : `${activeCriterionSubject}: ${slotOwners[activeCriterionSubject] || "Read-only"}`}
+                <strong className="text-ink">
+                  {scoredCount} of {subjectItems.length} scored
+                </strong>{" "}
+                · Live avg: <strong className="text-primary-pressed">{liveAvg}</strong>
+                {!editableSet.has(activeCriterionSubject)
+                  ? ` · ${slotOwners[activeCriterionSubject] || "Read-only"}`
+                  : ""}
               </span>
               {editableSet.has(activeCriterionSubject) && isSubtopicDirty && (
                 <button
                   type="button"
                   onClick={() => handleSaveSubtopicsForSubject(activeCriterionSubject)}
-                  className="btn-soft px-2.5 py-1 text-xs"
+                  className="btn-primary-gradient px-3 py-1 text-xs"
                 >
                   Save {activeCriterionSubject} criteria
                 </button>
               )}
             </div>
             <div className="divide-y divide-border-subtle rounded-lg border border-border-subtle">
-              {summary.subtopic_scores
-                .filter((st) => st.subject === activeCriterionSubject)
-                .map((st) => {
+              {subjectItems.map((st) => {
                   const draft = subtopicDrafts[st.subtopic_id] || { score: null, comment: "" };
                   const canEdit = editableSet.has(st.subject);
                   return (
@@ -468,11 +484,17 @@ export function InternScoringPanel({
                           {st.saved_by_name ? ` · Saved by ${st.saved_by_name}` : ""}
                         </div>
                       </div>
-                      <div className="flex items-center gap-1">
+                      <div
+                        className="flex items-center gap-1"
+                        role="radiogroup"
+                        aria-label={`${st.name} score`}
+                      >
                         {SCORE_CHOICES.map((n) => (
                           <button
                             key={n}
                             type="button"
+                            role="radio"
+                            aria-checked={draft.score === n}
                             disabled={!canEdit}
                             onClick={() =>
                               canEdit &&
@@ -493,13 +515,28 @@ export function InternScoringPanel({
                             {n}
                           </button>
                         ))}
+                        {canEdit && draft.score !== null && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setSubtopicDrafts((prev) => ({
+                                ...prev,
+                                [st.subtopic_id]: { ...draft, score: null },
+                              }))
+                            }
+                            className="ml-1 rounded px-1.5 py-0.5 text-[10px] font-medium text-ink-muted hover:bg-surface-hover hover:text-ink"
+                          >
+                            Clear
+                          </button>
+                        )}
                       </div>
                     </div>
                   );
                 })}
             </div>
           </div>
-        )}
+          );
+        })()}
       </div>
     </div>
   );
