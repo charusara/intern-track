@@ -1,3 +1,4 @@
+from datetime import date, datetime, timezone
 import base64
 import email
 from email.message import Message
@@ -11,6 +12,7 @@ import pytest
 from app.adapters.exceptions import ExternalServiceError
 from app.adapters.gmail import GMAIL_MAX_ATTACHMENT_BYTES, GmailAdapter
 from app.config import settings
+from app.domain.dates import format_ist_date, format_ist_datetime
 from app.models.curriculum import LearningWeek
 from app.services.curriculum_extractor import import_training_workbook
 from app.services.learning_plan_service import (
@@ -107,35 +109,55 @@ def test_cumulative_xlsx_formatting_hyperlinks_and_empty_week_skip(
     assert "active.learner@example.com" in eligible_emails
     assert "upcoming.learner@example.com" not in eligible_emails
 
-    # Week 1 attachment uses the exact same filename and includes ONLY Week 1 content (not Week 2)
+    # Week 1 attachment uses the exact same filename and includes ONLY Pre-Induction (Week 1)
     f1, b1, m1 = build_cumulative_attachment_file(db_session, week_number=1)
     assert f1 == "Learning_Material.xlsx"
     assert m1 == "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
     wb1 = load_workbook(BytesIO(b1))
-    ws1 = wb1["Learning Material"]
+    assert wb1.sheetnames == ["Pre-Induction"]
+    ws1 = wb1["Pre-Induction"]
     text1 = "\n".join(str(cell.value) for row in ws1.iter_rows() for cell in row if cell.value)
     assert "Week 1:" in text1
     assert "Week 2:" not in text1
     wb1.close()
 
-    # Cumulative workbook through Week 2 uses the SAME filename and contains Week 1 & Week 2 with live hyperlinks + styling
+    # Cumulative workbook through Week 2 splits Week 1 (Pre-Induction) and SQL (Week 2) into separate tabs
     filename, xlsx_bytes, mime = build_cumulative_attachment_file(db_session, week_number=2)
     assert filename == "Learning_Material.xlsx"
     assert mime == "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 
     wb = load_workbook(BytesIO(xlsx_bytes))
-    ws = wb["Learning Material"]
-    assert ws.freeze_panes == "A2"
-    all_values = [cell.value for row in ws.iter_rows() for cell in row if cell.value]
-    merged_text = "\n".join(str(v) for v in all_values)
-    assert "Week 1:" in merged_text
-    assert "Week 2:" in merged_text
+    assert wb.sheetnames == ["Pre-Induction", "SQL"]
+    ws_pre = wb["Pre-Induction"]
+    ws_sql = wb["SQL"]
+    assert ws_pre.freeze_panes == "A2"
+    assert ws_sql.freeze_panes == "A2"
+    pre_text = "\n".join(str(cell.value) for row in ws_pre.iter_rows() for cell in row if cell.value)
+    sql_text = "\n".join(str(cell.value) for row in ws_sql.iter_rows() for cell in row if cell.value)
+    assert "Week 1:" in pre_text
+    assert "Week 2:" not in pre_text
+    assert "Week 2:" in sql_text
+    assert "Week 1:" not in sql_text
+    assert "Week 3:" not in sql_text
     assert any(
         cell.hyperlink is not None and cell.hyperlink.target
-        for row in ws.iter_rows()
+        for sheet_ws in (ws_pre, ws_sql)
+        for row in sheet_ws.iter_rows()
         for cell in row
     )
     wb.close()
+
+    # Week 6 adds Python sheet alongside Pre-Induction & SQL; Week 10 adds Data Fundamentals
+    _f6, b6, _m6 = build_cumulative_attachment_file(db_session, week_number=6)
+    wb6 = load_workbook(BytesIO(b6))
+    assert wb6.sheetnames == ["Pre-Induction", "SQL", "Python"]
+    py_text = "\n".join(str(cell.value) for row in wb6["Python"].iter_rows() for cell in row if cell.value)
+    assert "Week 6:" in py_text
+    assert "Week 7:" not in py_text
+    wb6.close()
+
+    prev2 = client.get("/learning-plan/weeks/2/attachment/preview", headers=h).json()
+    assert [s["sheet_name"] for s in prev2["sheets"]] == ["Pre-Induction", "SQL"]
 
     # Empty Week 5: insert week shell without topics -> preview reports skip, dispatch marks skipped
     wk5 = LearningWeek(
@@ -220,7 +242,7 @@ def test_gmail_mime_multipart_html_links_25mb_guard_and_unconfigured_failure(
     assert len(xlsx_parts) == 1
     assert xlsx_parts[0].get_content_type() == "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
     parsed_wb = load_workbook(BytesIO(xlsx_parts[0].get_payload(decode=True)))
-    assert "Learning Material" in parsed_wb.sheetnames
+    assert "Pre-Induction" in parsed_wb.sheetnames
     parsed_wb.close()
 
     # 2. Enforce Gmail 25 MB limit cleanly
@@ -304,3 +326,10 @@ def test_gmail_mime_multipart_html_links_25mb_guard_and_unconfigured_failure(
     assert sent_sched.json()["status"] == "sent"
     dup = client.post(f"/learning-plan/emails/schedules/{sid}/send-now", headers=h)
     assert dup.status_code == 409
+
+
+def test_ist_slash_date_formatting() -> None:
+    assert format_ist_date(date(2026, 10, 29)) == "29/10/26"
+    assert format_ist_date(None) == "—"
+    assert format_ist_datetime(datetime(2026, 10, 29, 4, 0, tzinfo=timezone.utc)) == "29/10/26, 9:30 am"
+    assert format_ist_datetime(None) == "—"

@@ -34,7 +34,7 @@ export function formatPercent(value: number | null | undefined, digits = 1): str
   return `${Number(value.toFixed(digits))}%`;
 }
 
-/** Format ISO date or date string in Asia/Kolkata as "29 Oct 2026". */
+/** Format ISO date or date string in Asia/Kolkata as "dd/mm/yy" (e.g. "29/10/26"). */
 export function formatDate(value: string | null | undefined): string {
   if (!value) return "—";
   const d = value.length === 10 && /^\d{4}-\d{2}-\d{2}$/.test(value)
@@ -43,22 +43,22 @@ export function formatDate(value: string | null | undefined): string {
   if (Number.isNaN(d.getTime())) return value;
   return new Intl.DateTimeFormat("en-GB", {
     timeZone: "Asia/Kolkata",
-    day: "numeric",
-    month: "short",
-    year: "numeric",
+    day: "2-digit",
+    month: "2-digit",
+    year: "2-digit",
   }).format(d);
 }
 
-/** Format ISO timestamp in Asia/Kolkata as "29 Oct 2026, 9:30 am". */
+/** Format ISO timestamp in Asia/Kolkata as "dd/mm/yy, 9:30 am". */
 export function formatDateTime(value: string | null | undefined): string {
   if (!value) return "—";
   const d = new Date(value);
   if (Number.isNaN(d.getTime())) return value;
   const datePart = new Intl.DateTimeFormat("en-GB", {
     timeZone: "Asia/Kolkata",
-    day: "numeric",
-    month: "short",
-    year: "numeric",
+    day: "2-digit",
+    month: "2-digit",
+    year: "2-digit",
   }).format(d);
   const timePart = new Intl.DateTimeFormat("en-US", {
     timeZone: "Asia/Kolkata",

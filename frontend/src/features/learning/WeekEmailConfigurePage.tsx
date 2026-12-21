@@ -202,7 +202,8 @@ export function WeekEmailConfigurePanel({
   const [recipientsOpen, setRecipientsOpen] = useState(false);
   const [previewModalOpen, setPreviewModalOpen] = useState(false);
   const [excelModalOpen, setExcelModalOpen] = useState(false);
-  const [topicsExpanded, setTopicsExpanded] = useState(false);
+  const [attachmentSheetIndex, setAttachmentSheetIndex] = useState(0);
+  const [topicsModalOpen, setTopicsModalOpen] = useState(false);
 
   const [eligibleInterns, setEligibleInterns] = useState<
     { id: number; name: string; email: string; batch_id: number | null; batch_name: string | null }[]
@@ -669,6 +670,18 @@ export function WeekEmailConfigurePanel({
             ) : (
               renderEmailStatusBadge("not_scheduled")
             )}
+            {weekDetail.topics.length > 0 ? (
+              <button
+                type="button"
+                className="btn-secondary !h-control-sm !px-3"
+                onClick={() => setTopicsModalOpen(true)}
+              >
+                <BookOpen className="h-3.5 w-3.5" />
+                View topic details ({weekDetail.topics.length})
+              </button>
+            ) : (
+              <StatusBadge label="No topics mapped" variant="warning" />
+            )}
             {defaultGenerated && (
               <button
                 type="button"
@@ -985,72 +998,12 @@ export function WeekEmailConfigurePanel({
             />
           </div>
 
-          {/* 3. COMPACT 1-LINE MODULE HEADING (never squeezes the Email Body box) */}
-          <div className="border-b border-border-subtle bg-surface-subtle/60 px-4 py-2 text-xs">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex min-w-0 items-center gap-2">
-                <BookOpen className="h-3.5 w-3.5 shrink-0 text-sapphire" />
-                <span className="truncate font-semibold text-sapphire">
-                  Week {weekDetail.week_number}: {weekDetail.title}
-                </span>
-                {weekDetail.topics.length === 0 ? (
-                  <span className="shrink-0 text-amber-ink">(No topics mapped)</span>
-                ) : (
-                  <Chip kind="count">{weekDetail.topics.length}</Chip>
-                )}
-              </div>
-              {weekDetail.topics.length > 0 && (
-                <button
-                  type="button"
-                  className="shrink-0 text-[11px] font-medium text-link hover:underline"
-                  onClick={() => setTopicsExpanded((prev) => !prev)}
-                >
-                  {topicsExpanded ? "Hide topic details" : "View topic details"}
-                </button>
-              )}
-            </div>
-
-            {topicsExpanded && weekDetail.topics.length > 0 && (
-              <div className="mt-2 divide-y divide-border-subtle rounded-lg border border-border-subtle bg-surface">
-                {weekDetail.topics.map((t) => (
-                  <div key={t.id} className="space-y-1 p-2.5">
-                    <div className="flex items-center justify-between gap-2">
-                      <strong className="text-ink">{t.topic_name}</strong>
-                      <Chip>{t.technology}</Chip>
-                    </div>
-                    {t.subtopics_text && (
-                      <p className="whitespace-pre-line text-[11px] text-ink-muted">
-                        {t.subtopics_text}
-                      </p>
-                    )}
-                    {t.resources.length > 0 && (
-                      <div className="flex flex-wrap gap-1.5 pt-0.5">
-                        {t.resources.map((res) => (
-                          <a
-                            key={res.id}
-                            href={res.url}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="inline-flex items-center gap-1 rounded border border-ice-border bg-ice px-2 py-0.5 text-[11px] text-link hover:underline"
-                          >
-                            <ExternalLink className="h-3 w-3 shrink-0" />
-                            {res.title || extractDomain(res.url)}
-                          </a>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-
-          {/* 4. EMAIL BODY EDITOR — Spacious writing box while keeping the footer visible */}
+          {/* 3. EMAIL BODY EDITOR — Distraction-free writing box directly under Subject */}
           <div className="p-4">
             <textarea
               aria-label="Email body"
-              rows={12}
-              className="field-input min-h-64 sm:min-h-72 w-full resize-y font-sans text-xs leading-relaxed"
+              rows={13}
+              className="field-input min-h-72 sm:min-h-80 w-full resize-y font-sans text-xs leading-relaxed"
               placeholder="Write or refine this week's email..."
               value={emailBody}
               onChange={(e) => setEmailBody(e.target.value)}
@@ -1074,14 +1027,19 @@ export function WeekEmailConfigurePanel({
                   {attachmentPreview?.filename || "Learning_Material.xlsx"}
                 </span>
                 <span className="text-[11px] text-ink-muted">
-                  Weeks 1–{weekDetail.week_number}
+                  {attachmentPreview?.sheets && attachmentPreview.sheets.length > 0
+                    ? attachmentPreview.sheets.map((s) => s.sheet_name).join(" · ")
+                    : `Weeks 1–${weekDetail.week_number}`}
                   {attachmentPreview ? ` · ${formatFileSize(attachmentPreview.estimated_size)}` : ""}
                 </span>
               </label>
               <button
                 type="button"
                 className="btn-soft !h-control-sm !px-2.5"
-                onClick={() => setExcelModalOpen(true)}
+                onClick={() => {
+                  setAttachmentSheetIndex(0);
+                  setExcelModalOpen(true);
+                }}
               >
                 <Eye className="h-3.5 w-3.5" /> View Excel Sheet
               </button>
@@ -1278,7 +1236,7 @@ export function WeekEmailConfigurePanel({
         </div>
       </Modal>
 
-      {/* ON-DEMAND POPUP 2: Cumulative Excel Attachment Rows */}
+      {/* ON-DEMAND POPUP 2: Cumulative Excel Attachment Sheets */}
       <Modal
         open={excelModalOpen}
         title={attachmentPreview?.filename || "Learning_Material.xlsx"}
@@ -1286,63 +1244,186 @@ export function WeekEmailConfigurePanel({
         wide
         onClose={() => setExcelModalOpen(false)}
       >
-        <div className="space-y-3 text-xs">
-          {!attachmentPreview || attachmentPreview.included_weeks.length === 0 ? (
-            <p className="py-8 text-center text-ink-muted">
-              No curriculum rows available in this cumulative attachment yet.
-            </p>
-          ) : (
-            <div className="scroll-thin max-h-96 overflow-auto rounded-lg border border-border-subtle">
-              <table className="min-w-full border-collapse text-left text-xs">
-                <thead className="sticky top-0 bg-midnight text-white">
-                  <tr>
-                    <th className="px-3 py-2 font-semibold">Technology</th>
-                    <th className="px-3 py-2 font-semibold">Topic</th>
-                    <th className="px-3 py-2 font-semibold">Sub-Topics</th>
-                    <th className="px-3 py-2 font-semibold">Resource Links</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {attachmentPreview.included_weeks.map((sec) => (
-                    <React.Fragment key={sec.week_number}>
-                      <tr className="bg-ice font-semibold text-midnight">
-                        <td colSpan={4} className="border-y border-border-subtle px-3 py-1.5">
-                          Week {sec.week_number}: {sec.title}
-                          {sec.date_range ? ` (${sec.date_range})` : ""}
-                        </td>
-                      </tr>
-                      {sec.topics.map((tp, idx) => (
-                        <tr
-                          key={`${sec.week_number}-${idx}`}
-                          className="odd:bg-surface even:bg-surface-subtle align-top"
+        {(() => {
+          const sheetTabs =
+            attachmentPreview?.sheets && attachmentPreview.sheets.length > 0
+              ? attachmentPreview.sheets
+              : attachmentPreview && attachmentPreview.included_weeks.length > 0
+              ? [
+                  {
+                    sheet_name: "Pre-Induction",
+                    row_count: attachmentPreview.included_weeks.reduce(
+                      (sum, w) => sum + w.topics.length,
+                      0
+                    ),
+                    week_sections: attachmentPreview.included_weeks,
+                  },
+                ]
+              : [];
+          const activeTab = sheetTabs[attachmentSheetIndex] ?? sheetTabs[0];
+
+          return (
+            <div className="space-y-3 text-xs">
+              {!activeTab ? (
+                <p className="py-8 text-center text-ink-muted">
+                  No curriculum rows available in this cumulative attachment yet.
+                </p>
+              ) : (
+                <>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {sheetTabs.map((sh, idx) => {
+                      const active = idx === (sheetTabs[attachmentSheetIndex] ? attachmentSheetIndex : 0);
+                      return (
+                        <button
+                          key={sh.sheet_name}
+                          type="button"
+                          onClick={() => setAttachmentSheetIndex(idx)}
+                          className={`inline-flex h-control-sm items-center gap-1.5 rounded-lg border px-3 text-xs font-medium transition ${
+                            active
+                              ? "border-sapphire bg-ice font-semibold text-sapphire"
+                              : "border-border-subtle bg-surface text-ink-muted hover:bg-surface-subtle hover:text-ink"
+                          }`}
                         >
-                          <td className="px-3 py-1.5 font-medium whitespace-nowrap">{tp.technology}</td>
-                          <td className="px-3 py-1.5 font-semibold">{tp.topic_name}</td>
-                          <td className="px-3 py-1.5 text-ink-muted">{tp.subtopics_text || "—"}</td>
-                          <td className="px-3 py-1.5">
-                            {tp.links.length > 0
-                              ? tp.links.map((url) => (
-                                  <a
-                                    key={url}
-                                    href={url}
-                                    target="_blank"
-                                    rel="noreferrer"
-                                    className="block text-link hover:underline break-all"
-                                  >
-                                    {url}
-                                  </a>
-                                ))
-                              : "—"}
-                          </td>
+                          <span>{sh.sheet_name}</span>
+                          <span className="text-[11px] opacity-75">({sh.row_count})</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <div className="scroll-thin max-h-96 overflow-auto rounded-lg border border-border-subtle">
+                    <table className="min-w-full border-collapse text-left text-xs">
+                      <thead className="sticky top-0 bg-midnight text-white">
+                        <tr>
+                          <th className="px-3 py-2 font-semibold">Technology</th>
+                          <th className="px-3 py-2 font-semibold">Topic</th>
+                          <th className="px-3 py-2 font-semibold">Sub-Topics</th>
+                          <th className="px-3 py-2 font-semibold">Resource Links</th>
                         </tr>
-                      ))}
-                    </React.Fragment>
-                  ))}
-                </tbody>
-              </table>
+                      </thead>
+                      <tbody>
+                        {activeTab.week_sections.map((sec) => (
+                          <React.Fragment key={`${activeTab.sheet_name}-${sec.week_number}`}>
+                            <tr className="bg-ice font-semibold text-midnight">
+                              <td colSpan={4} className="border-y border-border-subtle px-3 py-1.5">
+                                Week {sec.week_number}: {sec.title}
+                                {sec.date_range ? ` (${sec.date_range})` : ""}
+                              </td>
+                            </tr>
+                            {sec.topics.map((tp, idx) => (
+                              <tr
+                                key={`${sec.week_number}-${idx}`}
+                                className="odd:bg-surface even:bg-surface-subtle align-top"
+                              >
+                                <td className="px-3 py-1.5 font-medium whitespace-nowrap">
+                                  {tp.technology}
+                                </td>
+                                <td className="px-3 py-1.5 font-semibold">{tp.topic_name}</td>
+                                <td className="px-3 py-1.5 text-ink-muted">{tp.subtopics_text || "—"}</td>
+                                <td className="px-3 py-1.5">
+                                  {tp.links.length > 0
+                                    ? tp.links.map((url) => (
+                                        <a
+                                          key={url}
+                                          href={url}
+                                          target="_blank"
+                                          rel="noreferrer"
+                                          className="block text-link hover:underline break-all"
+                                        >
+                                          {url}
+                                        </a>
+                                      ))
+                                    : "—"}
+                                </td>
+                              </tr>
+                            ))}
+                          </React.Fragment>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </>
+              )}
             </div>
-          )}
-        </div>
+          );
+        })()}
+      </Modal>
+
+      {/* ON-DEMAND POPUP 3: Week Topic Details Popup */}
+      <Modal
+        open={topicsModalOpen}
+        title={
+          weekDetail
+            ? `Week ${weekDetail.week_number}: ${weekDetail.title}`
+            : `Week ${weekNum} Topics`
+        }
+        subtitle={
+          weekDetail
+            ? `${
+                weekDetail.week_start_date ? `Starts ${formatDate(weekDetail.week_start_date)} · ` : ""
+              }${weekDetail.topics.length} topic(s) covered`
+            : undefined
+        }
+        wide
+        onClose={() => setTopicsModalOpen(false)}
+      >
+        {!weekDetail || weekDetail.topics.length === 0 ? (
+          <p className="py-8 text-center text-xs text-ink-muted">
+            No curriculum topics mapped for Week {weekNum}.
+          </p>
+        ) : (
+          <div className="scroll-thin max-h-96 overflow-auto rounded-lg border border-border-subtle text-xs">
+            <table className="min-w-full border-collapse text-left text-xs">
+              <thead className="sticky top-0 bg-table-head text-[11px] font-semibold uppercase tracking-wider text-table-head-ink">
+                <tr>
+                  <th className="px-3 py-2">Technology</th>
+                  <th className="px-3 py-2">Topic</th>
+                  <th className="px-3 py-2">Sub-Topics &amp; Comments</th>
+                  <th className="px-3 py-2">Reference Links</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-border-subtle bg-surface">
+                {weekDetail.topics.map((t) => (
+                  <tr key={t.id} className="align-top odd:bg-surface even:bg-surface-subtle/50">
+                    <td className="px-3 py-2 whitespace-nowrap">
+                      <Chip>{t.technology}</Chip>
+                    </td>
+                    <td className="px-3 py-2 font-semibold text-ink">{t.topic_name}</td>
+                    <td className="px-3 py-2 text-ink-muted">
+                      {t.subtopics_text && (
+                        <div className="whitespace-pre-line">{t.subtopics_text}</div>
+                      )}
+                      {t.comments && (
+                        <div className="mt-1 font-medium text-sapphire">{t.comments}</div>
+                      )}
+                      {!t.subtopics_text && !t.comments && "—"}
+                    </td>
+                    <td className="px-3 py-2">
+                      {t.resources.length > 0 ? (
+                        <div className="flex flex-col gap-1">
+                          {t.resources.map((res) => (
+                            <a
+                              key={res.id}
+                              href={res.url}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="inline-flex items-center gap-1 text-link hover:underline break-all"
+                            >
+                              <ExternalLink className="h-3 w-3 shrink-0" />
+                              <span>{res.title || extractDomain(res.url)}</span>
+                            </a>
+                          ))}
+                        </div>
+                      ) : (
+                        <span className="text-ink-muted">—</span>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
       </Modal>
     </div>
   );

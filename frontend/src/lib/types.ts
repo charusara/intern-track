@@ -361,6 +361,12 @@ export interface CumulativeAttachmentWeek {
   }[];
 }
 
+export interface CumulativeAttachmentSheet {
+  sheet_name: string;
+  row_count: number;
+  week_sections: CumulativeAttachmentWeek[];
+}
+
 export interface CumulativeAttachmentPreview {
   filename: string;
   mime_type: string;
@@ -369,6 +375,7 @@ export interface CumulativeAttachmentPreview {
   has_content: boolean;
   skip_reason: string | null;
   included_weeks: CumulativeAttachmentWeek[];
+  sheets?: CumulativeAttachmentSheet[];
 }
 
 export interface LearningTopic {

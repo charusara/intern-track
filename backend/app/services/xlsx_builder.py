@@ -120,127 +120,227 @@ def build_xlsx_bytes(sheets: list[tuple[str, list[list[str]]]]) -> bytes:
     return buf.getvalue()
 
 
-def build_cumulative_learning_xlsx_bytes(*, week_sections: list[dict]) -> bytes:
-    """Build a styled cumulative Learning_Material.xlsx workbook with live hyperlinks.
+CUMULATIVE_SHEET_ORDER: tuple[str, ...] = (
+    "Pre-Induction",
+    "SQL",
+    "Python",
+    "Data Fundamentals",
+    "Excel",
+    "Power BI",
+    "Soft Skills",
+    "Additional Topics",
+)
 
-    `week_sections` contains weeks `1..N` that have topics, each with:
-    `week_number`, `title`, `date_range`, and `topics` (`technology`, `topic_name`,
-    `subtopics_text`, `comments`, `links`).
-    """
+
+def classify_learning_sheet(
+    *,
+    week_number: int,
+    technology: str,
+    source_sheet: str = "",
+) -> str:
+    """Route a week topic into its cumulative worksheet tab (`Pre-Induction`, `SQL`, `Python`, `Data Fundamentals`, ...)."""
+    tech = (technology or "").strip().lower()
+    src = (source_sheet or "").strip().lower()
+
+    if week_number == 1:
+        return "Pre-Induction"
+    if "sql" in tech:
+        return "SQL"
+    if "python" in tech:
+        return "Python"
+    if "fundamental" in tech or "fundamentatls" in tech or "warehouse" in tech or "fundamental" in src:
+        return "Data Fundamentals"
+    if "excel" in tech:
+        return "Excel"
+    if "power bi" in tech or "powerbi" in tech:
+        return "Power BI"
+    if "soft" in tech:
+        return "Soft Skills"
+    if src.startswith("pre-induction") or src == "pre_induction":
+        return "Pre-Induction"
+    return "Additional Topics"
+
+
+def group_sections_by_sheet(week_sections: list[dict]) -> list[dict]:
+    """Group cumulative week sections into ordered sheets (`Pre-Induction`, `SQL`, `Python`, `Data Fundamentals`, ...)."""
+    buckets: dict[str, list[dict]] = {}
+    for sec in week_sections:
+        wk_num = int(sec["week_number"])
+        per_sheet_topics: dict[str, list[dict]] = {}
+        for tp in sec.get("topics") or []:
+            sname = classify_learning_sheet(
+                week_number=wk_num,
+                technology=str(tp.get("technology") or ""),
+                source_sheet=str(tp.get("source_sheet") or ""),
+            )
+            per_sheet_topics.setdefault(sname, []).append(tp)
+
+        for sname, tp_list in per_sheet_topics.items():
+            buckets.setdefault(sname, []).append(
+                {
+                    "week_number": wk_num,
+                    "title": sec.get("title") or f"Week {wk_num}",
+                    "date_range": sec.get("date_range") or "",
+                    "topics": tp_list,
+                }
+            )
+
+    grouped: list[dict] = []
+    for sname in CUMULATIVE_SHEET_ORDER:
+        secs = buckets.get(sname)
+        if not secs:
+            continue
+        grouped.append(
+            {
+                "sheet_name": sname,
+                "row_count": sum(len(s["topics"]) for s in secs),
+                "week_sections": secs,
+            }
+        )
+    return grouped
+
+
+def _populate_cumulative_sheet(
+    ws,
+    *,
+    sheet_week_sections: list[dict],
+    styles: dict,
+) -> None:
+    """Populate a single worksheet with headers, frozen top row, week banners, and hyperlink rows."""
+    ws.views.sheetView[0].showGridLines = True
     max_links = max(
-        (len(t.get("links") or []) for s in week_sections for t in s.get("topics") or []),
+        (len(t.get("links") or []) for s in sheet_week_sections for t in s.get("topics") or []),
         default=1,
     )
     max_links = max(1, max_links)
 
-    wb = Workbook()
-    try:
-        ws = wb.active
-        ws.title = "Learning Material"
-        ws.views.sheetView[0].showGridLines = True
+    link_headers = [f"Resource Link {idx}" for idx in range(1, max_links + 1)]
+    headers = ["Week", "Technology", "Topic", "Sub-Topics", *link_headers, "Notes"]
+    total_cols = len(headers)
 
-        link_headers = [f"Resource Link {idx}" for idx in range(1, max_links + 1)]
-        headers = ["Week", "Technology", "Topic", "Sub-Topics", *link_headers, "Notes"]
-        total_cols = len(headers)
+    ws.append(headers)
+    ws.row_dimensions[1].height = 24
+    for c_idx in range(1, total_cols + 1):
+        c = ws.cell(row=1, column=c_idx)
+        c.fill = styles["header_fill"]
+        c.font = styles["header_font"]
+        c.alignment = Alignment(horizontal="left", vertical="center", wrap_text=True)
+        c.border = styles["cell_border"]
 
-        header_fill = PatternFill(start_color="0B1F3F", end_color="0B1F3F", fill_type="solid")
-        header_font = Font(name="Calibri", size=10, bold=True, color="FFFFFF")
-        section_fill = PatternFill(start_color="E8EEF7", end_color="E8EEF7", fill_type="solid")
-        section_font = Font(name="Calibri", size=10, bold=True, color="0B1F3F")
-        body_font = Font(name="Calibri", size=10, color="0F1E36")
-        link_font = Font(name="Calibri", size=10, color="2B5797", underline="single")
-        thin_side = Side(style="thin", color="D5E3E6")
-        cell_border = Border(left=thin_side, right=thin_side, top=thin_side, bottom=thin_side)
+    ws.freeze_panes = "A2"
 
-        ws.append(headers)
-        ws.row_dimensions[1].height = 24
+    row_cursor = 2
+    for sec in sheet_week_sections:
+        topics = sec.get("topics") or []
+        if not topics:
+            continue
+        wk_num = sec["week_number"]
+        wk_title = sec.get("title") or f"Week {wk_num}"
+        date_range = (sec.get("date_range") or "").strip()
+        heading_text = (
+            f"Week {wk_num}: {wk_title}, {date_range}"
+            if date_range
+            else f"Week {wk_num}: {wk_title}"
+        )
+        ws.merge_cells(
+            start_row=row_cursor,
+            start_column=1,
+            end_row=row_cursor,
+            end_column=total_cols,
+        )
         for c_idx in range(1, total_cols + 1):
-            c = ws.cell(row=1, column=c_idx)
-            c.fill = header_fill
-            c.font = header_font
+            c = ws.cell(row=row_cursor, column=c_idx)
+            c.fill = styles["section_fill"]
+            c.font = styles["section_font"]
             c.alignment = Alignment(horizontal="left", vertical="center", wrap_text=True)
-            c.border = cell_border
+            c.border = styles["cell_border"]
+        ws.cell(row=row_cursor, column=1, value=heading_text)
+        ws.row_dimensions[row_cursor].height = 22
+        row_cursor += 1
 
-        ws.freeze_panes = "A2"
+        for tp in topics:
+            links = list(tp.get("links") or [])
+            tech = tp.get("technology") or "General"
+            tname = tp.get("topic_name") or ""
+            subtopics = tp.get("subtopics_text") or ""
+            comments = tp.get("comments") or ""
+            row_values: list[str] = [
+                f"Week {wk_num}",
+                tech,
+                tname,
+                subtopics,
+                *[links[idx] if idx < len(links) else "" for idx in range(max_links)],
+                comments,
+            ]
+            max_wrapped_lines = 1
+            for c_idx, val in enumerate(row_values, start=1):
+                cell = ws.cell(row=row_cursor, column=c_idx, value=val)
+                cell.alignment = Alignment(horizontal="left", vertical="top", wrap_text=True)
+                cell.border = styles["cell_border"]
+                is_link_col = 5 <= c_idx < 5 + max_links
+                if is_link_col and val and val.startswith(("http://", "https://")):
+                    cell.hyperlink = val
+                    cell.font = styles["link_font"]
+                else:
+                    cell.font = styles["body_font"]
+                col_width = (
+                    11
+                    if c_idx == 1
+                    else (
+                        18
+                        if c_idx == 2
+                        else (28 if c_idx == 3 else (40 if c_idx == 4 else (38 if is_link_col else 26)))
+                    )
+                )
+                if val:
+                    est_lines = sum(
+                        max(1, ceil(len(ln) / max(10, col_width - 4)))
+                        for ln in str(val).splitlines()
+                    )
+                    max_wrapped_lines = max(max_wrapped_lines, est_lines)
 
-        row_cursor = 2
-        for sec in week_sections:
-            topics = sec.get("topics") or []
-            if not topics:
-                continue
-            wk_num = sec["week_number"]
-            wk_title = sec.get("title") or f"Week {wk_num}"
-            date_range = (sec.get("date_range") or "").strip()
-            heading_text = (
-                f"Week {wk_num}: {wk_title}, {date_range}"
-                if date_range
-                else f"Week {wk_num}: {wk_title}"
-            )
-            ws.merge_cells(
-                start_row=row_cursor,
-                start_column=1,
-                end_row=row_cursor,
-                end_column=total_cols,
-            )
-            for c_idx in range(1, total_cols + 1):
-                c = ws.cell(row=row_cursor, column=c_idx)
-                c.fill = section_fill
-                c.font = section_font
-                c.alignment = Alignment(horizontal="left", vertical="center", wrap_text=True)
-                c.border = cell_border
-            ws.cell(row=row_cursor, column=1, value=heading_text)
-            ws.row_dimensions[row_cursor].height = 22
+            ws.row_dimensions[row_cursor].height = max(20, min(140, max_wrapped_lines * 14 + 6))
             row_cursor += 1
 
-            for tp in topics:
-                links = list(tp.get("links") or [])
-                tech = tp.get("technology") or "General"
-                tname = tp.get("topic_name") or ""
-                subtopics = tp.get("subtopics_text") or ""
-                comments = tp.get("comments") or ""
-                row_values: list[str] = [
-                    f"Week {wk_num}",
-                    tech,
-                    tname,
-                    subtopics,
-                    *[links[idx] if idx < len(links) else "" for idx in range(max_links)],
-                    comments,
-                ]
-                max_wrapped_lines = 1
-                for c_idx, val in enumerate(row_values, start=1):
-                    cell = ws.cell(row=row_cursor, column=c_idx, value=val)
-                    cell.alignment = Alignment(horizontal="left", vertical="top", wrap_text=True)
-                    cell.border = cell_border
-                    is_link_col = 5 <= c_idx < 5 + max_links
-                    if is_link_col and val and val.startswith(("http://", "https://")):
-                        cell.hyperlink = val
-                        cell.font = link_font
-                    else:
-                        cell.font = body_font
-                    col_width = (
-                        11
-                        if c_idx == 1
-                        else (
-                            18
-                            if c_idx == 2
-                            else (28 if c_idx == 3 else (40 if c_idx == 4 else (38 if is_link_col else 26)))
-                        )
-                    )
-                    if val:
-                        est_lines = sum(max(1, ceil(len(ln) / max(10, col_width - 4))) for ln in str(val).splitlines())
-                        max_wrapped_lines = max(max_wrapped_lines, est_lines)
+    ws.column_dimensions["A"].width = 11
+    ws.column_dimensions["B"].width = 18
+    ws.column_dimensions["C"].width = 28
+    ws.column_dimensions["D"].width = 40
+    for idx in range(max_links):
+        ws.column_dimensions[get_column_letter(5 + idx)].width = 38
+    ws.column_dimensions[get_column_letter(total_cols)].width = 26
 
-                ws.row_dimensions[row_cursor].height = max(20, min(140, max_wrapped_lines * 14 + 6))
-                row_cursor += 1
 
-        # Set readable widths across all columns
-        ws.column_dimensions["A"].width = 11
-        ws.column_dimensions["B"].width = 18
-        ws.column_dimensions["C"].width = 28
-        ws.column_dimensions["D"].width = 40
-        for idx in range(max_links):
-            ws.column_dimensions[get_column_letter(5 + idx)].width = 38
-        ws.column_dimensions[get_column_letter(total_cols)].width = 26
+def build_cumulative_learning_xlsx_bytes(*, week_sections: list[dict]) -> bytes:
+    """Build a multi-sheet styled cumulative Learning_Material.xlsx (`Pre-Induction`, `SQL`, `Python`, ...)."""
+    sheet_groups = group_sections_by_sheet(week_sections)
+
+    wb = Workbook()
+    try:
+        thin_side = Side(style="thin", color="D5E3E6")
+        styles = {
+            "header_fill": PatternFill(start_color="0B1F3F", end_color="0B1F3F", fill_type="solid"),
+            "header_font": Font(name="Calibri", size=10, bold=True, color="FFFFFF"),
+            "section_fill": PatternFill(start_color="E8EEF7", end_color="E8EEF7", fill_type="solid"),
+            "section_font": Font(name="Calibri", size=10, bold=True, color="0B1F3F"),
+            "body_font": Font(name="Calibri", size=10, color="0F1E36"),
+            "link_font": Font(name="Calibri", size=10, color="2B5797", underline="single"),
+            "cell_border": Border(left=thin_side, right=thin_side, top=thin_side, bottom=thin_side),
+        }
+
+        if not sheet_groups:
+            ws = wb.active
+            ws.title = "Pre-Induction"
+            _populate_cumulative_sheet(ws, sheet_week_sections=[], styles=styles)
+        else:
+            for idx, grp in enumerate(sheet_groups):
+                ws = wb.active if idx == 0 else wb.create_sheet()
+                ws.title = grp["sheet_name"][:31]
+                _populate_cumulative_sheet(
+                    ws,
+                    sheet_week_sections=grp["week_sections"],
+                    styles=styles,
+                )
 
         buf = BytesIO()
         wb.save(buf)

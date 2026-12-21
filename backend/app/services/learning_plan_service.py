@@ -43,6 +43,7 @@ from app.services.xlsx_builder import (
     build_cumulative_learning_xlsx_bytes,
     build_grid_xlsx_bytes,
     build_xlsx_bytes,
+    group_sections_by_sheet,
     parse_workbook_to_grid,
 )
 
@@ -853,6 +854,7 @@ def build_cumulative_attachment_data(
             topic_rows.append(
                 {
                     "technology": t.technology,
+                    "source_sheet": t.source_sheet,
                     "topic_name": t.topic_name,
                     "subtopics_text": t.subtopics_text,
                     "comments": t.comments,
@@ -869,6 +871,7 @@ def build_cumulative_attachment_data(
         )
 
     filename = get_learning_attachment_filename()
+    sheet_groups = group_sections_by_sheet(sections)
     xlsx_bytes = build_cumulative_learning_xlsx_bytes(week_sections=sections)
     preview = {
         "filename": filename,
@@ -878,6 +881,7 @@ def build_cumulative_attachment_data(
         "has_content": target_has_content,
         "skip_reason": None if target_has_content else "Skipped: no content",
         "included_weeks": sections,
+        "sheets": sheet_groups,
     }
     return filename, xlsx_bytes, WORKBOOK_MIME_TYPE, preview
 

@@ -11,22 +11,22 @@ def to_ist(dt: datetime, tz_name: str = "Asia/Kolkata") -> datetime:
 
 
 def format_ist_date(d: date | datetime | None, tz_name: str = "Asia/Kolkata") -> str:
-    """Format a date/datetime as '29 Oct 2026' in IST."""
+    """Format a date/datetime as 'dd/mm/yy' (e.g. '29/10/26') in IST."""
     if d is None:
         return "—"
     if isinstance(d, datetime):
         d = to_ist(d, tz_name).date()
-    return f"{d.day} {d.strftime('%b %Y')}"
+    return d.strftime("%d/%m/%y")
 
 
 def format_ist_datetime(dt: datetime | None, tz_name: str = "Asia/Kolkata") -> str:
-    """Format a datetime as '29 Oct 2026, 9:30 am' in IST (lowercase am/pm)."""
+    """Format a datetime as 'dd/mm/yy, 9:30 am' in IST (lowercase am/pm)."""
     if dt is None:
         return "—"
     local_dt = to_ist(dt, tz_name)
     hour_12 = local_dt.strftime("%I").lstrip("0") or "12"
     am_pm = local_dt.strftime("%p").lower()
-    return f"{local_dt.day} {local_dt.strftime('%b %Y')}, {hour_12}:{local_dt.strftime('%M')} {am_pm}"
+    return f"{local_dt.strftime('%d/%m/%y')}, {hour_12}:{local_dt.strftime('%M')} {am_pm}"
 
 
 def today_in_tz(tz_name: str = "Asia/Kolkata") -> date:

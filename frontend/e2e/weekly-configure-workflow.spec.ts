@@ -71,6 +71,7 @@ test.describe("Refined Attendance, Role Fit Colours & Single-Page Week Configure
     await expect(page.getByRole("heading", { name: "Excel Workbook" })).toBeVisible();
     await page.screenshot({ path: path.join(SCREENSHOT_DIR, "02b_excel_workbook_tab.png") });
     await page.getByRole("tab", { name: "Weekly Plan" }).click();
+    await page.screenshot({ path: path.join(SCREENSHOT_DIR, "02d_weekly_plan_table.png") });
 
     // Clicking a week row shows the topics covered under that week first
     await page.getByText("Week 1", { exact: true }).first().click();
@@ -96,10 +97,31 @@ test.describe("Refined Attendance, Role Fit Colours & Single-Page Week Configure
       await expect(modal.getByLabel("Email body")).toBeVisible();
     }
 
+    await expect(modal.getByText(/Pre-Induction · SQL/i)).toBeVisible();
     await page.screenshot({
       path: path.join(SCREENSHOT_DIR, "03_week_configure_1440.png"),
       fullPage: true,
     });
+
+    // View topic details opens as a dedicated popup modal (not inline under Subject)
+    await modal.getByRole("button", { name: /View topic details/i }).click();
+    const topicPopup = page.getByRole("dialog").last();
+    await expect(topicPopup).toBeVisible();
+    await expect(topicPopup.getByText(/Null handling|Window Functions/i).first()).toBeVisible();
+    await page.screenshot({ path: path.join(SCREENSHOT_DIR, "03c_week2_topics_popup.png") });
+    await topicPopup.getByRole("button", { name: "Close modal" }).click();
+
+    // Open cumulative View Excel Sheet popup and verify separate Pre-Induction and SQL tabs
+    await modal.getByRole("button", { name: /View Excel Sheet/i }).click();
+    const excelPopup = page.getByRole("dialog", { name: "Learning_Material.xlsx" });
+    await expect(excelPopup).toBeVisible();
+    await expect(excelPopup.getByRole("button", { name: /Pre-Induction/i })).toBeVisible();
+    const sqlSheetBtn = excelPopup.getByRole("button", { name: /^SQL\s*\(/i });
+    await expect(sqlSheetBtn).toBeVisible();
+    await sqlSheetBtn.click();
+    await expect(excelPopup.getByText(/Window Functions|Null handling/i).first()).toBeVisible();
+    await page.screenshot({ path: path.join(SCREENSHOT_DIR, "03b_week2_excel_sheets_modal.png") });
+    await excelPopup.getByRole("button", { name: "Close modal" }).click();
 
     for (const [label, w, h] of [
       ["768", 768, 1024],
