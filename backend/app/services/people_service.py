@@ -626,8 +626,8 @@ def create_intern(
     if repo.get_by_email(norm_email) is not None:
         raise ConflictError(f"An intern with email {norm_email} already exists.")
     existing_user = UserRepository(db).get_by_email(norm_email)
-    if existing_user is not None and existing_user.role != "intern":
-        raise ConflictError(f"Email {norm_email} already belongs to another user.")
+    if existing_user is not None and existing_user.is_active:
+        raise ConflictError(f"Email {norm_email} already belongs to an active staff user.")
     if intern_code and repo.get_by_code(intern_code) is not None:
         raise ConflictError(f"Intern code '{intern_code.strip().upper()}' already exists.")
 
@@ -1026,6 +1026,36 @@ def add_intern_note(
     }
 
 
+def change_intern_mentor(
+    db: Session,
+    *,
+    intern_id: int,
+    slot: str,
+    mentor_id: int | None,
+    note: str = "",
+    actor: User,
+) -> dict:
+    """Change an intern's primary or secondary mentor slot via the shared rotation service."""
+    from app.services.rotation_service import update_intern_mentor_slot
+
+    if not is_head_or_manager(actor):
+        raise AuthorizationError("Only the Intern Head or Manager can change mentor assignments.")
+    update_intern_mentor_slot(
+        db,
+        intern_id=intern_id,
+        slot=slot,
+        mentor_id=mentor_id,
+        actor=actor,
+        note=note,
+        record_history=True,
+        commit=True,
+    )
+    intern = InternRepository(db).get_by_id(intern_id)
+    if intern is None:
+        raise NotFoundError(f"Intern {intern_id} not found.")
+    return _enrich_interns(db, [intern], requesting_user=actor)[0]
+
+
 def get_intern_detail(db: Session, *, requesting_user: User, intern_id: int) -> dict:
     repo = InternRepository(db)
     intern = repo.get_by_id(intern_id)
@@ -1103,20 +1133,16 @@ def get_intern_detail(db: Session, *, requesting_user: User, intern_id: int) -> 
             }
         )
 
-    notes_list = (
-        []
-        if requesting_user.role == "intern"
-        else [
-            {
-                "id": n.id,
-                "intern_id": n.intern_id,
-                "author_name": users.get(n.author_id, "Staff") if n.author_id else "Staff",
-                "content": n.content,
-                "created_at": n.created_at,
-            }
-            for n in repo.list_notes(intern.id)
-        ]
-    )
+    notes_list = [
+        {
+            "id": n.id,
+            "intern_id": n.intern_id,
+            "author_name": users.get(n.author_id, "Staff") if n.author_id else "Staff",
+            "content": n.content,
+            "created_at": n.created_at,
+        }
+        for n in repo.list_notes(intern.id)
+    ]
 
     overall_avg = None
     subtopic_avg = None

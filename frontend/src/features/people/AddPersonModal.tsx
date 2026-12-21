@@ -4,13 +4,13 @@ import { Modal } from "../../components/Modal";
 import { TealSelect } from "../../components/TealSelect";
 import { ApiError, api } from "../../lib/api";
 import { useBatch } from "../../lib/batch";
-import type { InternStatus, UserRole } from "../../lib/types";
+import type { InternStatus, PersonCreateRole } from "../../lib/types";
 
-const PERSON_ROLES: { value: UserRole; label: string }[] = [
-  { value: "intern", label: "Intern" },
-  { value: "mentor", label: "Mentor" },
-  { value: "manager", label: "Manager" },
-  { value: "head", label: "Intern Head" },
+const PERSON_ROLES: { value: PersonCreateRole; label: string }[] = [
+  { value: "intern", label: "Intern (Record Only — No Login)" },
+  { value: "mentor", label: "Mentor (Staff Login)" },
+  { value: "manager", label: "Manager (Staff Login)" },
+  { value: "head", label: "Intern Head (Staff Login)" },
 ];
 
 const INITIAL_INTERN_STATUSES: { value: InternStatus; label: string }[] = [
@@ -25,13 +25,13 @@ export function AddPersonModal({
   onCreated,
 }: {
   open: boolean;
-  defaultRole?: UserRole;
+  defaultRole?: PersonCreateRole;
   onClose: () => void;
   onCreated: () => Promise<void> | void;
 }) {
   const { batches, selectedBatchId } = useBatch();
 
-  const [role, setRole] = useState<UserRole>(defaultRole);
+  const [role, setRole] = useState<PersonCreateRole>(defaultRole);
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [batchId, setBatchId] = useState("");
@@ -158,7 +158,7 @@ export function AddPersonModal({
           <TealSelect
             ariaLabel="Person role"
             value={role}
-            onChange={(v) => setRole(v as UserRole)}
+            onChange={(v) => setRole(v as PersonCreateRole)}
             options={PERSON_ROLES}
           />
         </FormField>

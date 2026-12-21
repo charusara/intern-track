@@ -14,6 +14,7 @@ from app.schemas.people import (
     BatchCreate,
     BatchResponse,
     BatchUpdate,
+    ChangeMentorSlotRequest,
     DepartmentAllocationRequest,
     InternCreate,
     InternDetailResponse,
@@ -307,6 +308,23 @@ def update_intern(
         exit_date=body.exit_date,
         exit_note=body.exit_note,
         reason=body.reason,
+        actor=actor,
+    )
+
+
+@router.patch("/interns/{intern_id}/mentors", response_model=InternResponse)
+def change_intern_mentor(
+    intern_id: int,
+    body: ChangeMentorSlotRequest,
+    actor: User = Depends(require_head),
+    db: Session = Depends(get_db),
+):
+    return people_service.change_intern_mentor(
+        db,
+        intern_id=intern_id,
+        slot=body.slot,
+        mentor_id=body.mentor_id,
+        note=body.note,
         actor=actor,
     )
 

@@ -106,7 +106,7 @@ class Settings(BaseSettings):
         raw = (self.bootstrap_users or "").strip()
         if not raw:
             return []
-        valid_roles = {"head", "manager", "mentor", "intern"}
+        valid_roles = {"head", "manager", "mentor"}
         entries: list[dict[str, str]] = []
         if raw.startswith("["):
             try:

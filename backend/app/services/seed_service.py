@@ -1,12 +1,9 @@
-from datetime import date
-
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.config import settings
 from app.domain.dates import first_working_day_of_february
 from app.models.batch import Batch
-from app.models.intern import Intern
 from app.models.scoring import Subtopic
 from app.models.user import User
 
@@ -123,7 +120,6 @@ def bootstrap_users_from_config(db: Session) -> int:
     if not entries:
         return 0
 
-    default_batch = ensure_default_batch(db)
     touched = 0
     for item in entries:
         email = item["email"].strip().lower()
@@ -142,33 +138,5 @@ def bootstrap_users_from_config(db: Session) -> int:
             user.is_active = True
             db.commit()
             touched += 1
-
-        # Link or create an intern record in the 2026 Batch for intern-role bootstrap users
-        if role == "intern":
-            intern = db.scalar(select(Intern).where(func.lower(Intern.email) == email))
-            if intern is None:
-                existing_codes = list(db.scalars(select(Intern.intern_code)).all())
-                max_num = 0
-                for c in existing_codes:
-                    if c and c.startswith("INT-2026-"):
-                        try:
-                            max_num = max(max_num, int(c.rsplit("-", 1)[-1]))
-                        except ValueError:
-                            pass
-                intern = Intern(
-                    intern_code=f"INT-2026-{max_num + 1:03d}",
-                    name=user.name,
-                    email=email,
-                    internship_title="Data & Analytics Intern",
-                    status="active",
-                    batch_id=default_batch.id,
-                    start_date=default_batch.start_date or date(2027, 2, 1),
-                    is_active=True,
-                )
-                db.add(intern)
-                db.commit()
-            elif intern.batch_id is None:
-                intern.batch_id = default_batch.id
-                db.commit()
 
     return touched

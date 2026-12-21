@@ -60,6 +60,9 @@ export function InternDetailModal({
 
   // Notes add state
   const [noteContent, setNoteContent] = useState("");
+  const [availableMentors, setAvailableMentors] = useState<{ id: number; name: string }[]>([]);
+  const [mentorPickerSlot, setMentorPickerSlot] = useState<"primary" | "secondary" | null>(null);
+  const [pickedMentorId, setPickedMentorId] = useState("");
 
   const syncFormFromDetail = useCallback((d: InternDetail) => {
     setFName(d.intern.name);
@@ -94,11 +97,18 @@ export function InternDetailModal({
       setTab("overview");
       setEditing(false);
       setNotice(null);
+      setMentorPickerSlot(null);
       loadDetail(internId);
+      if (adminAccess) {
+        api
+          .get<{ id: number; name: string }[]>("/people/mentors")
+          .then((list) => setAvailableMentors(list.map((m) => ({ id: m.id, name: m.name }))))
+          .catch(() => setAvailableMentors([]));
+      }
     } else {
       setDetail(null);
     }
-  }, [internId, loadDetail]);
+  }, [internId, adminAccess, loadDetail]);
 
   const isDirty =
     !!detail &&
@@ -430,10 +440,50 @@ export function InternDetailModal({
                       </div>
                     )}
                     <div>
-                      <div className="text-ink-muted">Current Mentor</div>
-                      <strong className="text-ink">
-                        {detail.intern.mentor_name || "Unassigned"}
-                      </strong>
+                      <div className="text-ink-muted">First Mentor (Excel &amp; SQL)</div>
+                      <div className="mt-0.5 flex flex-wrap items-center gap-1.5">
+                        <strong className="text-ink">
+                          {detail.intern.mentor_name || "Unassigned"}
+                        </strong>
+                        {adminAccess && (
+                          <button
+                            type="button"
+                            className="text-[11px] font-semibold text-primary hover:underline"
+                            onClick={() => {
+                              setMentorPickerSlot("primary");
+                              setPickedMentorId(
+                                detail.intern.mentor_id ? String(detail.intern.mentor_id) : ""
+                              );
+                            }}
+                          >
+                            Change mentor
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                    <div>
+                      <div className="text-ink-muted">Second Mentor (Python &amp; Fundamentals)</div>
+                      <div className="mt-0.5 flex flex-wrap items-center gap-1.5">
+                        <strong className="text-ink">
+                          {detail.intern.second_mentor_name || "Unassigned"}
+                        </strong>
+                        {adminAccess && (
+                          <button
+                            type="button"
+                            className="text-[11px] font-semibold text-primary hover:underline"
+                            onClick={() => {
+                              setMentorPickerSlot("secondary");
+                              setPickedMentorId(
+                                detail.intern.second_mentor_id
+                                  ? String(detail.intern.second_mentor_id)
+                                  : ""
+                              );
+                            }}
+                          >
+                            Change mentor
+                          </button>
+                        )}
+                      </div>
                     </div>
                     {detail.intern.exit_date && (
                       <div>
@@ -445,6 +495,77 @@ export function InternDetailModal({
                       </div>
                     )}
                   </div>
+
+                  {adminAccess && mentorPickerSlot && (
+                    <div className="flex flex-wrap items-end gap-2 rounded-xl border border-primary-border bg-primary-soft/40 p-3">
+                      <div className="min-w-[200px] flex-1">
+                        <FormField
+                          label={
+                            mentorPickerSlot === "primary"
+                              ? "Select First Mentor"
+                              : "Select Second Mentor"
+                          }
+                        >
+                          <TealSelect
+                            ariaLabel="Select mentor"
+                            searchable
+                            value={pickedMentorId}
+                            onChange={setPickedMentorId}
+                            options={[
+                              { value: "", label: "Unassigned" },
+                              ...availableMentors
+                                .filter((m) => {
+                                  const other =
+                                    mentorPickerSlot === "primary"
+                                      ? detail.intern.second_mentor_id
+                                      : detail.intern.mentor_id;
+                                  return m.id !== other;
+                                })
+                                .map((m) => ({ value: String(m.id), label: m.name })),
+                            ]}
+                          />
+                        </FormField>
+                      </div>
+                      <button
+                        type="button"
+                        className="btn-secondary px-3 py-1.5 text-xs"
+                        onClick={() => setMentorPickerSlot(null)}
+                      >
+                        Cancel
+                      </button>
+                      <button
+                        type="button"
+                        className="btn-primary-gradient px-3 py-1.5 text-xs"
+                        onClick={async () => {
+                          const newMid = pickedMentorId ? Number(pickedMentorId) : null;
+                          const newName =
+                            availableMentors.find((m) => m.id === newMid)?.name || "Unassigned";
+                          const oldName =
+                            mentorPickerSlot === "primary"
+                              ? detail.intern.mentor_name || "Unassigned"
+                              : detail.intern.second_mentor_name || "Unassigned";
+                          await confirm({
+                            title: `Change ${mentorPickerSlot === "primary" ? "first" : "second"} mentor?`,
+                            description: `${detail.intern.name}: ${oldName} → ${newName}. Existing scores are preserved and this change is audit logged.`,
+                            confirmLabel: "Confirm change",
+                            successMessage: `Mentor updated to ${newName}.`,
+                            onConfirm: async (payload) => {
+                              await api.patch(`/people/interns/${detail.intern.id}/mentors`, {
+                                slot: mentorPickerSlot,
+                                mentor_id: newMid,
+                                note: payload.note || "",
+                              });
+                              setMentorPickerSlot(null);
+                              await loadDetail(detail.intern.id);
+                              await onUpdated();
+                            },
+                          });
+                        }}
+                      >
+                        Apply Mentor
+                      </button>
+                    </div>
+                  )}
 
                   {detail.status_history.length > 0 && (
                     <div className="rounded-xl border border-border-subtle bg-surface p-3">

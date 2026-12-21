@@ -66,15 +66,14 @@ def test_rotation_preview_edit_approve_and_phase_two(client):
     for item in p2_assignments:
         assert item["mentor_id"] != p1_map[item["intern_id"]]
 
-    # Hand-edit one intern back to Phase 1 mentor -> allowed with warning
+    # Hand-editing one intern back to their Phase 1 mentor is rejected (same person cannot hold both slots)
     edited_payload = [
         {"intern_id": x["intern_id"], "mentor_id": x["mentor_id"], "source": "shuffled"}
         for x in p2_assignments
     ]
     edited_payload[0]["mentor_id"] = p1_map[edited_payload[0]["intern_id"]]
     edited_payload[0]["source"] = "edited"
-
-    a2 = client.post(
+    a2_conflict = client.post(
         "/rotation/approve",
         headers=auth_headers(head_jwt),
         json={
@@ -84,5 +83,20 @@ def test_rotation_preview_edit_approve_and_phase_two(client):
             "assignments": edited_payload,
         },
     )
+    assert a2_conflict.status_code == 400
+
+    # Approving the valid non-repeating Phase 2 shuffle succeeds
+    a2 = client.post(
+        "/rotation/approve",
+        headers=auth_headers(head_jwt),
+        json={
+            "phase": 2,
+            "period_start": "2027-03-01",
+            "period_end": "2027-05-31",
+            "assignments": [
+                {"intern_id": x["intern_id"], "mentor_id": x["mentor_id"], "source": "shuffled"}
+                for x in p2_assignments
+            ],
+        },
+    )
     assert a2.status_code == 201
-    assert len(a2.json()["warnings"]) >= 1

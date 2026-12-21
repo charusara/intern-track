@@ -186,15 +186,24 @@ def approve_rotation(
         shuffle_seed=shuffle_seed,
         commit=False,
     )
+    head_user = UserRepository(db).get_by_id(created_by)
+    target_slot = "primary" if phase == 1 else "secondary"
     for item in assignments:
         intern = intern_repo.get_by_id(item["intern_id"])
         if intern is not None:
-            intern.mentor_id = item["mentor_id"]
+            update_intern_mentor_slot(
+                db,
+                intern_id=intern.id,
+                slot=target_slot,
+                mentor_id=item["mentor_id"],
+                actor=head_user,
+                record_history=False,
+                commit=False,
+            )
 
     db.commit()
     db.refresh(batch)
 
-    head_user = UserRepository(db).get_by_id(created_by)
     lc = LifecycleRepository(db)
     lc.add_activity(
         actor_id=created_by,
@@ -210,6 +219,110 @@ def approve_rotation(
         details=f"Phase {phase}, cohort_batch_id={cohort_batch_id}, count={len(assignments)}, seed={shuffle_seed}",
     )
     return _format_batch(db, batch, warnings=warnings)
+
+
+def update_intern_mentor_slot(
+    db: Session,
+    *,
+    intern_id: int,
+    slot: str,
+    mentor_id: int | None,
+    actor: User | None,
+    note: str = "",
+    record_history: bool = True,
+    commit: bool = True,
+) -> dict:
+    """Shared transactional service updating an intern's primary or secondary mentor slot.
+
+    Validates mentor is active with role='mentor', forbids the same user in both slots,
+    preserves all existing scores, appends mentor allocation history when requested,
+    and writes an audit log entry capturing old -> new mentor.
+    """
+    if slot not in {"primary", "secondary"}:
+        raise ValueError("Mentor slot must be 'primary' or 'secondary'.")
+
+    intern_repo = InternRepository(db)
+    intern = intern_repo.get_by_id(intern_id)
+    if intern is None:
+        raise NotFoundError(f"Intern {intern_id} not found.")
+
+    user_repo = UserRepository(db)
+    new_mentor_user: User | None = None
+    if mentor_id is not None:
+        new_mentor_user = user_repo.get_by_id(mentor_id)
+        if new_mentor_user is None or not new_mentor_user.is_active:
+            raise NotFoundError(f"Active mentor {mentor_id} not found.")
+        if new_mentor_user.role != "mentor":
+            raise ValueError("Selected user must have the mentor role.")
+
+    other_mentor_id = intern.second_mentor_id if slot == "primary" else intern.mentor_id
+    if mentor_id is not None and other_mentor_id is not None and mentor_id == other_mentor_id:
+        raise ValueError("First mentor and second mentor must be different.")
+
+    old_mentor_id = intern.mentor_id if slot == "primary" else intern.second_mentor_id
+    old_mentor = user_repo.get_by_id(old_mentor_id) if old_mentor_id else None
+
+    if slot == "primary":
+        intern.mentor_id = mentor_id
+    else:
+        intern.second_mentor_id = mentor_id
+
+    if record_history and mentor_id is not None and old_mentor_id != mentor_id:
+        batch_start = today_in_tz(settings.app_timezone)
+        if intern.batch_id:
+            cb = intern_repo.get_batch_by_id(intern.batch_id)
+            if cb:
+                batch_start = cb.start_date
+        RotationRepository(db).create_batch_with_assignments(
+            phase=1 if slot == "primary" else 2,
+            cohort_batch_id=intern.batch_id,
+            period_start=batch_start,
+            period_end=intern.end_date or (batch_start + timedelta(days=90)),
+            created_by=actor.id if actor else mentor_id,
+            confirmed_by=actor.id if actor else mentor_id,
+            assignments=[
+                {
+                    "intern_id": intern.id,
+                    "mentor_id": mentor_id,
+                    "mentor_role": slot,
+                    "source": "edited",
+                }
+            ],
+            commit=False,
+        )
+
+    old_label = f"{old_mentor.name} (#{old_mentor.id})" if old_mentor else "Unassigned"
+    new_label = f"{new_mentor_user.name} (#{new_mentor_user.id})" if new_mentor_user else "Unassigned"
+    note_suffix = f" · Note: {note.strip()}" if note.strip() else ""
+    lc = LifecycleRepository(db)
+    if old_mentor_id != mentor_id:
+        lc.add_activity(
+            intern_id=intern.id,
+            actor_id=actor.id if actor else None,
+            action="mentor_changed",
+            summary=f"Changed {slot} mentor from {old_label} to {new_label}.{note_suffix}",
+        )
+        if actor:
+            lc.add_audit_log(
+                actor_id=actor.id,
+                actor_email=actor.email,
+                entity_type="intern",
+                entity_id=str(intern.id),
+                action="mentor_changed",
+                details=f"slot={slot}, old={old_label}, new={new_label}{note_suffix}",
+            )
+
+    if commit:
+        db.commit()
+        db.refresh(intern)
+
+    return {
+        "intern_id": intern.id,
+        "slot": slot,
+        "old_mentor_id": old_mentor_id,
+        "mentor_id": intern.mentor_id,
+        "second_mentor_id": intern.second_mentor_id,
+    }
 
 
 def assign_intern_mentors(

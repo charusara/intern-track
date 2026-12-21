@@ -22,12 +22,6 @@ const MENTOR_SAMPLE_QUESTIONS = [
   "Which of my assigned interns have low attendance?",
 ];
 
-const INTERN_SAMPLE_QUESTIONS = [
-  "What are my strongest and weakest topics?",
-  "Show my performance trend across Excel, SQL, and Python",
-  "What is my attendance summary?",
-];
-
 export function AiAssistantDrawer({
   open,
   onClose,
@@ -36,8 +30,7 @@ export function AiAssistantDrawer({
   onClose: () => void;
 }) {
   const { user } = useAuth();
-  const role = user?.role ?? "intern";
-  const isIntern = role === "intern";
+  const role = user?.role ?? "mentor";
   const isHeadOrManager = role === "head" || role === "manager";
 
   const [tab, setTab] = useState<"ask" | "suitability" | "warnings">("ask");
@@ -70,9 +63,7 @@ export function AiAssistantDrawer({
 
   const samplePrompts = isHeadOrManager
     ? HEAD_SAMPLE_QUESTIONS
-    : role === "mentor"
-    ? MENTOR_SAMPLE_QUESTIONS
-    : INTERN_SAMPLE_QUESTIONS;
+    : MENTOR_SAMPLE_QUESTIONS;
 
   async function handleAsk(e: React.FormEvent) {
     e.preventDefault();
@@ -225,16 +216,14 @@ export function AiAssistantDrawer({
                   <button type="submit" className="btn-primary-gradient" disabled={loading}>
                     {loading ? "Analyzing..." : "Ask Assistant"}
                   </button>
-                  {!isIntern && (
-                    <button
-                      type="button"
-                      className="btn-soft"
-                      onClick={handleCohortReport}
-                      disabled={loading}
-                    >
-                      Generate Progress Report
-                    </button>
-                  )}
+                  <button
+                    type="button"
+                    className="btn-soft"
+                    onClick={handleCohortReport}
+                    disabled={loading}
+                  >
+                    Generate Progress Report
+                  </button>
                 </div>
               </form>
 

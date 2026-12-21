@@ -130,21 +130,19 @@ def test_mentor_score_isolation_across_phases(client, fakes):
     assert client.get("/learning-plan/weeks", headers=auth_headers(m2_jwt)).status_code == 403
 
 
-def test_bootstrap_users_from_env_links_intern_to_2026_batch(db_session, monkeypatch):
+def test_bootstrap_users_from_env_ignores_intern_role_and_seeds_staff_only(db_session, monkeypatch):
     monkeypatch.setattr(
         settings,
         "bootstrap_users",
         "h@example.com:head:Head User;mg@example.com:manager:Mgr User;mt@example.com:mentor:Mtr User;in@example.com:intern:Int User",
     )
     count = bootstrap_users_from_config(db_session)
-    assert count == 4
+    assert count == 3
 
     from sqlalchemy import select
-    from app.models.batch import Batch
-    from app.models.intern import Intern
+    from app.models.user import User
 
-    intern = db_session.scalar(select(Intern).where(Intern.email == "in@example.com"))
-    assert intern is not None
-    batch = db_session.scalar(select(Batch).where(Batch.id == intern.batch_id))
-    assert batch is not None
-    assert batch.name == "2026 Batch"
+    assert db_session.scalar(select(User).where(User.email == "in@example.com")) is None
+    assert db_session.scalar(select(User).where(User.email == "h@example.com")) is not None
+    assert db_session.scalar(select(User).where(User.email == "mg@example.com")) is not None
+    assert db_session.scalar(select(User).where(User.email == "mt@example.com")) is not None

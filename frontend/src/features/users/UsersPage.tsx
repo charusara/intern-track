@@ -14,7 +14,6 @@ const ROLE_OPTIONS: { value: UserRole; label: string }[] = [
   { value: "head", label: "Intern Head" },
   { value: "manager", label: "Manager" },
   { value: "mentor", label: "Mentor" },
-  { value: "intern", label: "Intern" },
 ];
 
 export function UsersPage() {

@@ -46,7 +46,6 @@ DEV_USERS = [
     ("priya.mentor@example.com", "Priya Menon", "mentor"),
     ("karthik.mentor@example.com", "Karthik Rao", "mentor"),
     ("sneha.mentor@example.com", "Sneha Pillai", "mentor"),
-    ("aarav.sharma@example.com", "Aarav Sharma", "intern"),
 ]
 
 # 25 realistic fictional interns across batches & statuses

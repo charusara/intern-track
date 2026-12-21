@@ -18,16 +18,20 @@ def test_batches_lifecycle_search_department_allocation_and_rbac(client):
     assert batch_resp.status_code == 201
     batch_id = batch_resp.json()["id"]
 
-    for email, name, role in [
-        ("mentor1@example.com", "Mentor One", "mentor"),
-        ("outsider@example.com", "Outsider", "intern"),
-    ]:
-        r = client.post(
-            "/people/users",
-            headers=auth_headers(head_jwt),
-            json={"email": email, "name": name, "role": role},
-        )
-        assert r.status_code == 201
+    r_mentor = client.post(
+        "/people/users",
+        headers=auth_headers(head_jwt),
+        json={"email": "mentor1@example.com", "name": "Mentor One", "role": "mentor"},
+    )
+    assert r_mentor.status_code == 201
+
+    # Legacy intern login role is rejected on user creation (staff only)
+    r_intern_user = client.post(
+        "/people/users",
+        headers=auth_headers(head_jwt),
+        json={"email": "outsider@example.com", "name": "Outsider", "role": "intern"},
+    )
+    assert r_intern_user.status_code == 422
 
     mentor_jwt = client.post("/auth/google", json={"token": "mentor1-token"}).json()["access_token"]
     assert client.post("/auth/google", json={"token": "outsider-token"}).status_code == 403

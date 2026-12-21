@@ -1,4 +1,5 @@
-export type UserRole = "head" | "manager" | "mentor" | "intern";
+export type UserRole = "head" | "manager" | "mentor";
+export type PersonCreateRole = UserRole | "intern";
 
 export type InternStatus =
   | "selected"

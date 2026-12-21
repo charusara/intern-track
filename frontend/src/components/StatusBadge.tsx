@@ -109,8 +109,6 @@ export function formatRoleLabel(role: string): string {
       return "Manager";
     case "mentor":
       return "Mentor";
-    case "intern":
-      return "Intern";
     default:
       return role;
   }

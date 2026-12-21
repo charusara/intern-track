@@ -8,7 +8,7 @@ InternTrack is a full-stack internship programme management web application buil
 
 - **Batch-Scoped Workspace (`BatchProvider`)**: Select the active batch from the top bar (`2026 Batch`, etc.) to scope Dashboard, Interns, Attendance, Scoring, and Learning views. Mentors can belong to multiple batches via `batch_mentors`.
 - **Google Sign-In + Allow-List RBAC**:
-  - Roles: **Intern Head (`head`)** and **Manager (`manager`)** (equal full access), **Mentor (`mentor`)** (strictly scoped to own mentees and own submitted scores), and **Intern (`intern`)** (data records only; portal sign-in disabled).
+  - Staff login roles: **Intern Head (`head`)**, **Manager (`manager`)**, and **Mentor (`mentor`)**. Interns exist as **records only** in the `interns` table (no portal login).
   - Active allow-list verification on every request; deactivating a user requires a mandatory note (`deactivated_at`, `deactivation_note`) and revokes access immediately. Last active Manager / Intern Head and self-deactivation/demotion are protected.
 - **Dashboard (`DashboardPage.tsx`)**:
   - Compact status strip linking directly to filtered Interns views (`Selected`, `Active`, `Completed`, `Resigned`, `Terminated`).
@@ -139,6 +139,12 @@ See the full documentation suite under `docs/`:
 - [Beginner Setup & Configuration Checklist](docs/GETTING_STARTED.md)
 - [Functional & Technical Reference](docs/FUNCTIONAL_AND_TECHNICAL_GUIDE.md)
 - [Project Implementation History](docs/PROJECT_IMPLEMENTATION_HISTORY.md)
+
+---
+
+## Upgrading
+
+See [CHANGELOG.md](CHANGELOG.md) for the **1.1.0** Before/After summary, database migrations, and breaking changes. Back up PostgreSQL before running `alembic upgrade head`.
 
 ---
 

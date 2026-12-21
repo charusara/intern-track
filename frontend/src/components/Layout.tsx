@@ -61,10 +61,6 @@ const ACCESS_RULES: Record<
       "Access Learning, emails, or use cases",
     ],
   },
-  intern: {
-    can: [],
-    cannot: ["Portal sign-in is disabled for intern accounts"],
-  },
 };
 
 export function Layout() {
@@ -102,7 +98,7 @@ export function Layout() {
     { to: "/", label: "Dashboard", icon: LayoutDashboard, show: true },
     { to: "/interns", label: "Interns", icon: Users, show: true },
     { to: "/attendance", label: "Attendance", icon: CalendarCheck, show: true },
-    { to: "/scoring", label: "Scoring", icon: ClipboardCheck, show: role !== "intern" },
+    { to: "/scoring", label: "Scoring", icon: ClipboardCheck, show: true },
     { to: "/learning", label: "Learning", icon: BookOpen, show: adminAccess },
   ];
 
@@ -198,6 +194,9 @@ export function Layout() {
           <LogOut className="h-3.5 w-3.5" />
           Sign out
         </button>
+        <div className="mt-2 text-center text-[10px] text-sidebar-muted/70">
+          InternTrack v1.1.0
+        </div>
       </div>
     </div>
   );

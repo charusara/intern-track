@@ -7,6 +7,11 @@ RoleType = Literal[
     "head",
     "manager",
     "mentor",
+]
+PersonCreateRoleType = Literal[
+    "head",
+    "manager",
+    "mentor",
     "intern",
 ]
 InternStatusType = Literal[
@@ -152,8 +157,14 @@ class InternResponse(BaseModel):
     created_at: datetime
 
 
+class ChangeMentorSlotRequest(BaseModel):
+    slot: Literal["primary", "secondary"]
+    mentor_id: int | None = None
+    note: str = Field(default="", max_length=500)
+
+
 class PersonCreateRequest(BaseModel):
-    role: RoleType
+    role: PersonCreateRoleType
     name: str = Field(..., min_length=1, max_length=255)
     email: str = Field(..., min_length=3, max_length=255)
     batch_id: int | None = None

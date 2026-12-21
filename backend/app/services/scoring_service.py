@@ -533,7 +533,7 @@ def get_batch_scoring_interns(
     pending_only: bool = False,
 ) -> dict:
     """List interns for the Scoring page left pane with Scored/Pending indicator."""
-    if requesting_user.role == "intern":
+    if not is_head_or_manager(requesting_user) and requesting_user.role != "mentor":
         raise AuthorizationError("Scoring workspace is available to Mentors, Managers, and Intern Heads.")
     intern_repo = InternRepository(db)
     batches = intern_repo.list_batches(include_inactive=True)

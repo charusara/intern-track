@@ -1,0 +1,54 @@
+# Changelog
+
+All notable changes to **InternTrack** are documented in this file.
+The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/).
+
+## [Unreleased]
+
+## [1.1.0] - 2026-12-21
+
+### Before / After
+
+| Area | Before (`v1.0.0` / `version-2`) | After (`v1.1.0`) |
+| --- | --- | --- |
+| Login Roles | `head`, `manager`, `mentor`, `intern` | Staff only: `head`, `manager`, `mentor` (`intern` records have no login) |
+| Mentor Changes | Manual update via profile edit or batch shuffle only | Dedicated **Change mentor** slot action (`primary` / `secondary`) sharing one transactional service with batch shuffle, enforcing distinct active mentors and audit logging |
+| Mentor Visibility | Current slot OR prior rotation history | Strictly `intern.mentor_id == user.id` OR `intern.second_mentor_id == user.id` |
+| Version Metadata | FastAPI `2.0.0`, Frontend `1.0.0` | Synchronized `1.1.0` across FastAPI metadata, `frontend/package.json`, and sidebar footer |
+
+### Added
+- **Interns and Mentors**
+  - `PATCH /people/interns/{intern_id}/mentors` endpoint (`ChangeMentorSlotRequest`) backed by shared transactional helper `rotation_service.update_intern_mentor_slot(...)`.
+  - **Change mentor** action in **Intern Detail → Overview** for both First Mentor (`mentor_id`) and Second Mentor (`second_mentor_id`) slots with searchable `TealSelect` and confirmation dialog.
+  - Backend unit/API tests in `backend/tests/test_v110_phase1.py`.
+- **Tooling**
+  - `CHANGELOG.md` created in Keep a Changelog format.
+
+### Changed
+- **Users and Roles**
+  - Removed `"intern"` login role from Pydantic `RoleType`, `BOOTSTRAP_USERS` validation, `access_control.py`, `auth_service.py`, `seed_service.py`, `dashboard_service.py`, `scoring_service.py`, `assistant_service.py`, `seed_demo.py`, `UsersPage.tsx`, `Layout.tsx`, `StatusBadge.tsx`, and `AiAssistantDrawer.tsx`.
+  - Kept `"intern"` exclusively as a **person record** type in `AddPersonModal` (`"Intern (Record Only — No Login)"`) and `PersonCreateRoleType`.
+  - Synchronized version `1.1.0` in `backend/app/main.py`, `frontend/package.json`, and sidebar footer.
+- **Interns and Mentors**
+  - Mentor visibility in `access_control.get_assigned_intern_ids_for_mentor` strictly checks active slot ownership (`mentor_id` or `second_mentor_id`).
+  - Batch shuffle approval (`approve_rotation`) now reuses `update_intern_mentor_slot(...)`, setting `primary` for Phase 1 and `secondary` for Phase 2 and rejecting assigning the same mentor to both slots.
+
+### Removed
+- **Users and Roles**
+  - Legacy `intern` portal sign-in role branch from `seed_service.bootstrap_users_from_config`, `access_control`, `dashboard_service`, `assistant_service`, and `AiAssistantDrawer`.
+
+### Security
+- **Users and Roles**: Legacy `users` rows with `role='intern'` are deactivated by migration and rejected at login (`403`).
+
+### Database migrations
+- `0010_phase1_staff_only_roles.py`: Deactivates existing `users` with `role='intern'` (`is_active=FALSE`, sets `deactivated_at` and `deactivation_note`) without deleting rows or touching the `interns` table. **Deletes data: No.**
+
+### Breaking changes
+- **Staff-only logins**: Creating a user via `POST /people/users` with `role="intern"` now returns `422 Unprocessable Entity`. Create intern records via `POST /people/interns` or `POST /people/persons`.
+- **Upgrading**: Back up PostgreSQL before running `alembic upgrade head`.
+
+### Dependencies
+- No new dependencies added in Phase 1.
+
+### Assumptions
+- Kept the existing `head` / `manager` shared permission helper (`require_head = require_head_or_manager`) unchanged as instructed in Phase 1 item 3.

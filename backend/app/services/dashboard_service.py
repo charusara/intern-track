@@ -332,13 +332,6 @@ def get_programme_structure(db: Session, *, user: User, phase: int = 1) -> dict:
 
     if user.role == "mentor":
         visible_mentors = [m for m in mentors if m.id == user.id]
-    elif user.role == "intern":
-        own_mids = set()
-        for i in all_interns:
-            m_id = phase_assign_by_intern.get(i.id) or (i.mentor_id if phase == 1 else i.second_mentor_id or i.mentor_id)
-            if m_id:
-                own_mids.add(m_id)
-        visible_mentors = [m for m in mentors if m.id in own_mids]
     else:
         visible_mentors = mentors
 

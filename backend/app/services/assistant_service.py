@@ -380,7 +380,6 @@ def _make_tool_executor(db: Session, user: User):
                                 "source": a.source,
                             }
                             for a in b.assignments
-                            if (user.role != "intern" or a.intern_id in scoped_ids)
                         ],
                     }
                     for b in batches
@@ -447,8 +446,6 @@ def _make_tool_executor(db: Session, user: User):
             return {"recommendations": recs}
 
         if name == "compare_interns":
-            if user.role == "intern":
-                return {"error": "Intern users cannot compare performance with other interns."}
             name_a = str(args.get("intern_a", "")).strip().lower()
             name_b = str(args.get("intern_b", "")).strip().lower()
             match_a = next((i for i in scoped_interns if name_a and name_a in i.name.lower()), None)
