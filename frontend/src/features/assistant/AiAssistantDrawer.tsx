@@ -266,31 +266,13 @@ export function AiAssistantDrawer({
               </div>
 
               {suitability && (
-                <div className="rounded-lg border border-border-subtle bg-surface-subtle p-3.5 space-y-2">
-                  <div className="flex items-center justify-between gap-2">
-                    <strong className="text-sm text-ink">{suitability.intern_name}</strong>
-                    <StatusBadge
-                      label={suitability.suggested_role || "Insufficient Data"}
-                      variant={suitability.suggested_role ? "active" : "warning"}
-                    />
-                  </div>
-                  <p className="text-xs text-ink">{suitability.explanation}</p>
-                  <div className="text-[11px] text-ink-muted">
-                    <strong>Confidence:</strong> {suitability.confidence} ·{" "}
-                    <strong>Evidence:</strong> Excel={suitability.evidence.Excel ?? "—"}, SQL=
-                    {suitability.evidence.SQL ?? "—"}, Python={suitability.evidence.Python ?? "—"}
-                  </div>
-                  {suitability.strengths.length > 0 && (
-                    <div className="text-xs text-ink">
-                      <strong>Strengths:</strong> {suitability.strengths.join(", ")}
-                    </div>
-                  )}
-                  {suitability.improvement_areas.length > 0 && (
-                    <div className="text-xs text-amber-ink">
-                      <strong>Improvement Areas:</strong>{" "}
-                      {suitability.improvement_areas.join("; ")}
-                    </div>
-                  )}
+                <div className="flex items-center justify-between gap-2 rounded-lg border border-border-subtle bg-surface-subtle p-3.5">
+                  <strong className="text-sm text-ink">{suitability.intern_name}</strong>
+                  <StatusBadge
+                    label={suitability.suggested_role || "Needs 2+ subjects"}
+                    variant={suitability.suggested_role ? "upcoming" : "neutral"}
+                    showIcon={false}
+                  />
                 </div>
               )}
             </div>

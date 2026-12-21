@@ -20,6 +20,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
   - Exports (`GET /people/interns/export`, `GET /learning-plan/use-cases/export`) exclude exited interns by default unless `include_exited=true`.
   - Read-only banner (`"<Status> on <exit_date>: <reason>"`) and disabled write controls with tooltip on exited intern profiles; Leave/WFH sheet sync ignores post-exit rows while keeping exit-capped history.
   - Added integration test `backend/tests/test_v111_exited_and_groups.py`.
+- **Scoring & Role Fit (`Group D`)**
+  - Verified `Scorecard Weights` (`AppSetting` `score_weights`) actively drives `compute_weighted_total` and ranking in `get_scorecard` (ignoring unscored subjects); added a `"How is this calculated?"` popover explaining weighted total and plain entered-subject overall average.
+  - Simplified Role Fit suggestions across Intern Detail, Scorecard, and AI Assistant Role Suitability to render only the department chip (`Data Engineering`, `Data Science`, `Power BI`), keeping backend evidence strictly for audit.
 
 ### Changed
 - **Dashboard & Navigation (`Group A`)**

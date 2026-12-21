@@ -279,24 +279,18 @@ export function InternScoringPanel({
         </span>
       </div>
 
-      {/* Head/Manager only Advisory Role Fit */}
+      {/* Head/Manager only Advisory Role Fit (Department chip only) */}
       {adminAccess && suitability && (
-        <div className="rounded-xl border border-primary-border/70 bg-primary-soft/50 px-3.5 py-2.5 text-xs">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-1.5 font-semibold text-primary-pressed">
-              <Award className="h-4 w-4 text-primary" />
-              <span>Role Fit:</span>
-              {suitability.suggested_role ? (
-                <StatusBadge label={suitability.suggested_role} variant="active" />
-              ) : (
-                <span className="text-ink-muted">Needs 2+ subjects</span>
-              )}
-            </div>
-            <span className="text-[11px] font-medium text-ink-muted">
-              Advisory only. The Manager decides.
-            </span>
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-ice-border bg-ice/60 px-3.5 py-2.5 text-xs">
+          <div className="flex items-center gap-2 font-semibold text-sapphire">
+            <Award className="h-4 w-4 text-steel" aria-hidden="true" />
+            <span>Role Fit</span>
           </div>
-          <p className="mt-1 text-xs text-ink">{suitability.explanation}</p>
+          {suitability.suggested_role ? (
+            <StatusBadge label={suitability.suggested_role} variant="upcoming" showIcon={false} />
+          ) : (
+            <span className="text-ink-muted">Needs 2+ subjects</span>
+          )}
         </div>
       )}
 

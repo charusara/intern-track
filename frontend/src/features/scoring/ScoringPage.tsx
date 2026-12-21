@@ -4,6 +4,7 @@ import {
   ChevronLeft,
   ChevronRight,
   ClipboardCheck,
+  HelpCircle,
   Search,
   Settings2,
 } from "lucide-react";
@@ -382,14 +383,25 @@ export function ScoringPage() {
                   onSubmit={handleSaveWeights}
                   className="surface-card space-y-2.5 lg:col-span-5"
                 >
-                  <div className="flex items-center justify-between">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-sapphire">
                       <Settings2 className="h-3.5 w-3.5" />
                       Scorecard Weights
                     </span>
-                    <Button type="submit" variant="secondary" size="sm">
-                      Save weights
-                    </Button>
+                    <div className="flex items-center gap-2">
+                      <details className="relative">
+                        <summary className="inline-flex cursor-pointer list-none items-center gap-1 text-[11px] font-medium text-link hover:underline">
+                          <HelpCircle className="h-3.5 w-3.5" aria-hidden="true" />
+                          How is this calculated?
+                        </summary>
+                        <div className="absolute right-0 top-full z-30 mt-1.5 w-72 rounded-xl border border-border-subtle bg-surface p-3 text-[11px] font-normal leading-relaxed text-ink shadow-modal">
+                          Weighted total multiplies each scored subject by its weight above and divides by total entered weights; overall score is the plain average of subjects that have been entered (unscored subjects are ignored).
+                        </div>
+                      </details>
+                      <Button type="submit" variant="secondary" size="sm">
+                        Save weights
+                      </Button>
+                    </div>
                   </div>
                   <div className="grid grid-cols-2 gap-2">
                     {SUBJECT_LIST.map((subj) => (
@@ -462,9 +474,6 @@ export function ScoringPage() {
                             ) : (
                               <span className="text-ink-muted">Needs 2+ subjects</span>
                             )}
-                            <div className="mt-0.5 max-w-sm text-[11px] text-ink-muted">
-                              {r.role_fit?.explanation}
-                            </div>
                           </td>
                         </tr>
                       ))}
