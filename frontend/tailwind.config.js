@@ -61,6 +61,11 @@ export default {
           DEFAULT: tok("table-head"),
           ink: tok("table-head-ink"),
         },
+        slate: {
+          soft: tok("slate-soft"),
+          border: tok("slate-border"),
+          ink: tok("slate-ink"),
+        },
         amber: {
           DEFAULT: tok("amber"),
           soft: tok("amber-soft"),

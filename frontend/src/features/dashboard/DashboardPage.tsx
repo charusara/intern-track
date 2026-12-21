@@ -227,9 +227,19 @@ export function DashboardPage() {
                         </span>
                         <span className="font-semibold text-primary-pressed">{p.intern_name}</span>
                       </div>
-                      <strong className="text-sm text-ink">
-                        {p.overall_average !== null ? `${p.overall_average} / 5` : "N/A"}
-                      </strong>
+                      <div className="flex items-center gap-2">
+                        <div className="hidden h-1.5 w-16 overflow-hidden rounded-full bg-surface-subtle sm:block">
+                          <div
+                            className="h-full rounded-full bg-primary"
+                            style={{
+                              width: `${Math.min(100, Math.max(0, ((p.overall_average ?? 0) / 5) * 100))}%`,
+                            }}
+                          />
+                        </div>
+                        <strong className="w-14 text-right text-xs text-ink">
+                          {p.overall_average !== null ? `${p.overall_average} / 5` : "N/A"}
+                        </strong>
+                      </div>
                     </Link>
                   ))}
                 </div>

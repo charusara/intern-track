@@ -3,6 +3,7 @@ import {
   CheckCircle2,
   Clock,
   PauseCircle,
+  PlayCircle,
   XCircle,
 } from "lucide-react";
 
@@ -41,15 +42,17 @@ export function StatusBadge({
   showIcon?: boolean;
 }) {
   const Icon =
-    variant === "active" || variant === "success"
+    variant === "active"
+      ? PlayCircle
+      : variant === "success" || variant === "completed" || variant === "neutral"
       ? CheckCircle2
       : variant === "upcoming" || variant === "info" || variant === "cyan"
       ? Clock
-      : variant === "on_hold" || variant === "warning"
+      : variant === "on_hold"
       ? PauseCircle
-      : variant === "danger"
-      ? XCircle
-      : AlertTriangle;
+      : variant === "warning"
+      ? AlertTriangle
+      : XCircle;
 
   return (
     <span

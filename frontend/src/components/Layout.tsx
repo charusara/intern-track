@@ -13,7 +13,6 @@ import {
   UserCog,
   Users,
   X,
-  XCircle,
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Link, NavLink, Outlet } from "react-router-dom";
@@ -28,37 +27,30 @@ import { TealSelect } from "./TealSelect";
 
 const ACCESS_RULES: Record<
   UserRole,
-  { can: string[]; cannot: string[] }
+  { summary: string; bullets: string[] }
 > = {
   head: {
-    can: [
-      "View and edit all interns, batches, and department allocations",
-      "Manage users, roles, and mentor allocations",
-      "View and edit all scores, scorecard, weights, attendance, leave, and WFH",
-      "Manage Learning weekly plan, emails, and use cases",
+    summary: "Intern Head: full access",
+    bullets: [
+      "Manage staff users, batches, interns & mentor slots",
+      "View and edit all scores, scorecard & attendance",
+      "Manage Learning plan, workbook & use cases",
     ],
-    cannot: [],
   },
   manager: {
-    can: [
-      "View and edit all interns, batches, and department allocations",
-      "Manage users, roles, and mentor allocations",
-      "View and edit all scores, scorecard, weights, attendance, leave, and WFH",
-      "Manage Learning weekly plan, emails, and use cases",
+    summary: "Manager: full cohort access",
+    bullets: [
+      "Manage staff users, batches, interns & mentor slots",
+      "View and edit all scores, scorecard & attendance",
+      "Manage Learning plan, workbook & use cases",
     ],
-    cannot: [],
   },
   mentor: {
-    can: [
-      "View assigned mentees only",
-      "Enter scores (1–5) and view only your own submitted scores",
-      "View attendance, leave, and WFH for your mentees",
-      "Use AI Assistant scoped to your mentees",
-    ],
-    cannot: [
-      "View scores entered by other mentors, rankings, or Scorecard totals",
-      "Edit attendance, leave, WFH, users, or batches",
-      "Access Learning, emails, or use cases",
+    summary: "Mentor: assigned interns only",
+    bullets: [
+      "View assigned interns and their attendance",
+      "Score only your slot's owned subjects (0–5)",
+      "No access to Scorecard, Learning, or Users",
     ],
   },
 };
@@ -315,22 +307,16 @@ export function Layout() {
                     />
                   </div>
 
-                  <div className="space-y-2.5 text-xs">
-                    <div className="flex items-center gap-1.5 font-bold uppercase tracking-wider text-primary-pressed">
+                  <div className="space-y-2 text-xs">
+                    <div className="flex items-center gap-1.5 font-semibold text-primary-pressed">
                       <ShieldCheck className="h-3.5 w-3.5" />
-                      <span>My access</span>
+                      <span>{perms.summary}</span>
                     </div>
 
-                    <ul className="space-y-1.5">
-                      {perms.can.map((item) => (
-                        <li key={item} className="flex items-start gap-1.5 text-ink">
-                          <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-primary" />
-                          <span>{item}</span>
-                        </li>
-                      ))}
-                      {perms.cannot.map((item) => (
+                    <ul className="space-y-1">
+                      {perms.bullets.map((item) => (
                         <li key={item} className="flex items-start gap-1.5 text-ink-muted">
-                          <XCircle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-rose" />
+                          <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-primary" />
                           <span>{item}</span>
                         </li>
                       ))}
