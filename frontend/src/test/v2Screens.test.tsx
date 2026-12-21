@@ -145,9 +145,11 @@ describe("InternTrack v2 screens", () => {
       </MemoryRouter>
     );
 
-    expect(await screen.findByText("2 Sick · 3 WFH")).toBeInTheDocument();
-    expect(screen.getByText("(4%)")).toBeInTheDocument();
-    expect(screen.getByText("(6%)")).toBeInTheDocument();
+    expect(await screen.findByText("Working days so far")).toBeInTheDocument();
+    expect(screen.getByText("2 of 50 days")).toBeInTheDocument();
+    expect(screen.getByText("3 of 50 days")).toBeInTheDocument();
+    expect(screen.getByText("96%")).toBeInTheDocument();
+    expect(screen.queryByText("2 Sick · 3 WFH")).not.toBeInTheDocument();
   });
 
   it("InternScoringPanel prompts ConfirmDialog with intern & subject summary before submitting", async () => {

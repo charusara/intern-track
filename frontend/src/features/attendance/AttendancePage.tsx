@@ -2,6 +2,7 @@ import {
   Calendar,
   CalendarOff,
   Home,
+  Info,
   Plus,
   RefreshCw,
   Search,
@@ -14,10 +15,11 @@ import { FormField } from "../../components/FormField";
 import { Modal } from "../../components/Modal";
 import { Select } from "../../components/Select";
 import { StatusBadge, formatInternStatusLabel, internStatusVariant } from "../../components/StatusBadge";
-import { Button, Drawer, ErrorState, PageHeader } from "../../components/ui";
+import { Button, Chip, Drawer, ErrorState, PageHeader } from "../../components/ui";
 import { ApiError, api } from "../../lib/api";
 import { isHeadOrManager, useAuth } from "../../lib/auth";
 import { useBatch } from "../../lib/batch";
+import { formatDate, formatDays, formatPercent, formatTakenOfWorking } from "../../lib/format";
 import type { AttendanceSummaryPageResponse, AttendanceSummaryRow, Intern } from "../../lib/types";
 
 type LeaveType = "sick" | "casual" | "optional" | "planned" | "college" | "other";
@@ -221,7 +223,7 @@ export function AttendancePage() {
     <div className="space-y-4">
       <PageHeader
         title="Attendance"
-        subtitle={`${selectedBatch ? selectedBatch.name : "All batches"} · Leave & WFH totals and % of elapsed working days`}
+        subtitle={`${selectedBatch ? selectedBatch.name : "All batches"} · Leave & WFH against working days so far`}
         action={
           adminAccess ? (
             <>
@@ -269,7 +271,7 @@ export function AttendancePage() {
                     onClick={() => openDrawer(item.intern_id)}
                     className="rounded-full border border-amber-border bg-amber-soft px-2 py-0.5 text-[11px] font-medium text-amber-ink hover:underline"
                   >
-                    {item.intern_name} ({item.leave_type})
+                    {item.intern_name}
                   </button>
                 ))}
               </div>
@@ -333,6 +335,8 @@ export function AttendancePage() {
           rows={data?.rows || []}
           rowKey={(r) => r.intern_id}
           loading={loading}
+          sortBy="leave"
+          sortDir="desc"
           onRowClick={(r) => openDrawer(r.intern_id)}
           emptyMessage="No attendance records found. Adjust filters or sync your tracker sheets."
           columns={[
@@ -342,53 +346,68 @@ export function AttendancePage() {
               sortValue: (r) => r.intern_name,
               render: (r) => (
                 <div>
-                  <span className="font-semibold text-primary-pressed hover:underline">
+                  <span className="font-semibold text-sapphire hover:underline">
                     {r.intern_name}
                   </span>
-                  <div className="mt-0.5 flex items-center gap-1.5 text-[11px] text-ink-muted">
-                    <span>{r.intern_code || "—"}</span>
-                    <StatusBadge
-                      label={formatInternStatusLabel(r.status)}
-                      variant={internStatusVariant(r.status)}
-                    />
+                  <div className="mt-0.5 font-mono text-[11px] text-ink-muted">
+                    {r.intern_code || "—"}
                   </div>
                 </div>
               ),
             },
             {
-              key: "leave",
-              header: "Leave Days",
-              sortValue: (r) => r.leave_days,
+              key: "status",
+              header: "Status",
+              sortValue: (r) => formatInternStatusLabel(r.status),
               render: (r) => (
-                <div className="whitespace-nowrap">
-                  <strong className="text-ink">{r.leave_days}</strong>
-                  <span className="ml-1.5 text-[11px] text-ink-muted">({r.leave_pct}%)</span>
-                </div>
-              ),
-            },
-            {
-              key: "wfh",
-              header: "WFH Days",
-              sortValue: (r) => r.wfh_days,
-              render: (r) => (
-                <div className="whitespace-nowrap">
-                  <strong className="text-ink">{r.wfh_days}</strong>
-                  <span className="ml-1.5 text-[11px] text-ink-muted">({r.wfh_pct}%)</span>
-                </div>
+                <StatusBadge
+                  label={formatInternStatusLabel(r.status)}
+                  variant={internStatusVariant(r.status)}
+                />
               ),
             },
             {
               key: "working",
-              header: "Elapsed Days",
+              header: "Working days so far",
               sortValue: (r) => r.working_days_elapsed,
-              headerClassName: "hidden sm:table-cell",
-              cellClassName: "hidden sm:table-cell",
-              render: (r) => <span className="text-ink-muted">{r.working_days_elapsed} days</span>,
+              render: (r) => (
+                <span
+                  className="inline-flex items-center gap-1 text-xs tabular-nums text-ink-muted"
+                  title="Working days from the intern's start date until today (or until the exit date), excluding weekends and holidays."
+                >
+                  {formatDays(r.working_days_elapsed)}
+                  <Info className="h-3 w-3 shrink-0 opacity-60" aria-hidden="true" />
+                </span>
+              ),
             },
             {
-              key: "summary",
-              header: "Breakdown",
-              render: (r) => <span className="text-xs text-ink">{r.summary_text}</span>,
+              key: "leave",
+              header: "Leave taken",
+              sortValue: (r) => r.leave_days,
+              render: (r) => (
+                <Chip>{formatTakenOfWorking(r.leave_days, r.working_days_elapsed)}</Chip>
+              ),
+            },
+            {
+              key: "wfh",
+              header: "WFH taken",
+              sortValue: (r) => r.wfh_days,
+              render: (r) => (
+                <Chip>{formatTakenOfWorking(r.wfh_days, r.working_days_elapsed)}</Chip>
+              ),
+            },
+            {
+              key: "attendance_pct",
+              header: "Attendance",
+              sortValue: (r) =>
+                r.working_days_elapsed > 0 ? Math.max(0, 100 - r.leave_pct) : -1,
+              render: (r) => (
+                <span className="text-xs font-semibold tabular-nums text-ink">
+                  {r.working_days_elapsed > 0
+                    ? formatPercent(Math.max(0, 100 - r.leave_pct))
+                    : "—"}
+                </span>
+              ),
             },
           ]}
         />
@@ -406,35 +425,26 @@ export function AttendancePage() {
             <p className="text-ink-muted">Loading entries...</p>
           ) : (
             <>
-              {/* Totals by type */}
+              {/* Plain Leave / WFH filter pills (no leave-category breakdown) */}
               <div className="flex flex-wrap gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => setDrawerTypeFilter("")}
-                  className={`rounded-full border px-2.5 py-1 text-[11px] font-semibold ${
-                    drawerTypeFilter === ""
-                      ? "border-sapphire bg-sapphire text-white"
-                      : "border-border-subtle bg-surface-subtle text-ink"
-                  }`}
-                >
-                  All types
-                </button>
-                {Object.entries(drawerData.totals_by_type)
-                  .filter(([, days]) => days > 0)
-                  .map(([k, days]) => (
-                    <button
-                      key={k}
-                      type="button"
-                      onClick={() => setDrawerTypeFilter((prev) => (prev === k ? "" : k))}
-                      className={`rounded-full border px-2.5 py-1 text-[11px] font-semibold capitalize ${
-                        drawerTypeFilter === k
-                          ? "border-sapphire bg-sapphire text-white"
-                          : "border-border-subtle bg-surface-subtle text-ink"
-                      }`}
-                    >
-                      {k === "wfh" ? "WFH" : k}: {days}d
-                    </button>
-                  ))}
+                {[
+                  { key: "", label: "All days" },
+                  { key: "leave", label: "Leave" },
+                  { key: "wfh", label: "WFH" },
+                ].map((opt) => (
+                  <button
+                    key={opt.key || "all"}
+                    type="button"
+                    onClick={() => setDrawerTypeFilter(opt.key)}
+                    className={`rounded-full border px-2.5 py-1 text-[11px] font-semibold ${
+                      drawerTypeFilter === opt.key
+                        ? "border-sapphire bg-sapphire text-white"
+                        : "border-border-subtle bg-surface-subtle text-ink"
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
               </div>
 
               {/* Entries grouped by month */}
@@ -444,7 +454,7 @@ export function AttendancePage() {
                 <div className="space-y-4">
                   {drawerData.monthly_groups.map((grp) => {
                     const visible = drawerTypeFilter
-                      ? grp.entries.filter((e) => e.type === drawerTypeFilter)
+                      ? grp.entries.filter((e) => e.kind === drawerTypeFilter)
                       : grp.entries;
                     if (visible.length === 0) return null;
                     return (
@@ -461,16 +471,17 @@ export function AttendancePage() {
                             >
                               <div className="min-w-0">
                                 <div className="flex items-center gap-1.5">
-                                  <strong className="tabular-nums text-ink">{entry.date}</strong>
+                                  <strong className="tabular-nums text-ink">{formatDate(entry.date)}</strong>
                                   <StatusBadge
                                     label={
                                       entry.kind === "wfh"
                                         ? "WFH"
-                                        : `${entry.type.charAt(0).toUpperCase() + entry.type.slice(1)}${
-                                            entry.half_day ? " (Half)" : ""
-                                          }`
+                                        : entry.half_day
+                                        ? "Leave (Half day)"
+                                        : "Leave"
                                     }
                                     variant={entry.kind === "wfh" ? "info" : "warning"}
+                                    showIcon={false}
                                   />
                                 </div>
                                 {entry.reason && (

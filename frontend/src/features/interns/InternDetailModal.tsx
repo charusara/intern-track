@@ -13,6 +13,7 @@ import { Select } from "../../components/Select";
 import { ApiError, api, formatIstDateTime } from "../../lib/api";
 import { isHeadOrManager, useAuth } from "../../lib/auth";
 import { useBatch } from "../../lib/batch";
+import { formatDate, formatDays } from "../../lib/format";
 import type { AllocatedDepartment, InternDetail, InternStatus } from "../../lib/types";
 
 const STATUS_OPTIONS: InternStatus[] = [
@@ -446,7 +447,7 @@ export function InternDetailModal({
                     <div>
                       <div className="text-ink-muted">Dates</div>
                       <strong className="text-ink">
-                        {detail.intern.start_date} → {detail.intern.end_date ?? "Ongoing"}
+                        {formatDate(detail.intern.start_date)} → {detail.intern.end_date ? formatDate(detail.intern.end_date) : "Ongoing"}
                       </strong>
                     </div>
                     {adminAccess && (
@@ -507,7 +508,7 @@ export function InternDetailModal({
                       <div>
                         <div className="text-ink-muted">Exit Date &amp; Note</div>
                         <strong className="text-ink">
-                          {detail.intern.exit_date}
+                          {formatDate(detail.intern.exit_date)}
                           {detail.intern.exit_note ? ` — ${detail.intern.exit_note}` : ""}
                         </strong>
                       </div>
@@ -633,7 +634,7 @@ export function InternDetailModal({
                           <td className="px-2.5 py-1.5 font-medium text-ink">{h.mentor_name}</td>
                           <td className="px-2.5 py-1.5">Phase {h.phase}</td>
                           <td className="px-2.5 py-1.5 text-ink-muted">
-                            {h.period_start} → {h.period_end}
+                            {formatDate(h.period_start)} → {formatDate(h.period_end)}
                           </td>
                           <td className="px-2.5 py-1.5 text-ink-muted">
                             {h.confirmed_at ? formatIstDateTime(h.confirmed_at) : "—"}
@@ -676,8 +677,7 @@ export function InternDetailModal({
                     {detail.leave_records.map((lr) => (
                       <div key={lr.id} className="flex items-center justify-between px-3 py-1.5">
                         <span>
-                          <strong>{lr.date}</strong> · <span className="capitalize">{lr.category}</span>{" "}
-                          ({lr.days}d)
+                          <strong>{formatDate(lr.date)}</strong> · Leave ({formatDays(lr.days)})
                         </span>
                         <span className="text-ink-muted">{lr.reason || "—"}</span>
                       </div>

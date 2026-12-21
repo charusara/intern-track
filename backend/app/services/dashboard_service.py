@@ -1,11 +1,11 @@
 from collections import Counter, defaultdict
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
 from app.config import settings
-from app.domain.dates import compute_week_working_dates, today_in_tz
+from app.domain.dates import compute_week_working_dates, format_ist_datetime, today_in_tz
 from app.domain.lifecycle import is_exited_status, validate_status
 from app.models.curriculum import LearningWeek
 from app.models.email_schedule import EmailSchedule
@@ -269,9 +269,7 @@ def get_dashboard_summary(
         )
     next_sched = db.scalar(sched_stmt)
     if next_sched is not None and next_sched.scheduled_for is not None:
-        next_email_date = next_sched.scheduled_for.astimezone(timezone(timedelta(hours=5, minutes=30))).strftime(
-            "%d %b %Y, %I:%M %p IST"
-        )
+        next_email_date = format_ist_datetime(next_sched.scheduled_for, settings.app_timezone)
     else:
         upcoming_wk = next((w for w in weeks_schedule if w["status"] in {"This week", "Upcoming"}), None)
         next_email_date = upcoming_wk["start_date"] if upcoming_wk else None

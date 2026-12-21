@@ -11,11 +11,18 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - **Dashboard & Navigation (`Group A`)**
   - Standard React Router modal-route pattern (`/interns/:internId?tab=...` with `backgroundLocation`) preserving underlying scroll, filters, and sort on X, Esc, backdrop click, or browser Back; direct links close back to `/interns`.
   - Automated modal-route & `Most leave taken` test coverage in `frontend/src/test/v2Screens.test.tsx`.
+- **Attendance & Date Formatting (`Group B`)**
+  - Shared `formatDate` (`"29 Oct 2026"`) & `formatDateTime` / `formatIstDateTime` (`"29 Oct 2026, 9:30 am"`, lowercase `am/pm` in IST) helpers in `frontend/src/lib/format.ts` and `backend/app/domain/dates.py` (`format_ist_date`, `format_ist_datetime`).
+  - Dedicated `Status` column, `Working days so far` column with explanatory tooltip, and `"X of Y days"` leave/WFH chips sorted by most leave taken first.
 
 ### Changed
 - **Dashboard & Navigation (`Group A`)**
   - Fixed 5-row height (`h-[262px]`, exact row heights) across `Most leave taken`, `Top WFH`, `Top Scores`, and `Mentors & Scoring Progress` cards so no scrollbar or phantom overflow appears when `<= 5` rows exist.
   - Synchronized version metadata to `1.1.1` across `backend/app/main.py`, `frontend/package.json`, and `Layout.tsx`.
+
+### Removed
+- **Attendance (`Group B`)**
+  - Removed `"elapsed days"` jargon and leave-category breakdowns (`Sick`, `Casual`, etc.) from the Attendance table, Today chips, detail drawer, and Intern Detail attendance list, showing plain Leave and WFH records only.
 
 ### Corrections
 - **Most leave taken card (`A2`)**: Reversed an earlier `v1.1.0` UI change that ranked `Top Attendance` by highest attendance percentage; `dashboard_service.py` now ranks by **most leave days taken** (`days > 0`, descending with ties broken alphabetically) and `DashboardPage.tsx` titles the card **`Most leave taken`** displaying leave days in neutral chips.
