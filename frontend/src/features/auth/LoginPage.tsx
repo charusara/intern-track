@@ -119,14 +119,22 @@ export function LoginPage() {
   }
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-page p-4 sm:p-6">
-      <div className="w-full max-w-md rounded-2xl border border-border-subtle border-t-4 border-t-primary bg-surface p-6 sm:p-7 shadow-modal">
+    <div
+      className="flex min-h-screen items-center justify-center p-4 sm:p-6"
+      style={{
+        backgroundImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160' viewBox='0 0 160 160'%3E%3Cpath d='M0 80 Q40 40 80 80 T160 80' fill='none' stroke='%23FFFFFF' stroke-opacity='0.06' stroke-width='1.2' stroke-dasharray='5 7'/%3E%3Ccircle cx='120' cy='32' r='16' fill='none' stroke='%23FFFFFF' stroke-opacity='0.05' stroke-width='1'/%3E%3C/svg%3E"), var(--gradient-brand)`,
+      }}
+    >
+      <div className="w-full max-w-md rounded-xl border border-border-subtle bg-surface p-6 shadow-modal sm:p-7">
         <div className="mb-2 flex items-center gap-2.5">
-          <span className="inline-flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-sidebar-from to-primary text-sm font-bold text-white shadow-sm">
+          <span
+            className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-ice-border text-sm font-bold text-white shadow-sm"
+            style={{ backgroundImage: "var(--gradient-brand)" }}
+          >
             IT
           </span>
           <div>
-            <h1 className="text-xl font-bold tracking-tight text-ink">InternTrack</h1>
+            <h1 className="text-xl font-semibold tracking-tight text-ink">InternTrack</h1>
             <p className="text-xs text-ink-muted">Internship Lifecycle Platform</p>
           </div>
         </div>

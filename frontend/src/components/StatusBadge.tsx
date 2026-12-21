@@ -1,9 +1,11 @@
 import {
   AlertTriangle,
+  Ban,
   CheckCircle2,
   Clock,
   PauseCircle,
   PlayCircle,
+  UserMinus,
   XCircle,
 } from "lucide-react";
 
@@ -12,6 +14,8 @@ export type BadgeVariant =
   | "upcoming"
   | "completed"
   | "on_hold"
+  | "resigned"
+  | "terminated"
   | "danger"
   | "success"
   | "warning"
@@ -20,58 +24,74 @@ export type BadgeVariant =
   | "cyan";
 
 const VARIANT_CLASSES: Record<BadgeVariant, string> = {
-  active: "bg-primary-soft text-primary-pressed border-primary-border",
-  success: "bg-primary-soft text-primary-pressed border-primary-border",
-  upcoming: "bg-secondary-soft text-secondary-ink border-secondary-border",
-  info: "bg-secondary-soft text-secondary-ink border-secondary-border",
-  cyan: "bg-cyan-soft text-cyan-ink border-cyan-border",
-  completed: "bg-slate-soft text-slate-ink border-slate-border",
-  neutral: "bg-slate-soft text-slate-ink border-slate-border",
+  active: "bg-success-soft text-success-ink border-success-border",
+  success: "bg-success-soft text-success-ink border-success-border",
+  upcoming: "bg-ice text-sapphire border-ice-border",
+  info: "bg-ice text-steel border-ice-border",
+  cyan: "bg-ice text-sapphire border-ice-border",
+  completed: "bg-ice text-ink border-ice-border",
+  neutral: "bg-ice text-slate-ink border-ice-border",
   on_hold: "bg-amber-soft text-amber-ink border-amber-border",
   warning: "bg-amber-soft text-amber-ink border-amber-border",
-  danger: "bg-rose-soft text-rose-ink border-rose-border",
+  resigned: "bg-danger-soft text-danger-ink border-danger-border",
+  terminated: "bg-danger-soft text-danger-ink border-danger-border",
+  danger: "bg-danger-soft text-danger-ink border-danger-border",
 };
+
+function iconForVariant(variant: BadgeVariant) {
+  switch (variant) {
+    case "active":
+      return PlayCircle;
+    case "upcoming":
+    case "info":
+    case "cyan":
+      return Clock;
+    case "on_hold":
+      return PauseCircle;
+    case "completed":
+    case "success":
+    case "neutral":
+      return CheckCircle2;
+    case "resigned":
+      return UserMinus;
+    case "terminated":
+      return Ban;
+    case "warning":
+      return AlertTriangle;
+    case "danger":
+      return XCircle;
+  }
+}
 
 export function StatusBadge({
   label,
   variant = "neutral",
-  showIcon = false,
+  showIcon = true,
 }: {
   label: string;
   variant?: BadgeVariant;
   showIcon?: boolean;
 }) {
-  const Icon =
-    variant === "active"
-      ? PlayCircle
-      : variant === "success" || variant === "completed" || variant === "neutral"
-      ? CheckCircle2
-      : variant === "upcoming" || variant === "info" || variant === "cyan"
-      ? Clock
-      : variant === "on_hold"
-      ? PauseCircle
-      : variant === "warning"
-      ? AlertTriangle
-      : XCircle;
-
+  const Icon = iconForVariant(variant);
   return (
     <span
       className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold leading-4 whitespace-nowrap ${VARIANT_CLASSES[variant]}`}
     >
-      {showIcon && <Icon className="h-3 w-3 shrink-0" />}
+      {showIcon && <Icon className="h-3 w-3 shrink-0" aria-hidden="true" />}
       {label}
     </span>
   );
 }
 
 export function formatInternStatusLabel(status: string): string {
-  switch (status) {
+  switch (status.toLowerCase()) {
     case "selected":
     case "upcoming":
-      return "Selected";
+      return "Upcoming";
     case "active":
-    case "on_hold":
       return "Active";
+    case "on_hold":
+      return "On hold";
     case "completed":
       return "Completed";
     case "resigned":
@@ -85,7 +105,7 @@ export function formatInternStatusLabel(status: string): string {
 }
 
 export function internStatusVariant(status: string): BadgeVariant {
-  switch (status) {
+  switch (status.toLowerCase()) {
     case "active":
       return "active";
     case "selected":
@@ -97,8 +117,9 @@ export function internStatusVariant(status: string): BadgeVariant {
       return "completed";
     case "resigned":
     case "withdrawn":
+      return "resigned";
     case "terminated":
-      return "danger";
+      return "terminated";
     default:
       return "neutral";
   }

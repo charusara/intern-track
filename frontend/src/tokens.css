@@ -1,82 +1,102 @@
-/* Single source of truth for InternTrack design tokens (cohesive pure-blue theme).
- * Colours are stored as RGB channel triplets so Tailwind opacity modifiers (/15, /40, /70, etc.) work everywhere.
+/* Single source of truth for InternTrack design tokens.
+ * Direction: Midnight Navy & Steel Blue · Cool Off-White Surfaces · Restrained Champagne Accent.
+ * Colours are stored as space-separated RGB channel triplets so Tailwind opacity modifiers work everywhere.
  */
 :root {
   color-scheme: light;
 
-  /* Classic deep navy-blue sidebar & dark surfaces */
-  --rgb-sidebar-from: 15 41 77;       /* #0F294D */
-  --rgb-sidebar-to: 23 58 107;        /* #173A6B */
-  --rgb-sidebar-accent: 96 165 250;   /* #60A5FA */
-  --rgb-sidebar-muted: 186 208 238;   /* #BAD0EE */
-  --rgb-sidebar-light: 239 246 255;   /* #EFF6FF */
+  /* Core Brand Palette */
+  --rgb-midnight: 11 31 63;           /* #0B1F3F — sidebar start, login bg */
+  --rgb-sapphire: 20 48 95;           /* #14305F — primary */
+  --rgb-sapphire-hover: 27 63 122;    /* #1B3F7A — primary hover */
+  --rgb-sapphire-pressed: 15 37 74;   /* #0F254A — primary pressed */
+  --rgb-steel: 61 99 153;             /* #3D6399 — steel blue / info */
+  --rgb-link: 43 87 151;              /* #2B5797 — links & focus ring */
+  --rgb-ice: 232 238 247;             /* #E8EEF7 — selected / subtle fill */
+  --rgb-ice-border: 203 215 234;      /* #CBD7EA — subtle blue border */
 
-  /* Royal blue primary & harmonious cobalt/sky blue secondary accents */
-  --rgb-primary: 29 78 216;           /* #1D4ED8 */
-  --rgb-primary-hover: 30 64 175;     /* #1E40AF */
-  --rgb-primary-pressed: 30 58 138;   /* #1E3A8A */
-  --rgb-primary-soft: 239 246 255;    /* #EFF6FF */
-  --rgb-primary-border: 191 219 254;  /* #BFDBFE */
+  /* Restrained Champagne Accent (active nav marker, #1 rank badge, small highlights ONLY) */
+  --rgb-champagne: 184 151 90;        /* #B8975A */
+  --rgb-champagne-soft: 247 242 232;  /* #F7F2E8 */
+  --rgb-champagne-border: 223 204 166;/* #DFCCA6 */
+  --rgb-champagne-ink: 120 92 40;     /* #785C28 — WCAG AA text on soft bg */
 
-  --rgb-secondary: 37 99 235;         /* #2563EB */
-  --rgb-secondary-soft: 239 246 255;  /* #EFF6FF */
-  --rgb-secondary-border: 191 219 254;/* #BFDBFE */
-  --rgb-secondary-ink: 30 64 175;     /* #1E40AF */
+  /* Sidebar Tokens */
+  --rgb-sidebar-from: 11 31 63;       /* #0B1F3F */
+  --rgb-sidebar-to: 20 48 95;         /* #14305F */
+  --rgb-sidebar-accent: 184 151 90;   /* #B8975A — active left marker */
+  --rgb-sidebar-muted: 184 198 220;   /* #B8C6DC */
+  --rgb-sidebar-light: 244 246 250;   /* #F4F6FA */
 
-  /* Mapped to cohesive light blue (no teal/cyan clash) */
-  --rgb-cyan-brand: 59 130 246;       /* #3B82F6 */
-  --rgb-cyan-sky: 96 165 250;         /* #60A5FA */
-  --rgb-cyan-soft: 235 244 255;       /* #EBF4FF */
-  --rgb-cyan-border: 186 218 255;     /* #BADAFF */
-  --rgb-cyan-ink: 29 78 216;          /* #1D4ED8 */
+  /* Semantic Primary/Secondary mapped to Deep Sapphire & Steel Blue */
+  --rgb-primary: 20 48 95;            /* #14305F */
+  --rgb-primary-hover: 27 63 122;     /* #1B3F7A */
+  --rgb-primary-pressed: 15 37 74;    /* #0F254A */
+  --rgb-primary-soft: 232 238 247;    /* #E8EEF7 */
+  --rgb-primary-border: 203 215 234;  /* #CBD7EA */
 
-  /* Airy blue-tinted neutral surfaces & WCAG AA text */
-  --rgb-page: 242 246 252;            /* #F2F6FC */
+  --rgb-secondary: 61 99 153;         /* #3D6399 */
+  --rgb-secondary-soft: 232 238 247;  /* #E8EEF7 */
+  --rgb-secondary-border: 203 215 234;/* #CBD7EA */
+  --rgb-secondary-ink: 20 48 95;      /* #14305F */
+
+  /* Legacy alias slots mapped to Steel Blue / Ice Mist (zero teal/cyan anywhere) */
+  --rgb-cyan-brand: 61 99 153;        /* #3D6399 */
+  --rgb-cyan-sky: 102 135 181;        /* #6687B5 */
+  --rgb-cyan-soft: 232 238 247;       /* #E8EEF7 */
+  --rgb-cyan-border: 203 215 234;     /* #CBD7EA */
+  --rgb-cyan-ink: 20 48 95;           /* #14305F */
+
+  /* Surfaces & Typography */
+  --rgb-page: 244 246 250;            /* #F4F6FA */
   --rgb-surface: 255 255 255;         /* #FFFFFF */
-  --rgb-surface-subtle: 247 250 254;  /* #F7FAFE */
-  --rgb-surface-hover: 237 244 252;   /* #EDF4FC */
-  --rgb-border-subtle: 216 226 240;   /* #D8E2F0 */
-  --rgb-border-strong: 182 200 226;   /* #B6C8E2 */
-  --rgb-ink: 18 35 61;                /* #12233D */
-  --rgb-ink-muted: 74 96 128;         /* #4A6080 */
+  --rgb-surface-subtle: 248 250 253;  /* #F8FAFD */
+  --rgb-surface-hover: 232 238 247;   /* #E8EEF7 */
+  --rgb-border-subtle: 225 232 242;   /* #E1E8F2 */
+  --rgb-border-strong: 196 208 226;   /* #C4D0E2 */
+  --rgb-ink: 15 30 54;                /* #0F1E36 */
+  --rgb-ink-muted: 90 104 128;        /* #5A6880 */
 
-  /* Table header */
-  --rgb-table-head: 235 243 254;      /* #EBF3FE */
-  --rgb-table-head-ink: 23 58 107;    /* #173A6B */
+  /* Table Header */
+  --rgb-table-head: 232 238 247;      /* #E8EEF7 */
+  --rgb-table-head-ink: 15 30 54;     /* #0F1E36 */
 
-  /* Neutral badge (slate) */
-  --rgb-slate-soft: 241 245 249;      /* #F1F5F9 */
-  --rgb-slate-border: 203 213 225;    /* #CBD5E1 */
-  --rgb-slate-ink: 51 65 85;          /* #334155 */
+  /* Neutral Badge (Ice Mist / Navy) */
+  --rgb-slate-soft: 232 238 247;      /* #E8EEF7 */
+  --rgb-slate-border: 203 215 234;    /* #CBD7EA */
+  --rgb-slate-ink: 44 62 90;          /* #2C3E5A */
 
-  /* Status colours (kept distinct for accessibility) */
-  --rgb-amber: 217 119 6;             /* #D97706 */
-  --rgb-amber-soft: 254 243 199;      /* #FEF3C7 */
-  --rgb-amber-border: 253 230 138;    /* #FDE68A */
-  --rgb-amber-ink: 146 64 14;         /* #92400E */
+  /* Muted Status Colours (WCAG AA compliant) */
+  --rgb-success: 31 122 77;           /* #1F7A4D */
+  --rgb-success-soft: 234 245 239;    /* #EAF5EF */
+  --rgb-success-border: 185 223 203;  /* #B9DFCB */
+  --rgb-success-ink: 21 90 56;        /* #155A38 */
 
-  --rgb-danger: 220 38 38;            /* #DC2626 */
-  --rgb-danger-soft: 254 226 226;     /* #FEE2E2 */
-  --rgb-danger-border: 254 202 202;   /* #FECACA */
-  --rgb-danger-ink: 153 27 27;        /* #991B1B */
+  --rgb-amber: 183 121 31;            /* #B7791F — warning */
+  --rgb-amber-soft: 251 244 231;      /* #FBF4E7 */
+  --rgb-amber-border: 237 213 168;    /* #EDD5A8 */
+  --rgb-amber-ink: 128 82 14;         /* #80520E */
 
-  --rgb-rose: 225 29 72;              /* #E11D48 */
-  --rgb-rose-soft: 255 228 230;       /* #FFE4E6 */
-  --rgb-rose-border: 254 205 211;     /* #FECDD3 */
-  --rgb-rose-ink: 159 18 57;          /* #9F1239 */
+  --rgb-danger: 180 35 24;            /* #B42318 */
+  --rgb-danger-soft: 252 236 234;     /* #FCECEA */
+  --rgb-danger-border: 242 197 193;   /* #F2C5C1 */
+  --rgb-danger-ink: 138 25 17;        /* #8A1911 */
 
-  /* Clean single-hue sapphire -> royal -> cobalt blue gradient */
+  --rgb-rose: 180 35 24;              /* #B42318 — unified muted danger */
+  --rgb-rose-soft: 252 236 234;       /* #FCECEA */
+  --rgb-rose-border: 242 197 193;     /* #F2C5C1 */
+  --rgb-rose-ink: 138 25 17;          /* #8A1911 */
+
+  /* ONE Signature Gradient: Midnight Navy -> Deep Sapphire (sidebar, login, primary buttons ONLY) */
   --gradient-brand: linear-gradient(
     135deg,
-    rgb(var(--rgb-sidebar-to)),
-    rgb(var(--rgb-primary)) 55%,
-    rgb(var(--rgb-secondary))
+    rgb(var(--rgb-midnight)) 0%,
+    rgb(var(--rgb-sapphire)) 100%
   );
 
-  /* Radii & shadows */
-  --radius-sm: 0.375rem;
-  --radius-md: 0.5rem;
-  --radius-lg: 0.75rem;
-  --shadow-card: 0 1px 2px 0 rgb(15 41 77 / 0.05), 0 1px 3px 0 rgb(15 41 77 / 0.04);
-  --shadow-modal: 0 12px 32px -4px rgb(15 41 77 / 0.24), 0 4px 12px -2px rgb(15 41 77 / 0.12);
+  /* Radii & Soft Navy-Tinted Elevation */
+  --radius-control: 0.5rem;           /* 8px */
+  --radius-card: 0.75rem;             /* 12px */
+  --shadow-card: 0 1px 2px 0 rgb(11 31 63 / 0.05), 0 2px 8px -2px rgb(11 31 63 / 0.04);
+  --shadow-modal: 0 16px 40px -8px rgb(11 31 63 / 0.24), 0 4px 14px -2px rgb(11 31 63 / 0.12);
 }

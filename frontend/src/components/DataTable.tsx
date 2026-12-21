@@ -11,14 +11,14 @@ import {
 } from "lucide-react";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import { TealSelect, type TealSelectOption } from "./TealSelect";
+import { Select, type SelectOption } from "./Select";
 
 export interface Column<T> {
   key: string;
   header: string;
   sortKey?: string;
   sortValue?: (row: T) => string | number | null | undefined;
-  filterOptions?: TealSelectOption[];
+  filterOptions?: SelectOption[];
   filterValue?: string;
   onFilterChange?: (val: string) => void;
   filterMatch?: (row: T, val: string) => boolean;
@@ -285,7 +285,7 @@ export function DataTable<T>({
             <div className="flex items-center gap-2 text-xs text-ink-muted">
               <span className="whitespace-nowrap">Rows</span>
               <div className="w-20">
-                <TealSelect
+                <Select
                   ariaLabel="Rows per page"
                   searchable={false}
                   compact
@@ -326,7 +326,7 @@ export function DataTable<T>({
         </div>
       ) : (
         <div
-          className={`w-full overflow-x-auto rounded-lg border border-border-subtle bg-surface ${
+          className={`scroll-thin w-full overflow-x-auto rounded-xl border border-border-subtle bg-surface shadow-card ${
             maxHeightClass ? `${maxHeightClass} overflow-y-auto` : ""
           }`}
         >
@@ -392,9 +392,9 @@ export function DataTable<T>({
                             {openFilterCol === col.key && (
                               <div
                                 ref={filterPopoverRef}
-                                className="absolute left-0 top-full z-30 mt-1 w-48 rounded-lg border border-border-strong bg-surface p-2 text-left normal-case tracking-normal shadow-dropdown"
+                                className="absolute left-0 top-full z-30 mt-1 w-48 rounded-lg border border-border-strong bg-surface p-2 text-left normal-case tracking-normal shadow-modal"
                               >
-                                <TealSelect
+                                <Select
                                   ariaLabel={`Filter by ${col.header}`}
                                   compact
                                   value={currentFilter}

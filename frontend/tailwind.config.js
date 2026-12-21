@@ -16,6 +16,24 @@ export default {
         ],
       },
       colors: {
+        midnight: tok("midnight"),
+        sapphire: {
+          DEFAULT: tok("sapphire"),
+          hover: tok("sapphire-hover"),
+          pressed: tok("sapphire-pressed"),
+        },
+        steel: tok("steel"),
+        link: tok("link"),
+        ice: {
+          DEFAULT: tok("ice"),
+          border: tok("ice-border"),
+        },
+        champagne: {
+          DEFAULT: tok("champagne"),
+          soft: tok("champagne-soft"),
+          border: tok("champagne-border"),
+          ink: tok("champagne-ink"),
+        },
         sidebar: {
           from: tok("sidebar-from"),
           to: tok("sidebar-to"),
@@ -65,6 +83,18 @@ export default {
           soft: tok("slate-soft"),
           border: tok("slate-border"),
           ink: tok("slate-ink"),
+        },
+        success: {
+          DEFAULT: tok("success"),
+          soft: tok("success-soft"),
+          border: tok("success-border"),
+          ink: tok("success-ink"),
+        },
+        warning: {
+          DEFAULT: tok("amber"),
+          soft: tok("amber-soft"),
+          border: tok("amber-border"),
+          ink: tok("amber-ink"),
         },
         amber: {
           DEFAULT: tok("amber"),

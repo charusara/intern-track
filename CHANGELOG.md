@@ -5,6 +5,22 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### UI Coverage Checklist (Midnight Navy & Champagne Redesign)
+
+| Surface / Route / Component | Notes from Audit | Migrated Status |
+| --- | --- | --- |
+| Design Tokens & CSS (`tokens.css`, `index.css`, `tailwind.config.js`) | Replaced teal/cyan/royal-blue tokens with Midnight Navy `#0B1F3F`, Deep Sapphire `#14305F`, Steel Blue `#3D6399`, Link Blue `#2B5797`, Ice Mist `#E8EEF7`, Champagne `#B8975A`, muted status ramp, `scroll-thin`, `prefers-reduced-motion`, 6% SVG pattern | [x] Done |
+| Shared Library (`ui.tsx`, `Select.tsx`, `StatusBadge.tsx`, `StatCard.tsx`, `Modal.tsx`, `ConfirmDialog.tsx`, `DataTable.tsx`, `EmptyState.tsx`, `FormField.tsx`, `ErrorBoundary.tsx`, `format.ts`) | Added `Button`, `Card`, `PageHeader`, `Chip`, `RankBadge`, `Skeleton`, `ErrorState`, `Pagination`, `ScrollArea`, `Avatar`, `Drawer`; renamed `TealSelect -> Select`; canonical labels (`Upcoming`) and status icons | [x] Done |
+| App Shell (`Layout.tsx`) & Login (`LoginPage.tsx`) + `ErrorBoundary` / `404` | Navy gradient sidebar with Champagne left active marker, footer Sign out + version only, role shown once in topbar, secondary AI Assistant button, navy gradient Login backdrop | [x] Done |
+| Dashboard (`DashboardPage.tsx`, `dashboard_service.py`) | Top Attendance ranking by highest attendance %; 6 identical KPI cards + 4 same-size cards (`Top Attendance`, `Top WFH`, `Top Scores` with #1 Champagne badge, `Mentors`) | [ ] Pending |
+| Interns (`InternsPage.tsx`, `InternDetailModal.tsx`, `MentorAllocationModal.tsx`, `AddPersonModal.tsx`, `PastePeopleModal.tsx`) | Toolbar wrapping, `PageHeader`, `Select`, URL-driven modal tabs, `Exited` panel with read-only scorecard | [ ] Pending |
+| Scoring (`ScoringPage.tsx`, `InternScoringPanel.tsx`) | Master-detail split, `Select`, 0–5 segmented radiogroup, progress/avg, sticky Save/Cancel footer, Scorecard tab | [ ] Pending |
+| Attendance (`AttendancePage.tsx`) | `PageHeader`, `Select`, Leave/WFH tables, synced slide-over `Drawer` without duplication | [ ] Pending |
+| Learning (`LearningCommunicationsPage.tsx`) | `PageHeader`, `Select`, today-or-later schedule validation, sent-week details popover, `Topics` count investigation, step numbers removed | [ ] Pending |
+| Users (`UsersPage.tsx`) | `PageHeader`, `Select`, role badges, active toggle confirm, Replace & Deactivate Mentor modal | [ ] Pending |
+| Drawers & Popovers (`AiAssistantDrawer.tsx`, `NotificationPopover.tsx`) | Migrated onto shared `Drawer`, `Button`, `ScrollArea`, navy tokens | [ ] Pending |
+| Non-visual Surfaces (`index.html` favicon, email HTML template, PDF/DOCX exports, docs) | Favicon `#0B1F3F` + `#B8975A`; email HTML & PDF/DOCX navy styling; `README.md`, `ARCHITECTURE.md`, `USER_GUIDE.md` updated | [ ] Pending |
+
 ## [1.1.0] - 2026-12-21
 
 ### Before / After

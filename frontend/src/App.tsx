@@ -1,6 +1,7 @@
 import React, { Suspense, lazy } from "react";
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import { ConfirmProvider } from "./components/ConfirmDialog";
+import { ErrorBoundary, NotFoundPage } from "./components/ErrorBoundary";
 import { Layout } from "./components/Layout";
 import { LoginPage } from "./features/auth/LoginPage";
 import { AuthProvider, useAuth } from "./lib/auth";
@@ -30,8 +31,9 @@ const LearningCommunicationsPage = lazy(() =>
 
 function RouteFallback() {
   return (
-    <div className="flex min-h-[240px] items-center justify-center p-8 text-xs text-ink-muted">
-      Loading view...
+    <div className="flex min-h-[240px] flex-col items-center justify-center gap-2 p-8 text-xs text-ink-muted">
+      <div className="h-5 w-5 animate-spin rounded-full border-2 border-ice-border border-t-sapphire" />
+      <span>Loading view...</span>
     </div>
   );
 }
@@ -100,7 +102,7 @@ function AppRoutes() {
                 }
               />
               <Route path="/learning-plan" element={<Navigate to="/learning" replace />} />
-              <Route path="*" element={<Navigate to="/" replace />} />
+              <Route path="*" element={<NotFoundPage />} />
             </Route>
           </Routes>
         </Suspense>
@@ -111,10 +113,12 @@ function AppRoutes() {
 
 export default function App() {
   return (
-    <AuthProvider>
-      <BrowserRouter>
-        <AppRoutes />
-      </BrowserRouter>
-    </AuthProvider>
+    <ErrorBoundary>
+      <AuthProvider>
+        <BrowserRouter>
+          <AppRoutes />
+        </BrowserRouter>
+      </AuthProvider>
+    </ErrorBoundary>
   );
 }

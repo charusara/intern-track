@@ -22,8 +22,9 @@ import { api } from "../lib/api";
 import { isHeadOrManager, useAuth } from "../lib/auth";
 import { useBatch } from "../lib/batch";
 import type { AppNotification, UserRole } from "../lib/types";
+import { Select } from "./Select";
+import { Avatar, Button } from "./ui";
 import { StatusBadge, formatRoleLabel } from "./StatusBadge";
-import { TealSelect } from "./TealSelect";
 
 const ACCESS_RULES: Record<
   UserRole,
@@ -94,13 +95,6 @@ export function Layout() {
     { to: "/learning", label: "Learning", icon: BookOpen, show: adminAccess },
   ];
 
-  const initials = (user?.name || "U")
-    .split(" ")
-    .map((p) => p[0])
-    .slice(0, 2)
-    .join("")
-    .toUpperCase();
-
   const perms = ACCESS_RULES[role] ?? ACCESS_RULES.mentor;
 
   const batchOptions = [
@@ -112,14 +106,20 @@ export function Layout() {
   ];
 
   const sidebarContent = (
-    <div className="flex h-full flex-col bg-gradient-to-b from-sidebar-from to-sidebar-to px-3.5 py-4 text-sidebar-light">
+    <div
+      className="flex h-full flex-col px-3.5 py-4 text-sidebar-light"
+      style={{ backgroundImage: "var(--gradient-brand)" }}
+    >
       <div className="mb-4 flex shrink-0 items-center justify-between border-b border-white/10 px-2 pb-3.5">
         <div className="flex items-center gap-2.5">
-          <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br from-sidebar-accent to-primary text-xs font-bold text-white shadow-sm">
+          <span
+            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-white/20 text-xs font-bold text-white shadow-sm"
+            style={{ backgroundImage: "var(--gradient-brand)" }}
+          >
             IT
           </span>
           <div>
-            <div className="text-base font-bold tracking-tight text-white">InternTrack</div>
+            <div className="text-base font-semibold tracking-tight text-white">InternTrack</div>
             <div className="text-[11px] text-sidebar-muted">Internship Management</div>
           </div>
         </div>
@@ -133,7 +133,7 @@ export function Layout() {
         </button>
       </div>
 
-      <nav className="flex-1 space-y-1 overflow-y-auto pr-0.5" aria-label="Main navigation">
+      <nav className="scroll-thin flex-1 space-y-1 overflow-y-auto pr-0.5" aria-label="Main navigation">
         <div className="px-3 pb-1 text-[10px] font-semibold uppercase tracking-widest text-sidebar-muted/80">
           Workspace
         </div>
@@ -148,9 +148,9 @@ export function Layout() {
                 end={item.to === "/"}
                 onClick={() => setMobileNavOpen(false)}
                 className={({ isActive }) =>
-                  `flex items-center gap-2.5 rounded-lg border-l-[3px] px-3 py-2 text-sm transition ${
+                  `flex items-center gap-2.5 rounded-lg border-l-[3px] px-3 py-2 text-sm transition duration-150 ${
                     isActive
-                      ? "border-sidebar-accent bg-sidebar-accent/15 font-semibold text-white"
+                      ? "border-champagne bg-white/10 font-semibold text-white"
                       : "border-transparent font-medium text-sidebar-muted hover:bg-white/5 hover:text-white"
                   }`
                 }
@@ -162,22 +162,7 @@ export function Layout() {
           })}
       </nav>
 
-      <div className="mt-4 shrink-0 border-t border-white/10 pt-3.5 text-xs">
-        <div className="mb-2.5 flex items-center gap-2.5">
-          <div className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-sidebar-accent/20 text-xs font-bold text-sidebar-accent ring-1 ring-sidebar-accent/40">
-            {initials}
-          </div>
-          <div className="min-w-0 flex-1">
-            <div className="truncate font-semibold text-white">{user?.name}</div>
-            <div className="mt-0.5">
-              <StatusBadge
-                label={formatRoleLabel(role)}
-                variant={adminAccess ? "active" : "info"}
-              />
-            </div>
-          </div>
-        </div>
-        <div className="mb-2.5 truncate text-[11px] text-sidebar-muted">{user?.email}</div>
+      <div className="mt-4 shrink-0 border-t border-white/10 pt-3 text-xs">
         <button
           type="button"
           onClick={logout}
@@ -186,7 +171,7 @@ export function Layout() {
           <LogOut className="h-3.5 w-3.5" />
           Sign out
         </button>
-        <div className="mt-2 text-center text-[10px] text-sidebar-muted/70">
+        <div className="mt-2 text-center text-[10px] text-sidebar-muted/75">
           InternTrack v1.1.0
         </div>
       </div>
@@ -201,7 +186,7 @@ export function Layout() {
       {/* Mobile slide-out drawer */}
       {mobileNavOpen && (
         <div
-          className="fixed inset-0 z-50 flex bg-ink/50 backdrop-blur-[1px] lg:hidden"
+          className="fixed inset-0 z-50 flex bg-midnight/50 backdrop-blur-[1px] lg:hidden"
           onClick={() => setMobileNavOpen(false)}
         >
           <aside className="h-full w-64 max-w-[85vw]" onClick={(e) => e.stopPropagation()}>
@@ -218,20 +203,23 @@ export function Layout() {
               type="button"
               onClick={() => setMobileNavOpen(true)}
               aria-label="Open navigation menu"
-              className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-border-subtle bg-surface text-ink hover:border-primary hover:bg-primary-soft hover:text-primary-pressed lg:hidden"
+              className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-border-subtle bg-surface text-ink hover:border-sapphire hover:bg-ice hover:text-sapphire lg:hidden"
             >
               <Menu className="h-4 w-4" />
             </button>
             <div className="flex items-center gap-2 lg:hidden">
-              <span className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-gradient-to-br from-sidebar-accent to-primary text-xs font-bold text-white">
+              <span
+                className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-xs font-bold text-white"
+                style={{ backgroundImage: "var(--gradient-brand)" }}
+              >
                 IT
               </span>
-              <span className="hidden text-sm font-bold text-ink min-[440px]:inline">InternTrack</span>
+              <span className="hidden text-sm font-semibold text-ink min-[440px]:inline">InternTrack</span>
             </div>
 
             {batches.length > 0 && (
-              <div className="w-44 sm:w-56">
-                <TealSelect
+              <div className="w-40 sm:w-56">
+                <Select
                   ariaLabel="Batch scope"
                   compact
                   value={selectedBatchId !== null ? String(selectedBatchId) : ""}
@@ -244,48 +232,43 @@ export function Layout() {
           </div>
 
           <div className="flex items-center gap-2">
-            <button
-              type="button"
-              className="btn-soft px-2.5 py-1.5 text-xs"
-              onClick={() => setAiOpen(true)}
-            >
-              <Sparkles className="h-3.5 w-3.5" />
+            <Button variant="secondary" size="sm" onClick={() => setAiOpen(true)}>
+              <Sparkles className="h-3.5 w-3.5 text-steel" aria-hidden="true" />
               <span className="hidden sm:inline">AI Assistant</span>
-            </button>
+            </Button>
 
             <button
               type="button"
-              className="relative inline-flex h-9 w-9 items-center justify-center rounded-lg border border-border-subtle bg-surface text-ink transition hover:border-primary hover:bg-primary-soft hover:text-primary-pressed"
+              className="relative inline-flex h-9 w-9 items-center justify-center rounded-lg border border-border-subtle bg-surface text-ink transition hover:border-sapphire hover:bg-ice hover:text-sapphire"
               aria-label="Notifications and Audit"
               title="Notifications"
               onClick={() => setNotifOpen((prev) => !prev)}
             >
               <Bell className="h-4 w-4" />
               {unreadCount > 0 && (
-                <span className="absolute -right-1 -top-1 inline-flex h-4 min-w-[16px] items-center justify-center rounded-full bg-primary px-1 text-[10px] font-bold text-white">
+                <span className="absolute -right-1 -top-1 inline-flex h-4 min-w-[16px] items-center justify-center rounded-full bg-sapphire px-1 text-[10px] font-bold text-white">
                   {unreadCount}
                 </span>
               )}
             </button>
 
-            {/* Topbar User & "My access" Menu */}
+            {/* Topbar User & "My access" Menu (signed-in role shown ONCE here) */}
             <div className="relative" ref={accessRef}>
               <button
                 type="button"
                 onClick={() => setAccessOpen((prev) => !prev)}
                 aria-expanded={accessOpen}
                 aria-label="My access"
-                className="inline-flex items-center gap-2 rounded-lg border border-border-subtle bg-surface px-2 py-1 text-xs transition hover:border-primary hover:bg-primary-soft/50"
+                className="inline-flex items-center gap-2 rounded-lg border border-border-subtle bg-surface px-2 py-1 text-xs transition hover:border-sapphire hover:bg-ice/60"
               >
-                <span className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-primary-soft text-[11px] font-bold text-primary-pressed">
-                  {initials}
-                </span>
+                <Avatar name={user?.name || "U"} size="sm" />
                 <span className="hidden max-w-[110px] truncate font-medium text-ink md:inline">
                   {user?.name}
                 </span>
                 <StatusBadge
                   label={formatRoleLabel(role)}
-                  variant={adminAccess ? "active" : role === "mentor" ? "info" : "cyan"}
+                  variant={adminAccess ? "upcoming" : "info"}
+                  showIcon={false}
                 />
                 <ChevronDown className="h-3.5 w-3.5 text-ink-muted" />
               </button>
@@ -301,22 +284,18 @@ export function Layout() {
                       <div className="truncate text-sm font-semibold text-ink">{user?.name}</div>
                       <div className="truncate text-[11px] text-ink-muted">{user?.email}</div>
                     </div>
-                    <StatusBadge
-                      label={formatRoleLabel(role)}
-                      variant={adminAccess ? "active" : role === "mentor" ? "info" : "cyan"}
-                    />
                   </div>
 
                   <div className="space-y-2 text-xs">
-                    <div className="flex items-center gap-1.5 font-semibold text-primary-pressed">
-                      <ShieldCheck className="h-3.5 w-3.5" />
+                    <div className="flex items-center gap-1.5 font-semibold text-sapphire">
+                      <ShieldCheck className="h-3.5 w-3.5 shrink-0" />
                       <span>{perms.summary}</span>
                     </div>
 
                     <ul className="space-y-1">
                       {perms.bullets.map((item) => (
                         <li key={item} className="flex items-start gap-1.5 text-ink-muted">
-                          <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-primary" />
+                          <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-steel" />
                           <span>{item}</span>
                         </li>
                       ))}
@@ -328,7 +307,7 @@ export function Layout() {
                       <Link
                         to="/users"
                         onClick={() => setAccessOpen(false)}
-                        className="btn-secondary px-2.5 py-1 text-xs"
+                        className="btn-secondary !px-2.5 !py-1 !text-xs"
                       >
                         <UserCog className="h-3.5 w-3.5" />
                         Manage Users
@@ -339,7 +318,7 @@ export function Layout() {
                     <button
                       type="button"
                       onClick={logout}
-                      className="btn-danger px-2.5 py-1 text-xs"
+                      className="btn-danger !px-2.5 !py-1 !text-xs"
                     >
                       <LogOut className="h-3.5 w-3.5" />
                       Sign out
@@ -357,7 +336,7 @@ export function Layout() {
           />
         </header>
 
-        <main className="min-h-0 flex-1 overflow-y-auto px-3.5 py-4 sm:px-6 sm:py-5">
+        <main className="scroll-thin min-h-0 flex-1 overflow-y-auto px-3.5 py-4 sm:px-6 sm:py-5">
           <div className="mx-auto w-full max-w-[1440px]">
             <Outlet context={{ openAiAssistant: () => setAiOpen(true) }} />
           </div>

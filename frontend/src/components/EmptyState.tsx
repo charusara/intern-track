@@ -14,7 +14,7 @@ export function EmptyState({
 }) {
   return (
     <div className="rounded-xl border border-border-subtle bg-surface px-5 py-8 text-center shadow-card">
-      <div className="mx-auto mb-2.5 flex h-10 w-10 items-center justify-center rounded-full bg-primary-soft text-primary">
+      <div className="mx-auto mb-2.5 flex h-10 w-10 items-center justify-center rounded-full bg-ice text-sapphire">
         {icon || <Inbox className="h-5 w-5" />}
       </div>
       <h3 className="text-sm font-semibold text-ink">{title}</h3>

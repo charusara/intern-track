@@ -112,20 +112,18 @@ export function ConfirmDialog({
         className="flex max-h-[90vh] w-full max-w-md flex-col overflow-hidden rounded-xl border border-border-subtle bg-surface shadow-modal"
         onClick={(e) => e.stopPropagation()}
       >
-        <div
-          className={`flex items-center justify-between gap-3 px-4 py-3 text-white ${
-            destructive
-              ? "bg-gradient-to-r from-danger to-rose"
-              : "bg-gradient-to-r from-primary to-primary-hover"
-          }`}
-        >
+        <div className="flex items-center justify-between gap-3 border-b border-border-subtle bg-surface px-4 py-3 text-ink">
           <div className="flex min-w-0 items-center gap-2">
             {destructive ? (
-              <AlertTriangle className="h-4 w-4 shrink-0 text-white" />
+              <span className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-danger-soft text-danger">
+                <AlertTriangle className="h-3.5 w-3.5" />
+              </span>
             ) : (
-              <HelpCircle className="h-4 w-4 shrink-0 text-white" />
+              <span className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-ice text-sapphire">
+                <HelpCircle className="h-3.5 w-3.5" />
+              </span>
             )}
-            <h3 id="confirm-dialog-title" className="truncate text-sm font-semibold text-white">
+            <h3 id="confirm-dialog-title" className="truncate text-sm font-semibold text-ink">
               {title}
             </h3>
           </div>
@@ -134,7 +132,7 @@ export function ConfirmDialog({
             disabled={saving}
             onClick={onCancel}
             aria-label="Close confirmation"
-            className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-white/10 text-white hover:bg-white/20 disabled:opacity-50"
+            className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-ink-muted hover:bg-ice hover:text-ink disabled:opacity-50"
           >
             <X className="h-4 w-4" />
           </button>
@@ -274,9 +272,9 @@ export function ConfirmProvider({ children }: { children: React.ReactNode }) {
         <div
           role="status"
           aria-live="polite"
-          className="fixed bottom-4 right-4 z-[80] flex items-center gap-2 rounded-lg border border-primary-border bg-primary-soft px-3.5 py-2.5 text-xs font-medium text-primary-pressed shadow-dropdown"
+          className="fixed bottom-4 right-4 z-[80] flex items-center gap-2 rounded-lg border border-success-border bg-success-soft px-3.5 py-2.5 text-xs font-medium text-success-ink shadow-modal"
         >
-          <CheckCircle2 className="h-4 w-4 shrink-0 text-primary" />
+          <CheckCircle2 className="h-4 w-4 shrink-0 text-success" />
           <span>{toast}</span>
         </div>
       )}
