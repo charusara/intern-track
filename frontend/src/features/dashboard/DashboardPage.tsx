@@ -1,17 +1,18 @@
 import { Award, CalendarDays, CheckCircle2, Clock, Home, PlayCircle, UserCheck, UserMinus, UserPlus, Users } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
 import { StatusBadge } from "../../components/StatusBadge";
 import { Card, Chip, ErrorState, PageHeader, RankBadge, Skeleton } from "../../components/ui";
 import { api } from "../../lib/api";
 import { isHeadOrManager, useAuth } from "../../lib/auth";
 import { useBatch } from "../../lib/batch";
-import { formatDays, formatPercent, formatScore } from "../../lib/format";
+import { formatDays, formatScore } from "../../lib/format";
 import type { DashboardSummary } from "../../lib/types";
 
 export function DashboardPage() {
   const { user } = useAuth();
   const { selectedBatchId } = useBatch();
+  const location = useLocation();
   const adminAccess = isHeadOrManager(user?.role);
 
   const [data, setData] = useState<DashboardSummary | null>(null);
@@ -48,7 +49,7 @@ export function DashboardPage() {
         </div>
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
           {Array.from({ length: 4 }).map((_, idx) => (
-            <Skeleton key={idx} className="h-[270px] rounded-xl" />
+            <Skeleton key={idx} className="h-[262px] rounded-xl" />
           ))}
         </div>
       </div>
@@ -110,9 +111,9 @@ export function DashboardPage() {
     },
   ];
 
-  const topAttendance = data.top_leave_takers.slice(0, 5);
-  const topWfh = data.top_wfh_takers.slice(0, 5);
-  const topScores = data.top_performers.slice(0, 5);
+  const mostLeave = data.top_leave_takers;
+  const topWfh = data.top_wfh_takers;
+  const topScores = data.top_performers;
 
   return (
     <div className="space-y-4">
@@ -155,13 +156,13 @@ export function DashboardPage() {
         })}
       </div>
 
-      {/* Same-size summary cards (5 rows max visible, thin internal scrollbar) */}
+      {/* Fixed 5-row height summary cards: no scrollbar unless > 5 rows */}
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         <Card
           title={
             <span className="inline-flex items-center gap-1.5">
               <CalendarDays className="h-4 w-4 text-steel" aria-hidden="true" />
-              Top Attendance
+              Most leave taken
             </span>
           }
           action={
@@ -169,25 +170,24 @@ export function DashboardPage() {
               View all
             </Link>
           }
-          className="flex h-[270px] flex-col"
-          bodyClassName="scroll-thin min-h-0 flex-1 overflow-y-auto px-4 py-2"
+          className="flex h-[262px] flex-col"
+          bodyClassName={`scroll-thin min-h-0 flex-1 px-4 py-1.5 ${
+            mostLeave.length > 5 ? "overflow-y-auto" : "overflow-y-hidden"
+          }`}
         >
-          {topAttendance.length === 0 ? (
-            <p className="py-10 text-center text-xs text-ink-muted">No attendance records yet.</p>
+          {mostLeave.length === 0 ? (
+            <p className="py-10 text-center text-xs text-ink-muted">No leave records yet.</p>
           ) : (
             <div className="divide-y divide-border-subtle">
-              {topAttendance.map((item) => (
+              {mostLeave.map((item) => (
                 <Link
                   key={item.intern_id}
-                  to={`/interns?open=${item.intern_id}&tab=attendance`}
-                  className="flex items-center justify-between gap-2 rounded-md px-2 py-2.5 text-xs transition hover:bg-ice/60"
+                  to={`/interns/${item.intern_id}?tab=attendance`}
+                  state={{ backgroundLocation: location }}
+                  className="flex h-10 items-center justify-between gap-2 rounded-md px-2 text-xs transition hover:bg-ice/60"
                 >
                   <span className="truncate font-semibold text-ink">{item.intern_name}</span>
-                  <Chip>
-                    {item.attendance_pct !== null && item.attendance_pct !== undefined
-                      ? formatPercent(item.attendance_pct)
-                      : formatDays(item.days)}
-                  </Chip>
+                  <Chip>{formatDays(item.days)}</Chip>
                 </Link>
               ))}
             </div>
@@ -206,8 +206,10 @@ export function DashboardPage() {
               View all
             </Link>
           }
-          className="flex h-[270px] flex-col"
-          bodyClassName="scroll-thin min-h-0 flex-1 overflow-y-auto px-4 py-2"
+          className="flex h-[262px] flex-col"
+          bodyClassName={`scroll-thin min-h-0 flex-1 px-4 py-1.5 ${
+            topWfh.length > 5 ? "overflow-y-auto" : "overflow-y-hidden"
+          }`}
         >
           {topWfh.length === 0 ? (
             <p className="py-10 text-center text-xs text-ink-muted">No WFH records yet.</p>
@@ -216,8 +218,9 @@ export function DashboardPage() {
               {topWfh.map((item) => (
                 <Link
                   key={item.intern_id}
-                  to={`/interns?open=${item.intern_id}&tab=attendance`}
-                  className="flex items-center justify-between gap-2 rounded-md px-2 py-2.5 text-xs transition hover:bg-ice/60"
+                  to={`/interns/${item.intern_id}?tab=attendance`}
+                  state={{ backgroundLocation: location }}
+                  className="flex h-10 items-center justify-between gap-2 rounded-md px-2 text-xs transition hover:bg-ice/60"
                 >
                   <span className="truncate font-semibold text-ink">{item.intern_name}</span>
                   <Chip>{formatDays(item.days)}</Chip>
@@ -240,8 +243,10 @@ export function DashboardPage() {
                 View all
               </Link>
             }
-            className="flex h-[270px] flex-col"
-            bodyClassName="scroll-thin min-h-0 flex-1 overflow-y-auto px-4 py-2"
+            className="flex h-[262px] flex-col"
+            bodyClassName={`scroll-thin min-h-0 flex-1 px-4 py-1.5 ${
+              topScores.length > 5 ? "overflow-y-auto" : "overflow-y-hidden"
+            }`}
           >
             {topScores.length === 0 ? (
               <p className="py-10 text-center text-xs text-ink-muted">
@@ -252,8 +257,9 @@ export function DashboardPage() {
                 {topScores.map((p, idx) => (
                   <Link
                     key={p.intern_id}
-                    to={`/interns?open=${p.intern_id}&tab=scoring`}
-                    className="flex items-center justify-between gap-2 rounded-md px-2 py-2.5 text-xs transition hover:bg-ice/60"
+                    to={`/interns/${p.intern_id}?tab=scoring`}
+                    state={{ backgroundLocation: location }}
+                    className="flex h-10 items-center justify-between gap-2 rounded-md px-2 text-xs transition hover:bg-ice/60"
                   >
                     <div className="flex min-w-0 items-center gap-2">
                       <RankBadge rank={p.rank ?? idx + 1} />
@@ -289,8 +295,10 @@ export function DashboardPage() {
               View all
             </Link>
           }
-          className={`flex h-[270px] flex-col ${adminAccess ? "" : "lg:col-span-2"}`}
-          bodyClassName="scroll-thin min-h-0 flex-1 overflow-y-auto p-0"
+          className={`flex h-[262px] flex-col ${adminAccess ? "" : "lg:col-span-2"}`}
+          bodyClassName={`scroll-thin min-h-0 flex-1 p-0 ${
+            data.mentors_summary.length > 5 ? "overflow-y-auto" : "overflow-y-hidden"
+          }`}
         >
           {data.mentors_summary.length === 0 ? (
             <p className="py-10 text-center text-xs text-ink-muted">
@@ -298,19 +306,19 @@ export function DashboardPage() {
             </p>
           ) : (
             <table className="w-full border-collapse text-xs">
-              <thead className="sticky top-0 bg-table-head text-left text-[11px] font-semibold uppercase tracking-wider text-table-head-ink">
+              <thead className="sticky top-0 h-8 bg-table-head text-left text-[11px] font-semibold uppercase tracking-wider text-table-head-ink">
                 <tr className="border-b border-border-subtle">
-                  <th className="px-4 py-2">Mentor</th>
-                  <th className="px-3 py-2">Interns</th>
-                  <th className="px-4 py-2 text-right">Pending</th>
+                  <th className="px-4 py-1.5">Mentor</th>
+                  <th className="px-3 py-1.5">Interns</th>
+                  <th className="px-4 py-1.5 text-right">Pending</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-border-subtle">
                 {data.mentors_summary.map((m) => (
-                  <tr key={m.mentor_id} className="transition hover:bg-ice/50">
-                    <td className="px-4 py-2.5 font-medium text-ink">{m.mentor_name}</td>
-                    <td className="px-3 py-2.5 tabular-nums text-ink">{m.current_interns_count}</td>
-                    <td className="px-4 py-2.5 text-right">
+                  <tr key={m.mentor_id} className="h-9 transition hover:bg-ice/50">
+                    <td className="px-4 py-1.5 font-medium text-ink">{m.mentor_name}</td>
+                    <td className="px-3 py-1.5 tabular-nums text-ink">{m.current_interns_count}</td>
+                    <td className="px-4 py-1.5 text-right">
                       <StatusBadge
                         label={String(m.scores_pending)}
                         variant={m.scores_pending > 0 ? "warning" : "success"}

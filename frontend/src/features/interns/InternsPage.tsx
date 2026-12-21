@@ -10,7 +10,7 @@ import {
   Users,
 } from "lucide-react";
 import React, { useCallback, useEffect, useState } from "react";
-import { useSearchParams } from "react-router-dom";
+import { useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { useConfirm } from "../../components/ConfirmDialog";
 import { DataTable } from "../../components/DataTable";
 import { FormField } from "../../components/FormField";
@@ -50,6 +50,9 @@ export function InternsPage() {
   const { batches, selectedBatchId, selectedBatch, refreshBatches } = useBatch();
   const confirm = useConfirm();
   const [searchParams, setSearchParams] = useSearchParams();
+  const { internId: routeParamId } = useParams<{ internId?: string }>();
+  const navigate = useNavigate();
+  const location = useLocation();
 
   const role = user?.role ?? "mentor";
   const isHeadOrManager = role === "head" || role === "manager";
@@ -78,9 +81,14 @@ export function InternsPage() {
   const [notice, setNotice] = useState<string | null>(null);
 
   const openFromParam = searchParams.get("open");
+  const resolvedRouteId = routeParamId ? Number(routeParamId) : openFromParam ? Number(openFromParam) : null;
   const [selectedInternId, setSelectedInternId] = useState<number | null>(
-    openFromParam ? Number(openFromParam) : null
+    resolvedRouteId && Number.isFinite(resolvedRouteId) ? resolvedRouteId : null
   );
+
+  useEffect(() => {
+    setSelectedInternId(resolvedRouteId && Number.isFinite(resolvedRouteId) ? resolvedRouteId : null);
+  }, [resolvedRouteId]);
   const [allocationModalOpen, setAllocationModalOpen] = useState(false);
   const [addPersonOpen, setAddPersonOpen] = useState(false);
   const [pasteOpen, setPasteOpen] = useState(false);
@@ -405,7 +413,9 @@ export function InternsPage() {
           rows={paged.items}
           rowKey={(i) => i.id}
           loading={loading}
-          onRowClick={(i) => setSelectedInternId(i.id)}
+          onRowClick={(i) =>
+            navigate(`/interns/${i.id}`, { state: { backgroundLocation: location } })
+          }
           emptyMessage="No interns found matching your search or filters."
           page={paged.page}
           pages={paged.pages}
@@ -664,12 +674,16 @@ export function InternsPage() {
         onTabChange={(nextTab) => {
           if (selectedInternId === null) return;
           const next = new URLSearchParams(searchParams);
-          next.set("open", String(selectedInternId));
           next.set("tab", nextTab);
+          if (!routeParamId) next.set("open", String(selectedInternId));
           setSearchParams(next, { replace: true });
         }}
         onClose={() => {
           setSelectedInternId(null);
+          if (routeParamId) {
+            navigate("/interns", { replace: true });
+            return;
+          }
           if (searchParams.has("open") || searchParams.has("tab")) {
             const next = new URLSearchParams(searchParams);
             next.delete("open");
@@ -728,11 +742,9 @@ export function InternsPage() {
                         className="btn-soft px-2.5 py-1 text-xs"
                         onClick={() => {
                           setExitedOpen(false);
-                          setSelectedInternId(ei.id);
-                          const next = new URLSearchParams(searchParams);
-                          next.set("open", String(ei.id));
-                          next.set("tab", "scoring");
-                          setSearchParams(next, { replace: true });
+                          navigate(`/interns/${ei.id}?tab=scoring`, {
+                            state: { backgroundLocation: location },
+                          });
                         }}
                       >
                         View scorecard

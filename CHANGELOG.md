@@ -5,6 +5,23 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [1.1.1] - 2026-12-21
+
+### Added
+- **Dashboard & Navigation (`Group A`)**
+  - Standard React Router modal-route pattern (`/interns/:internId?tab=...` with `backgroundLocation`) preserving underlying scroll, filters, and sort on X, Esc, backdrop click, or browser Back; direct links close back to `/interns`.
+  - Automated modal-route & `Most leave taken` test coverage in `frontend/src/test/v2Screens.test.tsx`.
+
+### Changed
+- **Dashboard & Navigation (`Group A`)**
+  - Fixed 5-row height (`h-[262px]`, exact row heights) across `Most leave taken`, `Top WFH`, `Top Scores`, and `Mentors & Scoring Progress` cards so no scrollbar or phantom overflow appears when `<= 5` rows exist.
+  - Synchronized version metadata to `1.1.1` across `backend/app/main.py`, `frontend/package.json`, and `Layout.tsx`.
+
+### Corrections
+- **Most leave taken card (`A2`)**: Reversed an earlier `v1.1.0` UI change that ranked `Top Attendance` by highest attendance percentage; `dashboard_service.py` now ranks by **most leave days taken** (`days > 0`, descending with ties broken alphabetically) and `DashboardPage.tsx` titles the card **`Most leave taken`** displaying leave days in neutral chips.
+
+## [1.1.0] - 2026-12-21
+
 ### UI Coverage Checklist (Midnight Navy & Champagne Redesign)
 
 | Surface / Route / Component | Notes from Audit | Migrated Status |

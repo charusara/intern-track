@@ -1,8 +1,19 @@
 import React, { Suspense, lazy } from "react";
-import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
+import {
+  BrowserRouter,
+  type Location,
+  Navigate,
+  Route,
+  Routes,
+  useLocation,
+  useNavigate,
+  useParams,
+  useSearchParams,
+} from "react-router-dom";
 import { ConfirmProvider } from "./components/ConfirmDialog";
 import { ErrorBoundary, NotFoundPage } from "./components/ErrorBoundary";
 import { Layout } from "./components/Layout";
+import { InternDetailModal } from "./features/interns/InternDetailModal";
 import { LoginPage } from "./features/auth/LoginPage";
 import { AuthProvider, useAuth } from "./lib/auth";
 import { BatchProvider } from "./lib/batch";
@@ -52,8 +63,46 @@ function RequireRoles({
   return <>{children}</>;
 }
 
-function AppRoutes() {
+/** Modal route rendered above backgroundLocation (or navigates to /interns when opened directly). */
+export function InternModalRoute() {
+  const { internId } = useParams<{ internId: string }>();
+  const location = useLocation();
+  const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const state = location.state as { backgroundLocation?: Location } | null;
+
+  const parsedId = internId ? Number(internId) : NaN;
+  const validId = Number.isFinite(parsedId) && parsedId > 0 ? parsedId : null;
+
+  return (
+    <InternDetailModal
+      internId={validId}
+      initialTab={searchParams.get("tab")}
+      onTabChange={(nextTab) => {
+        const next = new URLSearchParams(searchParams);
+        next.set("tab", nextTab);
+        setSearchParams(next, { replace: true, state: location.state });
+      }}
+      onClose={() => {
+        if (state?.backgroundLocation) {
+          navigate(-1);
+        } else {
+          navigate("/interns", { replace: true });
+        }
+      }}
+      onUpdated={() => {
+        // Trigger background refresh signal without reloading origin scroll
+        window.dispatchEvent(new CustomEvent("interntrack:intern-updated"));
+      }}
+    />
+  );
+}
+
+export function AppRoutes() {
   const { user, loading } = useAuth();
+  const location = useLocation();
+  const state = location.state as { backgroundLocation?: Location } | null;
+  const backgroundLocation = state?.backgroundLocation;
 
   if (loading) {
     return (
@@ -71,10 +120,11 @@ function AppRoutes() {
     <BatchProvider>
       <ConfirmProvider>
         <Suspense fallback={<RouteFallback />}>
-          <Routes>
+          <Routes location={backgroundLocation || location}>
             <Route element={<Layout />}>
               <Route path="/" element={<DashboardPage />} />
               <Route path="/interns" element={<InternsPage />} />
+              <Route path="/interns/:internId" element={<InternsPage />} />
               <Route path="/people" element={<Navigate to="/interns" replace />} />
               <Route path="/attendance" element={<AttendancePage />} />
               <Route
@@ -105,6 +155,12 @@ function AppRoutes() {
               <Route path="*" element={<NotFoundPage />} />
             </Route>
           </Routes>
+
+          {backgroundLocation && (
+            <Routes>
+              <Route path="/interns/:internId" element={<InternModalRoute />} />
+            </Routes>
+          )}
         </Suspense>
       </ConfirmProvider>
     </BatchProvider>

@@ -81,8 +81,17 @@ describe("InternTrack v2 screens", () => {
     );
 
     expect(await screen.findByText("Top Scores")).toBeInTheDocument();
+    expect(screen.getByText("Most leave taken")).toBeInTheDocument();
+    expect(screen.getByText("2 days")).toBeInTheDocument();
     expect(screen.queryByText("Week 9 of 26")).not.toBeInTheDocument();
     expect(screen.getByText("Rohan Verma")).toBeInTheDocument();
+
+    // Clicking a Top Scores row uses modal-route /interns/:id?tab=scoring with backgroundLocation
+    const topScoreLinks = screen
+      .getAllByRole("link", { name: /Aarav Sharma/i })
+      .map((el) => el.getAttribute("href"));
+    expect(topScoreLinks).toContain("/interns/10?tab=scoring");
+    expect(topScoreLinks).toContain("/interns/10?tab=attendance");
 
     mockRole = "mentor";
     vi.spyOn(apiModule.api, "get").mockResolvedValue({ ...dashPayload, top_performers: [] } as never);

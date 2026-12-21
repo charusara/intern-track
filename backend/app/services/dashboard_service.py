@@ -5,8 +5,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
 from app.config import settings
-from app.domain.dates import compute_week_working_dates, get_public_holidays, today_in_tz
-from app.domain.leave import compute_intern_period_leave_wfh_summary
+from app.domain.dates import compute_week_working_dates, today_in_tz
 from app.domain.lifecycle import is_exited_status, validate_status
 from app.models.curriculum import LearningWeek
 from app.models.email_schedule import EmailSchedule
@@ -28,15 +27,6 @@ def _format_range(start_d, end_d) -> str:
     if start_d.month == end_d.month:
         return f"{start_d.strftime('%d')}–{end_d.strftime('%d %b')}"
     return f"{start_d.strftime('%d %b')}–{end_d.strftime('%d %b')}"
-
-
-def _top_n_attendance_with_ties(rows: list[dict], limit: int = 5) -> list[dict]:
-    """Return top N active interns ranked by highest attendance percentage, ties by name."""
-    if not rows:
-        return []
-    ordered = sorted(rows, key=lambda r: (-r["attendance_pct"], r["intern_name"].lower()))
-    cutoff = ordered[min(limit - 1, len(ordered) - 1)]["attendance_pct"]
-    return [r for r in ordered if r["attendance_pct"] >= cutoff]
 
 
 def _top_n_with_ties(rows: list[dict], limit: int = 5) -> list[dict]:
@@ -174,42 +164,23 @@ def get_dashboard_summary(
     today_leave_interns = {r.intern_id for r in all_leave if r.date == today}
     today_wfh_interns = {r.intern_id for r in all_wfh if r.date == today}
 
-    leave_by_intern: dict[int, list] = defaultdict(list)
+    leave_days_by_intern: dict[int, float] = defaultdict(float)
     for lr in all_leave:
-        leave_by_intern[lr.intern_id].append(lr)
+        leave_days_by_intern[lr.intern_id] = round(leave_days_by_intern[lr.intern_id] + float(lr.days), 2)
 
     wfh_days_by_intern: dict[int, float] = defaultdict(float)
-    wfh_by_intern: dict[int, list] = defaultdict(list)
     for wr in all_wfh:
         wfh_days_by_intern[wr.intern_id] = round(wfh_days_by_intern[wr.intern_id] + 1.0, 2)
-        wfh_by_intern[wr.intern_id].append(wr)
 
-    holiday_dates = set(get_public_holidays(today.year).keys())
-    attendance_rows: list[dict] = []
-    for i in active_programme_interns:
-        eff_end = min(today, i.end_date) if i.end_date else today
-        if eff_end < i.start_date:
-            continue
-        years_holidays = holiday_dates | set(get_public_holidays(i.start_date.year).keys())
-        period_stats = compute_intern_period_leave_wfh_summary(
-            start_date=i.start_date,
-            as_of_date=eff_end,
-            fixed_holidays=years_holidays,
-            leave_records=leave_by_intern.get(i.id, []),
-            wfh_records=wfh_by_intern.get(i.id, []),
-        )
-        if period_stats["working_days_elapsed"] <= 0:
-            continue
-        attendance_pct = round(max(0.0, 100.0 - float(period_stats["leave_pct"])), 1)
-        attendance_rows.append(
-            {
-                "intern_id": i.id,
-                "intern_code": i.intern_code,
-                "intern_name": i.name,
-                "days": period_stats["leave_days"],
-                "attendance_pct": attendance_pct,
-            }
-        )
+    leave_rows = [
+        {
+            "intern_id": i.id,
+            "intern_code": i.intern_code,
+            "intern_name": i.name,
+            "days": leave_days_by_intern.get(i.id, 0.0),
+        }
+        for i in active_programme_interns
+    ]
 
     wfh_rows = [
         {
@@ -332,7 +303,7 @@ def get_dashboard_summary(
         },
         "top_performers": top_performers,
         "mentors_summary": mentors_summary,
-        "top_leave_takers": _top_n_attendance_with_ties(attendance_rows, limit=5),
+        "top_leave_takers": _top_n_with_ties(leave_rows, limit=5),
         "top_wfh_takers": _top_n_with_ties(wfh_rows, limit=5),
         "unread_notifications_count": unread_notifications,
         "generated_at": now_utc,

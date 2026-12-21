@@ -172,7 +172,7 @@ export function Layout() {
           Sign out
         </button>
         <div className="mt-2 text-center text-[10px] text-sidebar-muted/75">
-          InternTrack v1.1.0
+          InternTrack v1.1.1
         </div>
       </div>
     </div>

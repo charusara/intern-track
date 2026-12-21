@@ -95,7 +95,7 @@ async def lifespan(_app: FastAPI):
                 pass
 
 
-app = FastAPI(title="InternTrack API", version="1.1.0", lifespan=lifespan)
+app = FastAPI(title="InternTrack API", version="1.1.1", lifespan=lifespan)
 
 _cors_origins = list(
     dict.fromkeys(

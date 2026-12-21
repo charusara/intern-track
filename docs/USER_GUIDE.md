@@ -36,7 +36,7 @@ InternTrack uses a **0 to 5** scale with **one current score** per `(intern, sub
 
 - Missing scores are stored as `null` (`N/A`), **never** `0`.
 - On the **Scoring** page (`/scoring`), the left intern list stays visible while you scroll and edit on the right. The **Save changes** button appears only when a value has changed, and switching interns with unsaved edits prompts for confirmation.
-- Deep links open directly to the right tab: `/interns?open=<ID>&tab=scoring` or `/interns?open=<ID>&tab=attendance`.
+- Deep links use the modal-route format (`/interns/<ID>?tab=scoring` or `/interns/<ID>?tab=attendance`), preserving background page scroll and filters when closed.
 
 ## 5. Pages Overview
 
