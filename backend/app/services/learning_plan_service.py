@@ -34,6 +34,7 @@ from app.services.curriculum_extractor import (
     SHEET_PRE_INDUCTION,
     SHEET_SQL_PYTHON,
     check_external_workbook_status,
+    import_training_workbook_bytes,
     render_weekly_material_markdown,
     seed_workbook_curriculum,
 )
@@ -175,6 +176,10 @@ def replace_workbook_file(
         action="replaced",
         details=f"Replaced learning workbook: {wb.filename} ({wb.file_size} bytes)",
     )
+    try:
+        import_training_workbook_bytes(db, xlsx_bytes=file_bytes)
+    except Exception:
+        pass
     return {
         "id": wb.id,
         "filename": wb.filename,
@@ -247,6 +252,10 @@ def save_workbook_grid(
         action="grid_saved",
         details=f"Edited spreadsheet grid: {wb.filename} ({len(sheets)} sheet(s), {wb.file_size} bytes)",
     )
+    try:
+        import_training_workbook_bytes(db, xlsx_bytes=xlsx_bytes)
+    except Exception:
+        pass
     return get_workbook_grid(db)
 
 
@@ -383,6 +392,15 @@ def get_workbook_sheets(db: Session) -> dict:
         bucket = online_grouped.setdefault(key, [])
         if res.url and res.url not in bucket:
             bucket.append(res.url)
+
+    if not online_grouped:
+        for res in all_resources:
+            if res.technology.strip().lower() not in {"sql", "python"}:
+                continue
+            key = (res.technology, res.topic_name, res.subtopics_text)
+            bucket = online_grouped.setdefault(key, [])
+            if res.url and res.url not in bucket:
+                bucket.append(res.url)
 
     online_resource_rows = [
         {

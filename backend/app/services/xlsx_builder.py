@@ -140,7 +140,7 @@ def build_cumulative_learning_xlsx_bytes(*, week_sections: list[dict]) -> bytes:
         ws.views.sheetView[0].showGridLines = True
 
         link_headers = [f"Resource Link {idx}" for idx in range(1, max_links + 1)]
-        headers = ["Technology", "Topic", "Sub-Topics", *link_headers, "Notes"]
+        headers = ["Week", "Technology", "Topic", "Sub-Topics", *link_headers, "Notes"]
         total_cols = len(headers)
 
         header_fill = PatternFill(start_color="0B1F3F", end_color="0B1F3F", fill_type="solid")
@@ -199,6 +199,7 @@ def build_cumulative_learning_xlsx_bytes(*, week_sections: list[dict]) -> bytes:
                 subtopics = tp.get("subtopics_text") or ""
                 comments = tp.get("comments") or ""
                 row_values: list[str] = [
+                    f"Week {wk_num}",
                     tech,
                     tname,
                     subtopics,
@@ -210,13 +211,21 @@ def build_cumulative_learning_xlsx_bytes(*, week_sections: list[dict]) -> bytes:
                     cell = ws.cell(row=row_cursor, column=c_idx, value=val)
                     cell.alignment = Alignment(horizontal="left", vertical="top", wrap_text=True)
                     cell.border = cell_border
-                    is_link_col = 4 <= c_idx < 4 + max_links
+                    is_link_col = 5 <= c_idx < 5 + max_links
                     if is_link_col and val and val.startswith(("http://", "https://")):
                         cell.hyperlink = val
                         cell.font = link_font
                     else:
                         cell.font = body_font
-                    col_width = 18 if c_idx == 1 else (30 if c_idx == 2 else (42 if c_idx == 3 else (38 if is_link_col else 28)))
+                    col_width = (
+                        11
+                        if c_idx == 1
+                        else (
+                            18
+                            if c_idx == 2
+                            else (28 if c_idx == 3 else (40 if c_idx == 4 else (38 if is_link_col else 26)))
+                        )
+                    )
                     if val:
                         est_lines = sum(max(1, ceil(len(ln) / max(10, col_width - 4))) for ln in str(val).splitlines())
                         max_wrapped_lines = max(max_wrapped_lines, est_lines)
@@ -225,12 +234,13 @@ def build_cumulative_learning_xlsx_bytes(*, week_sections: list[dict]) -> bytes:
                 row_cursor += 1
 
         # Set readable widths across all columns
-        ws.column_dimensions["A"].width = 18
-        ws.column_dimensions["B"].width = 30
-        ws.column_dimensions["C"].width = 42
+        ws.column_dimensions["A"].width = 11
+        ws.column_dimensions["B"].width = 18
+        ws.column_dimensions["C"].width = 28
+        ws.column_dimensions["D"].width = 40
         for idx in range(max_links):
-            ws.column_dimensions[get_column_letter(4 + idx)].width = 38
-        ws.column_dimensions[get_column_letter(total_cols)].width = 28
+            ws.column_dimensions[get_column_letter(5 + idx)].width = 38
+        ws.column_dimensions[get_column_letter(total_cols)].width = 26
 
         buf = BytesIO()
         wb.save(buf)

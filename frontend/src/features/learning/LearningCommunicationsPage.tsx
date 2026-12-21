@@ -5,6 +5,8 @@ import {
   CalendarCheck,
   CalendarPlus,
   CheckCircle2,
+  Download,
+  ExternalLink,
   FileSpreadsheet,
   Mail,
   RefreshCw,
@@ -18,10 +20,18 @@ import { FormField } from "../../components/FormField";
 import { Modal } from "../../components/Modal";
 import { Select } from "../../components/Select";
 import { StatusBadge } from "../../components/StatusBadge";
-import { PageHeader, SegmentedControl } from "../../components/ui";
-import { ApiError, api, downloadWorkbookFile, formatIstDateTime } from "../../lib/api";
+import { Chip, PageHeader, SegmentedControl } from "../../components/ui";
+import {
+  ApiError,
+  api,
+  downloadWeekAttachment,
+  downloadWorkbookFile,
+  formatIstDateTime,
+} from "../../lib/api";
+import { formatDate } from "../../lib/format";
 import type {
   Batch,
+  LearningWeekDetail,
   LearningWeekSummary,
   WorkbookFileInfo,
   WorkbookGridResponse,
@@ -83,6 +93,9 @@ export function LearningCommunicationsPage() {
 
   const [mainTab, setMainTab] = useState<"weekly" | "excel" | "use-cases">("weekly");
   const [configuringWeekNumber, setConfiguringWeekNumber] = useState<number | null>(null);
+  const [viewingTopicsWeekNumber, setViewingTopicsWeekNumber] = useState<number | null>(null);
+  const [viewingWeekDetail, setViewingWeekDetail] = useState<LearningWeekDetail | null>(null);
+  const [loadingTopicsModal, setLoadingTopicsModal] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
@@ -286,7 +299,24 @@ export function LearningCommunicationsPage() {
   }
 
   function openConfigurePage(weekNumber: number) {
+    setViewingTopicsWeekNumber(null);
     setConfiguringWeekNumber(weekNumber);
+  }
+
+  async function openTopicsModal(weekNumber: number) {
+    setViewingTopicsWeekNumber(weekNumber);
+    setViewingWeekDetail(null);
+    setLoadingTopicsModal(true);
+    try {
+      const qs = planBatchId ? `?batch_id=${encodeURIComponent(planBatchId)}` : "";
+      const detail = await api.get<LearningWeekDetail>(`/learning-plan/weeks/${weekNumber}${qs}`);
+      setViewingWeekDetail(detail);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Failed to load week topics.");
+      setViewingTopicsWeekNumber(null);
+    } finally {
+      setLoadingTopicsModal(false);
+    }
   }
 
   return (
@@ -405,7 +435,7 @@ export function LearningCommunicationsPage() {
               rows={weeks}
               rowKey={(w) => w.id}
               loading={loadingWeeks}
-              onRowClick={(w) => openConfigurePage(w.week_number)}
+              onRowClick={(w) => openTopicsModal(w.week_number)}
               columns={[
                 {
                   key: "week_number",
@@ -416,12 +446,14 @@ export function LearningCommunicationsPage() {
                 },
                 {
                   key: "title",
-                  header: "Module",
+                  header: "Module & Topics Covered",
                   sortValue: (w) => w.title,
                   render: (w) => (
                     <div className="min-w-48">
                       <div className="font-semibold text-ink">{w.title}</div>
-                      <div className="text-xs text-ink-muted">{w.technologies}</div>
+                      <div className="text-xs text-ink-muted">
+                        {w.topics_count} topic{w.topics_count === 1 ? "" : "s"} · {w.technologies}
+                      </div>
                     </div>
                   ),
                 },
@@ -502,6 +534,116 @@ export function LearningCommunicationsPage() {
           onNotice={setNotice}
         />
       )}
+
+      <Modal
+        open={viewingTopicsWeekNumber !== null}
+        title={
+          viewingWeekDetail
+            ? `Week ${viewingWeekDetail.week_number}: ${viewingWeekDetail.title}`
+            : `Week ${viewingTopicsWeekNumber ?? ""} Topics`
+        }
+        subtitle={
+          viewingWeekDetail
+            ? `${
+                viewingWeekDetail.week_start_date
+                  ? `Starts ${formatDate(viewingWeekDetail.week_start_date)} · `
+                  : ""
+              }${viewingWeekDetail.topics.length} topic(s) covered`
+            : "Loading topics covered under this week..."
+        }
+        wide
+        onClose={() => setViewingTopicsWeekNumber(null)}
+        footer={
+          viewingWeekDetail && (
+            <>
+              <button
+                type="button"
+                className="btn-secondary !h-control-md !px-3.5"
+                onClick={() =>
+                  downloadWeekAttachment(
+                    viewingWeekDetail.week_number,
+                    planBatchId ? Number(planBatchId) : null,
+                    "Learning_Material.xlsx"
+                  )
+                }
+              >
+                <Download className="h-3.5 w-3.5" />
+                Download Week {viewingWeekDetail.week_number === 1 ? "1" : `1–${viewingWeekDetail.week_number}`} Excel
+              </button>
+              <button
+                type="button"
+                className="btn-primary-gradient !h-control-md !px-4"
+                onClick={() => openConfigurePage(viewingWeekDetail.week_number)}
+              >
+                <Mail className="h-4 w-4" />
+                Configure Email
+              </button>
+            </>
+          )
+        }
+      >
+        {loadingTopicsModal || !viewingWeekDetail ? (
+          <div className="h-48 animate-pulse rounded-xl border border-border-subtle bg-surface-subtle" />
+        ) : viewingWeekDetail.topics.length === 0 ? (
+          <p className="py-8 text-center text-xs text-ink-muted">
+            No curriculum topics are mapped to Week {viewingWeekDetail.week_number} yet.
+          </p>
+        ) : (
+          <div className="space-y-2.5 text-xs">
+            <div className="overflow-x-auto rounded-lg border border-border-subtle">
+              <table className="min-w-full border-collapse text-left text-xs">
+                <thead className="bg-table-head text-[11px] font-semibold uppercase tracking-wider text-table-head-ink">
+                  <tr>
+                    <th className="px-3 py-2">Technology</th>
+                    <th className="px-3 py-2">Topic</th>
+                    <th className="px-3 py-2">Sub-Topics &amp; Comments</th>
+                    <th className="px-3 py-2">Reference Links</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-border-subtle bg-surface">
+                  {viewingWeekDetail.topics.map((t) => (
+                    <tr key={t.id} className="align-top odd:bg-surface even:bg-surface-subtle/50">
+                      <td className="px-3 py-2 whitespace-nowrap">
+                        <Chip>{t.technology}</Chip>
+                      </td>
+                      <td className="px-3 py-2 font-semibold text-ink">{t.topic_name}</td>
+                      <td className="px-3 py-2 text-ink-muted">
+                        {t.subtopics_text && (
+                          <div className="whitespace-pre-line">{t.subtopics_text}</div>
+                        )}
+                        {t.comments && (
+                          <div className="mt-1 font-medium text-sapphire">{t.comments}</div>
+                        )}
+                        {!t.subtopics_text && !t.comments && "—"}
+                      </td>
+                      <td className="px-3 py-2">
+                        {t.resources.length > 0 ? (
+                          <div className="flex flex-col gap-1">
+                            {t.resources.map((res) => (
+                              <a
+                                key={res.id}
+                                href={res.url}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="inline-flex items-center gap-1 text-link hover:underline break-all"
+                              >
+                                <ExternalLink className="h-3 w-3 shrink-0" />
+                                <span>{res.url}</span>
+                              </a>
+                            ))}
+                          </div>
+                        ) : (
+                          <span className="text-ink-muted">—</span>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
+      </Modal>
 
       <Modal
         open={configuringWeekNumber !== null}

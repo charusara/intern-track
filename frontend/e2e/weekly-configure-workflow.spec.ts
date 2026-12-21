@@ -66,6 +66,15 @@ test.describe("Refined Attendance, Role Fit Colours & Single-Page Week Configure
     await page.screenshot({ path: path.join(SCREENSHOT_DIR, "02b_excel_workbook_tab.png") });
     await page.getByRole("tab", { name: "Weekly Plan" }).click();
 
+    // Clicking a week row shows the topics covered under that week first
+    await page.getByText("Week 1", { exact: true }).first().click();
+    const topicsModal = page.getByRole("dialog");
+    await expect(topicsModal).toBeVisible();
+    await expect(topicsModal.getByText("SQL DDL Commands")).toBeVisible();
+    await expect(topicsModal.getByRole("button", { name: /Configure Email/i })).toBeVisible();
+    await page.screenshot({ path: path.join(SCREENSHOT_DIR, "02c_week_topics_modal.png") });
+    await topicsModal.getByRole("button", { name: "Close modal" }).click();
+
     await page.getByRole("button", { name: "Configure" }).first().click();
     await expect(page).toHaveURL(/\/learning/);
     const modal = page.getByRole("dialog");

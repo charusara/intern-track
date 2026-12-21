@@ -107,7 +107,18 @@ def test_cumulative_xlsx_formatting_hyperlinks_and_empty_week_skip(
     assert "active.learner@example.com" in eligible_emails
     assert "upcoming.learner@example.com" not in eligible_emails
 
-    # Cumulative workbook through Week 2 contains Week 1 & Week 2 with live hyperlinks + styling
+    # Week 1 attachment uses the exact same filename and includes ONLY Week 1 content (not Week 2)
+    f1, b1, m1 = build_cumulative_attachment_file(db_session, week_number=1)
+    assert f1 == "Learning_Material.xlsx"
+    assert m1 == "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    wb1 = load_workbook(BytesIO(b1))
+    ws1 = wb1["Learning Material"]
+    text1 = "\n".join(str(cell.value) for row in ws1.iter_rows() for cell in row if cell.value)
+    assert "Week 1:" in text1
+    assert "Week 2:" not in text1
+    wb1.close()
+
+    # Cumulative workbook through Week 2 uses the SAME filename and contains Week 1 & Week 2 with live hyperlinks + styling
     filename, xlsx_bytes, mime = build_cumulative_attachment_file(db_session, week_number=2)
     assert filename == "Learning_Material.xlsx"
     assert mime == "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
