@@ -24,6 +24,7 @@ export interface Column<T> {
   filterMatch?: (row: T, val: string) => boolean;
   headerClassName?: string;
   cellClassName?: string;
+  align?: "left" | "center" | "right";
   render: (row: T) => React.ReactNode;
 }
 
@@ -35,6 +36,7 @@ export function DataTable<T>({
   rowClassName,
   emptyMessage = "No records found.",
   loading = false,
+  compact = false,
   sortBy: controlledSortBy,
   sortDir: controlledSortDir,
   onSort,
@@ -58,6 +60,7 @@ export function DataTable<T>({
   columns: Column<T>[];
   rows: T[];
   rowKey: (row: T) => string | number;
+  compact?: boolean;
   onRowClick?: (row: T) => void;
   rowClassName?: (row: T) => string;
   emptyMessage?: string;
@@ -257,14 +260,14 @@ export function DataTable<T>({
         <div className="flex flex-wrap items-center justify-between gap-2">
           {searchable ? (
             <div className="relative w-full sm:max-w-xs">
-              <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ink-muted" />
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-muted" />
               <input
                 type="text"
                 value={activeSearch}
                 onChange={(e) => handleSearchUpdate(e.target.value)}
                 placeholder={searchPlaceholder}
                 aria-label={searchPlaceholder}
-                className="field-input py-1.5 pl-8 pr-7 text-xs"
+                className="field-input pl-9 pr-8"
               />
               {activeSearch && (
                 <button
@@ -343,14 +346,24 @@ export function DataTable<T>({
                       : internalFilters[col.key] || "";
                   const hasFilter = Boolean(col.filterOptions && col.filterOptions.length > 0);
 
+                  const align = col.align || "left";
+                  const alignText =
+                    align === "right" ? "text-right" : align === "center" ? "text-center" : "text-left";
+                  const alignFlex =
+                    align === "right"
+                      ? "justify-end"
+                      : align === "center"
+                      ? "justify-center"
+                      : "justify-start";
+
                   return (
                     <th
                       key={col.key}
-                      className={`relative whitespace-nowrap px-3 py-2.5 text-[11px] font-bold uppercase tracking-wider text-table-head-ink ${
+                      className={`relative h-table-head whitespace-nowrap px-3 py-0 align-middle text-[11px] font-bold uppercase tracking-wider text-table-head-ink ${alignText} ${
                         col.headerClassName || ""
                       }`}
                     >
-                      <div className="inline-flex items-center gap-1.5">
+                      <div className={`inline-flex w-full items-center gap-1.5 ${alignFlex}`}>
                         {isSortable ? (
                           <button
                             type="button"
@@ -428,20 +441,30 @@ export function DataTable<T>({
                 <tr
                   key={rowKey(row)}
                   onClick={onRowClick ? () => onRowClick(row) : undefined}
-                  className={`${idx % 2 === 1 ? "bg-surface-subtle/50" : "bg-surface"} ${
+                  className={`${compact ? "h-row-compact" : "h-row"} ${
+                    idx % 2 === 1 ? "bg-surface-subtle/50" : "bg-surface"
+                  } ${
                     onRowClick ? "cursor-pointer hover:bg-primary-soft/45" : "hover:bg-surface-hover"
                   } transition-colors ${rowClassName ? rowClassName(row) : ""}`}
                 >
-                  {columns.map((col) => (
-                    <td
-                      key={col.key}
-                      className={`px-3 py-2.5 align-middle text-sm text-ink ${
-                        col.cellClassName || ""
-                      }`}
-                    >
-                      {col.render(row)}
-                    </td>
-                  ))}
+                  {columns.map((col) => {
+                    const alignText =
+                      col.align === "right"
+                        ? "text-right"
+                        : col.align === "center"
+                        ? "text-center"
+                        : "text-left";
+                    return (
+                      <td
+                        key={col.key}
+                        className={`px-3 py-0 align-middle text-sm text-ink ${alignText} ${
+                          col.cellClassName || ""
+                        }`}
+                      >
+                        {col.render(row)}
+                      </td>
+                    );
+                  })}
                 </tr>
               ))}
             </tbody>
@@ -458,7 +481,7 @@ export function DataTable<T>({
           <div className="flex items-center gap-1.5">
             <button
               type="button"
-              className="btn-secondary px-2.5 py-1 text-xs"
+              className="btn-secondary !h-control-sm !px-2.5"
               disabled={effectivePage <= 1}
               onClick={() => {
                 const next = effectivePage - 1;
@@ -467,12 +490,12 @@ export function DataTable<T>({
                 updateUrlParam({ page: String(next) });
               }}
             >
-              <ChevronLeft className="h-3.5 w-3.5" />
+              <ChevronLeft className="h-4 w-4" />
               Prev
             </button>
             <button
               type="button"
-              className="btn-secondary px-2.5 py-1 text-xs"
+              className="btn-secondary !h-control-sm !px-2.5"
               disabled={effectivePage >= effectivePages}
               onClick={() => {
                 const next = effectivePage + 1;
@@ -482,7 +505,7 @@ export function DataTable<T>({
               }}
             >
               Next
-              <ChevronRight className="h-3.5 w-3.5" />
+              <ChevronRight className="h-4 w-4" />
             </button>
           </div>
         </div>

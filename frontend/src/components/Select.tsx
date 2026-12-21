@@ -208,8 +208,14 @@ export function Select({
         aria-controls={listboxId}
         aria-activedescendant={activeDescendantId}
         onClick={() => !disabled && setOpen((prev) => !prev)}
-        className={`flex w-full items-center justify-between gap-2 rounded-lg border bg-surface text-left text-sm text-ink transition duration-150 ease-out focus:outline-none focus:ring-2 focus:ring-link/30 disabled:cursor-not-allowed disabled:bg-surface-subtle disabled:opacity-60 ${
-          compact ? "min-h-[34px] px-2.5 py-1 text-xs" : "min-h-[38px] px-3 py-1.5"
+        className={`flex w-full items-center justify-between gap-2 rounded-lg border bg-surface text-left text-xs text-ink transition duration-150 ease-out focus:outline-none focus:ring-2 focus:ring-link/30 disabled:cursor-not-allowed disabled:bg-surface-subtle disabled:opacity-60 ${
+          multiple
+            ? compact
+              ? "min-h-control-sm px-2.5 py-1"
+              : "min-h-control-md px-3 py-1"
+            : compact
+            ? "h-control-sm px-2.5"
+            : "h-control-md px-3"
         } ${open ? "border-link ring-2 ring-link/25" : "border-border-strong hover:border-sapphire"}`}
       >
         <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1">
@@ -220,9 +226,9 @@ export function Select({
               selectedOptions.map((opt) => (
                 <span
                   key={opt.value}
-                  className="inline-flex items-center gap-1 rounded-md border border-ice-border bg-ice px-1.5 py-0.5 text-[11px] font-medium text-sapphire"
+                  className="chip-neutral gap-1"
                 >
-                  <span className="max-w-[120px] truncate">{opt.label}</span>
+                  <span className="max-w-28 truncate">{opt.label}</span>
                   <span
                     role="button"
                     tabIndex={-1}
@@ -233,12 +239,12 @@ export function Select({
                     }}
                     className="rounded hover:bg-sapphire/15"
                   >
-                    <X className="h-3 w-3" />
+                    <X className="h-3.5 w-3.5" />
                   </span>
                 </span>
               ))
             ) : (
-              <span className="inline-flex items-center rounded-md border border-ice-border bg-ice px-2 py-0.5 text-xs font-semibold text-sapphire">
+              <span className="chip-neutral font-semibold">
                 {selectedOptions.length} selected
               </span>
             )

@@ -99,4 +99,27 @@
   --radius-card: 0.75rem;             /* 12px */
   --shadow-card: 0 1px 2px 0 rgb(11 31 63 / 0.05), 0 2px 8px -2px rgb(11 31 63 / 0.04);
   --shadow-modal: 0 16px 40px -8px rgb(11 31 63 / 0.24), 0 4px 14px -2px rgb(11 31 63 / 0.12);
+
+  /* Unified Size Scale Tokens (4px grid) */
+  --control-sm: 2rem;                 /* 32px */
+  --control-md: 2.25rem;              /* 36px */
+  --control-lg: 2.75rem;              /* 44px */
+
+  --row-height: 3rem;                 /* 48px */
+  --row-height-compact: 2.5rem;       /* 40px */
+  --table-head-height: 2.5rem;        /* 40px */
+  --card-head-height: 3rem;           /* 48px */
+  --list-card-body-height: 16rem;     /* 256px (8px top + 5x48px rows + 8px bottom) */
+
+  --chip-height: 1.5rem;              /* 24px */
+  --chip-min-days: 5.25rem;           /* 84px ("99.5 days") */
+  --chip-min-ratio: 7.25rem;          /* 116px ("109 of 109 days") */
+  --chip-min-score: 4.5rem;           /* 72px ("4.56 / 5") */
+  --chip-min-score-short: 3rem;       /* 48px ("4.56") */
+  --chip-min-count: 3rem;             /* 48px (counts) */
+  --status-col-width: 8.5rem;         /* 136px */
+  --action-col-width: 6.5rem;         /* 104px */
+
+  --avatar-sm: 2rem;                  /* 32px */
+  --avatar-lg: 2.5rem;                /* 40px */
 }

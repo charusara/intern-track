@@ -5,6 +5,22 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### UI Consistency Audit (`v1.1.1-ui-pass`)
+
+| Surface / Component | Audit Finding (Before) | Target Token / Shared Primitive | Status |
+| --- | --- | --- | --- |
+| Design Tokens (`tokens.css`, `tailwind.config.js`, `index.css`) | Control heights `30px–40px` (`py-1.5`, `min-h-[38px]`); scrollbar rules only on `.scroll-thin`; `kpi-accent` `h-[3px]` | `--control-sm` (`32px`), `--control-md` (`36px`), `--control-lg` (`44px`), `--row-height` (`48px`), `--row-height-compact` (`40px`), `--table-head-height` (`40px`), `--list-card-body-height` (`256px`), `--chip-height` (`24px`), global arrow-free thin scrollbars | [x] Done |
+| Value Chips (`ui.tsx` `Chip`, `RankBadge`) | `rounded-md px-2 py-0.5` variable width causing ragged right edges | `h-chip` (`24px`), `px-2.5` (`10px`), `rounded-full`, centered `tabular-nums`, fixed `min-w-chip-*` (`days: 84px`, `ratio: 116px`, `score: 72px`, `count: 48px`) | [x] Done |
+| Status Badges (`StatusBadge.tsx`) | `py-0.5` (~`22px`), `12px` icons | `h-chip` (`24px`), `px-2.5`, `14px` icon (`h-3.5 w-3.5`), `w-status-col` (`136px`) left-aligned | [x] Done |
+| Controls (`Button`, `Select`, `field-input`, `SegmentedControl`, `Avatar`) | Mixed `py-1`/`py-1.5`/`h-[38px]`; `Avatar` `28px`/`32px`/`40px`; per-page `Current \| Exited` toggles | `Button` (`32px`/`36px`/`44px`), `Select` (`32px`/`36px`), `.field-input` (`36px`), shared `SegmentedControl`, `Avatar` (`32px`/`40px`) | [x] Done |
+| Data Table (`DataTable.tsx`) | Variable row height (`py-2.5`), missing column alignment sync | Fixed `40px` `h-table-head`, `48px` `h-row` (`40px` compact), `align` sync on `<th>` + `<td>`, `Button size="sm"` pagination | [x] Done |
+| Dashboard (`DashboardPage.tsx`) | `h-[262px]` with `h-10` rows (`252px`–`272px` incl. dividers -> sub-pixel overflow); variable-width day/score chips | `h-list-card-body` (`256px` = `8px` + `5×48px` `box-border` + `8px`), `h-card-head` (`48px`), `h-table-head` (`40px`), right-aligned fixed-width chips | [ ] Pending |
+| Interns (`InternsPage.tsx`, `InternDetailModal.tsx`, `MentorAllocationModal.tsx`) | `h-[38px]` sort button; inline `Current \| Exited` tabs; untrimmed mentor/email text; compact tables missing row heights | `SegmentedControl`, `h-control-md` sort toggle, ellipsis truncation with `title`, shared modal/table row heights | [ ] Pending |
+| Attendance (`AttendancePage.tsx`) | Ad-hoc `rounded-full` Today & drawer filter pills (`295`, `323`, `462`); unaligned ratio chips | Shared `Chip` (`kind="ratio"`, `tone="warning"`/`"neutral"`), `SegmentedControl` in drawer, aligned numeric columns | [ ] Pending |
+| Scoring (`ScoringPage.tsx`, `InternScoringPanel.tsx`) | Custom tab buttons & list height `max-h-[460px]`; `h-6 w-6` score buttons; inline lock pill (`349`) | `SegmentedControl`, `Chip`, `h-control-sm` score buttons, shared `DataTable` / scorecard column alignment | [ ] Pending |
+| Learning & Users (`LearningCommunicationsPage.tsx`, `UsersPage.tsx`) | `h-[38px]` buttons, ad-hoc step `h-6 w-6 rounded-full` circles, `py-1` action buttons, `min-h-[84px]` | `Button`, `Chip`, `SegmentedControl`, `h-control-md`/`h-control-sm`, fixed column widths | [ ] Pending |
+| Shell & Overlays (`Layout.tsx`, `LoginPage.tsx`, `AiAssistantDrawer.tsx`, `NotificationPopover.tsx`, `ConfirmDialog.tsx`, `PastePeopleModal.tsx`) | `h-7 w-7` buttons, ad-hoc segmented pills, custom prompt pills | Uniform `h-control-sm`/`h-control-md` controls, `SegmentedControl`, `Chip`, uniform modal/drawer chrome | [ ] Pending |
+
 ## [1.1.1] - 2026-12-21
 
 ### Added

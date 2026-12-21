@@ -77,10 +77,14 @@ export function StatusBadge({
   const Icon = iconForVariant(variant);
   return (
     <span
-      className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold leading-4 whitespace-nowrap ${VARIANT_CLASSES[variant]}`}
+      className={`inline-flex h-chip items-center justify-start gap-1.5 rounded-full border px-2.5 text-[11px] font-semibold leading-none whitespace-nowrap ${VARIANT_CLASSES[variant]}`}
     >
-      {showIcon && (icon ?? <Icon className="h-3 w-3 shrink-0" aria-hidden="true" />)}
-      {label}
+      {showIcon && (
+        <span className="inline-flex h-3.5 w-3.5 shrink-0 items-center justify-center">
+          {icon ?? <Icon className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} aria-hidden="true" />}
+        </span>
+      )}
+      <span>{label}</span>
     </span>
   );
 }

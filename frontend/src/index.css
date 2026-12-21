@@ -30,29 +30,36 @@
     @apply outline-none ring-2 ring-link ring-offset-1;
   }
 
-  /* Thin themed scrollbars without arrow buttons */
-  .scroll-thin {
+  /* Thin arrow-free scrollbars globally (WebKit + Firefox), no reserved gutter */
+  * {
     scrollbar-width: thin;
     scrollbar-color: rgb(var(--rgb-border-strong)) transparent;
+    scrollbar-gutter: auto;
   }
-  .scroll-thin::-webkit-scrollbar {
+  *::-webkit-scrollbar {
     width: 6px;
     height: 6px;
   }
-  .scroll-thin::-webkit-scrollbar-track {
+  *::-webkit-scrollbar-track {
     background: transparent;
   }
-  .scroll-thin::-webkit-scrollbar-thumb {
+  *::-webkit-scrollbar-thumb {
     background-color: rgb(var(--rgb-border-strong));
     border-radius: 9999px;
   }
-  .scroll-thin::-webkit-scrollbar-thumb:hover {
+  *::-webkit-scrollbar-thumb:hover {
     background-color: rgb(var(--rgb-steel) / 0.65);
   }
-  .scroll-thin::-webkit-scrollbar-button {
+  *::-webkit-scrollbar-button {
     display: none;
     height: 0;
     width: 0;
+  }
+
+  .scroll-thin {
+    scrollbar-width: thin;
+    scrollbar-color: rgb(var(--rgb-border-strong)) transparent;
+    scrollbar-gutter: auto;
   }
 }
 
@@ -65,36 +72,40 @@
     @apply text-sm font-semibold text-ink;
   }
   .text-card-title {
-    @apply text-[13px] font-semibold text-ink;
+    @apply text-sm font-semibold text-ink;
   }
   .text-caption {
     @apply text-[11px] font-medium text-ink-muted;
   }
 
-  /* Signature Buttons */
+  /* Signature Buttons (default control-md 36px; control-sm 32px; control-lg 44px) */
   .btn-primary-gradient {
     background-image: var(--gradient-brand);
-    @apply inline-flex items-center justify-center gap-1.5 rounded-lg px-3.5 py-2 text-sm font-medium text-white shadow-sm transition duration-150 ease-out hover:brightness-110 active:brightness-95 disabled:cursor-not-allowed disabled:opacity-50;
+    @apply inline-flex h-control-md items-center justify-center gap-1.5 rounded-lg px-3.5 text-xs font-medium leading-none whitespace-nowrap text-white shadow-sm transition duration-150 ease-out hover:brightness-110 active:brightness-95 disabled:cursor-not-allowed disabled:opacity-50;
   }
 
   .btn-secondary {
-    @apply inline-flex items-center justify-center gap-1.5 rounded-lg border border-border-strong bg-surface px-3.5 py-2 text-sm font-medium text-ink transition duration-150 ease-out hover:border-sapphire hover:bg-ice hover:text-sapphire disabled:cursor-not-allowed disabled:opacity-50;
+    @apply inline-flex h-control-md items-center justify-center gap-1.5 rounded-lg border border-border-strong bg-surface px-3.5 text-xs font-medium leading-none whitespace-nowrap text-ink transition duration-150 ease-out hover:border-sapphire hover:bg-ice hover:text-sapphire disabled:cursor-not-allowed disabled:opacity-50;
   }
 
   .btn-ghost {
-    @apply inline-flex items-center justify-center gap-1.5 rounded-lg bg-transparent px-3 py-1.5 text-sm font-medium text-ink-muted transition duration-150 ease-out hover:bg-ice hover:text-ink disabled:cursor-not-allowed disabled:opacity-50;
+    @apply inline-flex h-control-md items-center justify-center gap-1.5 rounded-lg bg-transparent px-3 text-xs font-medium leading-none whitespace-nowrap text-ink-muted transition duration-150 ease-out hover:bg-ice hover:text-ink disabled:cursor-not-allowed disabled:opacity-50;
   }
 
   .btn-soft {
-    @apply inline-flex items-center justify-center gap-1.5 rounded-lg border border-ice-border bg-ice px-3 py-1.5 text-sm font-medium text-sapphire transition duration-150 ease-out hover:bg-ice-border/50 disabled:cursor-not-allowed disabled:opacity-50;
+    @apply inline-flex h-control-md items-center justify-center gap-1.5 rounded-lg border border-ice-border bg-ice px-3 text-xs font-medium leading-none whitespace-nowrap text-sapphire transition duration-150 ease-out hover:bg-ice-border/50 disabled:cursor-not-allowed disabled:opacity-50;
   }
 
   .btn-danger {
-    @apply inline-flex items-center justify-center gap-1.5 rounded-lg border border-danger-border bg-danger-soft px-3 py-1.5 text-sm font-medium text-danger-ink transition duration-150 ease-out hover:bg-danger-border/60 disabled:cursor-not-allowed disabled:opacity-50;
+    @apply inline-flex h-control-md items-center justify-center gap-1.5 rounded-lg border border-danger-border bg-danger-soft px-3 text-xs font-medium leading-none whitespace-nowrap text-danger-ink transition duration-150 ease-out hover:bg-danger-border/60 disabled:cursor-not-allowed disabled:opacity-50;
   }
 
   .field-input {
-    @apply w-full rounded-lg border border-border-strong bg-surface px-3 py-2 text-sm text-ink placeholder:text-ink-muted/70 transition duration-150 ease-out focus:border-link focus:outline-none focus:ring-2 focus:ring-link/25 disabled:bg-surface-subtle disabled:opacity-65;
+    @apply h-control-md w-full rounded-lg border border-border-strong bg-surface px-3 text-xs text-ink placeholder:text-ink-muted/70 transition duration-150 ease-out focus:border-link focus:outline-none focus:ring-2 focus:ring-link/25 disabled:bg-surface-subtle disabled:opacity-65;
+  }
+
+  textarea.field-input {
+    @apply h-auto min-h-24 py-2 leading-relaxed;
   }
 
   .surface-card {
@@ -102,10 +113,10 @@
   }
 
   .kpi-accent {
-    @apply h-[3px] w-full rounded-t-xl bg-sapphire;
+    @apply h-1 w-full rounded-t-xl bg-sapphire;
   }
 
   .chip-neutral {
-    @apply inline-flex items-center rounded-md border border-ice-border bg-ice px-2 py-0.5 text-[11px] font-medium tabular-nums text-sapphire;
+    @apply inline-flex h-chip items-center justify-center rounded-full border border-ice-border bg-ice px-2.5 text-[11px] font-medium leading-none text-sapphire whitespace-nowrap tabular-nums;
   }
 }

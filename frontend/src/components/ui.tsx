@@ -3,7 +3,7 @@ import { AlertCircle, ChevronLeft, ChevronRight, Loader2, RefreshCw, X } from "l
 import React, { useEffect } from "react";
 
 export type ButtonVariant = "primary" | "secondary" | "ghost" | "danger" | "soft";
-export type ButtonSize = "sm" | "md";
+export type ButtonSize = "sm" | "md" | "lg";
 
 export interface ButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
   variant?: ButtonVariant;
@@ -20,8 +20,9 @@ const BTN_VARIANT: Record<ButtonVariant, string> = {
 };
 
 const BTN_SIZE: Record<ButtonSize, string> = {
-  sm: "!px-2.5 !py-1.5 !text-xs",
-  md: "",
+  sm: "!h-control-sm !px-3 !text-xs",
+  md: "!h-control-md !px-3.5 !text-xs",
+  lg: "!h-control-lg !px-4 !text-sm",
 };
 
 export function Button({
@@ -41,7 +42,7 @@ export function Button({
       className={`${BTN_VARIANT[variant]} ${BTN_SIZE[size]} ${className}`.trim()}
       {...rest}
     >
-      {loading && <Loader2 className="h-3.5 w-3.5 animate-spin shrink-0" aria-hidden="true" />}
+      {loading && <Loader2 className="h-4 w-4 animate-spin shrink-0" aria-hidden="true" />}
       {children}
     </button>
   );
@@ -67,7 +68,7 @@ export function Card({
       className={`overflow-hidden rounded-xl border border-border-subtle bg-surface shadow-card ${className}`.trim()}
     >
       {(title || action) && (
-        <header className="flex items-center justify-between gap-3 border-b border-border-subtle px-4 py-3">
+        <header className="flex min-h-card-head items-center justify-between gap-3 border-b border-border-subtle px-4 py-2">
           <div className="min-w-0">
             {title && <h2 className="text-card-title truncate">{title}</h2>}
             {subtitle && <p className="text-caption mt-0.5 truncate">{subtitle}</p>}
@@ -100,14 +101,96 @@ export function PageHeader({
   );
 }
 
+export type ChipKind = "auto" | "days" | "ratio" | "score" | "score-short" | "count";
+export type ChipTone = "neutral" | "warning" | "danger" | "success";
+
+const CHIP_WIDTH: Record<ChipKind, string> = {
+  auto: "",
+  days: "min-w-chip-days",
+  ratio: "min-w-chip-ratio",
+  score: "min-w-chip-score",
+  "score-short": "min-w-chip-score-short",
+  count: "min-w-chip-count",
+};
+
+const CHIP_TONE: Record<ChipTone, string> = {
+  neutral: "border-ice-border bg-ice text-sapphire",
+  warning: "border-amber-border bg-amber-soft text-amber-ink",
+  danger: "border-danger-border bg-danger-soft text-danger-ink",
+  success: "border-success-border bg-success-soft text-success-ink",
+};
+
 export function Chip({
   children,
+  kind = "auto",
+  tone = "neutral",
   className = "",
 }: {
   children: React.ReactNode;
+  kind?: ChipKind;
+  tone?: ChipTone;
   className?: string;
 }) {
-  return <span className={`chip-neutral ${className}`.trim()}>{children}</span>;
+  return (
+    <span
+      className={`inline-flex h-chip items-center justify-center rounded-full border px-2.5 text-[11px] font-medium leading-none whitespace-nowrap tabular-nums ${CHIP_TONE[tone]} ${CHIP_WIDTH[kind]} ${className}`.trim()}
+    >
+      {children}
+    </span>
+  );
+}
+
+export interface SegmentedOption<T extends string> {
+  value: T;
+  label: React.ReactNode;
+  icon?: React.ReactNode;
+}
+
+export function SegmentedControl<T extends string>({
+  options,
+  value,
+  onChange,
+  size = "md",
+  ariaLabel,
+  className = "",
+}: {
+  options: SegmentedOption<T>[];
+  value: T;
+  onChange: (next: T) => void;
+  size?: "sm" | "md";
+  ariaLabel?: string;
+  className?: string;
+}) {
+  const wrapH = size === "sm" ? "h-control-sm p-0.5" : "h-control-md p-1";
+  const btnCls = size === "sm" ? "h-6 px-2.5 text-[11px]" : "h-7 px-3 text-xs";
+  return (
+    <div
+      role="tablist"
+      aria-label={ariaLabel}
+      className={`inline-flex items-center rounded-lg border border-border-subtle bg-surface ${wrapH} ${className}`.trim()}
+    >
+      {options.map((opt) => {
+        const active = opt.value === value;
+        return (
+          <button
+            key={opt.value}
+            type="button"
+            role="tab"
+            aria-selected={active}
+            onClick={() => onChange(opt.value)}
+            className={`inline-flex items-center justify-center gap-1.5 rounded-md font-semibold leading-none whitespace-nowrap ${btnCls} ${
+              active
+                ? "bg-sapphire text-white shadow-xs"
+                : "text-ink-muted hover:text-ink"
+            }`}
+          >
+            {opt.icon}
+            <span>{opt.label}</span>
+          </button>
+        );
+      })}
+    </div>
+  );
 }
 
 /** Rank badge: Champagne reserved exclusively for #1; Ice Mist / Navy for all others. */
@@ -115,7 +198,7 @@ export function RankBadge({ rank }: { rank: number }) {
   const isFirst = rank === 1;
   return (
     <span
-      className={`inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full border text-[11px] font-semibold tabular-nums ${
+      className={`inline-flex h-chip w-chip shrink-0 items-center justify-center rounded-full border text-[11px] font-semibold leading-none tabular-nums ${
         isFirst
           ? "border-champagne bg-champagne-soft text-champagne-ink"
           : "border-ice-border bg-ice text-sapphire"
@@ -139,7 +222,8 @@ export function Avatar({
     .slice(0, 2)
     .map((p) => p[0]?.toUpperCase() || "")
     .join("");
-  const dims = size === "sm" ? "h-7 w-7 text-[11px]" : size === "lg" ? "h-10 w-10 text-sm" : "h-8 w-8 text-xs";
+  const dims =
+    size === "lg" ? "h-avatar-lg w-avatar-lg text-sm" : "h-avatar-sm w-avatar-sm text-xs";
   return (
     <span
       aria-hidden="true"
