@@ -67,17 +67,19 @@ export function StatusBadge({
   label,
   variant = "neutral",
   showIcon = true,
+  icon,
 }: {
   label: string;
   variant?: BadgeVariant;
   showIcon?: boolean;
+  icon?: React.ReactNode;
 }) {
   const Icon = iconForVariant(variant);
   return (
     <span
       className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold leading-4 whitespace-nowrap ${VARIANT_CLASSES[variant]}`}
     >
-      {showIcon && <Icon className="h-3 w-3 shrink-0" aria-hidden="true" />}
+      {showIcon && (icon ?? <Icon className="h-3 w-3 shrink-0" aria-hidden="true" />)}
       {label}
     </span>
   );

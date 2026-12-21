@@ -531,7 +531,7 @@ def list_recipients(db: Session) -> dict:
             "status": i.status,
         }
         for i in interns
-        if i.status in {"active", "selected"}
+        if i.status == "active"
     ]
     return {
         "saved_recipients": saved,

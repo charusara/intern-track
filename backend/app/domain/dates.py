@@ -100,7 +100,7 @@ def compute_week_working_dates(batch_start_date: date, week_number: int) -> dict
     ]
     if not working_days:
         working_days = [week_start]
-    send_ist = datetime.combine(week_start, time(9, 30), tzinfo=ZoneInfo("Asia/Kolkata"))
+    send_ist = datetime.combine(week_start, time(9, 0), tzinfo=ZoneInfo("Asia/Kolkata"))
     return {
         "week_start_date": week_start,
         "week_end_date": week_end,

@@ -23,6 +23,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - **Scoring & Role Fit (`Group D`)**
   - Verified `Scorecard Weights` (`AppSetting` `score_weights`) actively drives `compute_weighted_total` and ranking in `get_scorecard` (ignoring unscored subjects); added a `"How is this calculated?"` popover explaining weighted total and plain entered-subject overall average.
   - Simplified Role Fit suggestions across Intern Detail, Scorecard, and AI Assistant Role Suitability to render only the department chip (`Data Engineering`, `Data Science`, `Power BI`), keeping backend evidence strictly for audit.
+- **Learning Page & Week Modal (`Group E`)**
+  - Redesigned the Week configuration modal with 4 focused tabs (`Topics` with clickable links, `Schedule` at 9:00 am IST default with min-date today & read-only summary once sent, `Recipients` searchable checkbox checklist defaulting to active interns + extra email chips, and `Attachment` metadata) plus sticky footer (`Preview`, `Send test to me`, `Save schedule`, `Send now`).
+  - Unified week email status badges and icons app-wide: `Not scheduled` (`CalendarPlus`, neutral), `Scheduled` (`CalendarCheck`, info), `Sent` (`CheckCircle2`, success), `Skipped` (`SkipForward`, neutral), `Failed` (`AlertCircle`, danger).
+
+### Removed
+- **Learning (`Group E`)**
+  - Removed the `Topics` column from the weekly plan table and removed the separate `Workbook` sheets sub-tab (topics and links now live directly inside each week popup; underlying `/learning-plan/sheets` API & curriculum data remain preserved — recorded as assumption).
 
 ### Changed
 - **Dashboard & Navigation (`Group A`)**

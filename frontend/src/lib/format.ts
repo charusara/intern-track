@@ -5,6 +5,13 @@ export function pluralize(count: number, singular: string, plural?: string): str
   return `${count} ${form}`;
 }
 
+export function formatFileSize(bytes: number | null | undefined): string {
+  if (!bytes || bytes <= 0) return "0 B";
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+}
+
 export function cleanNumber(val: number): string {
   return Number.isInteger(val) ? val.toString() : Number(val.toFixed(1)).toString();
 }

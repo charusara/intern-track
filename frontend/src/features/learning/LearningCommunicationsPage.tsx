@@ -1,23 +1,27 @@
 import {
+  AlertCircle,
   AlertTriangle,
   BookOpen,
   Calendar,
-  Code2,
-  Database,
+  CalendarCheck,
+  CalendarPlus,
+  Check,
+  CheckCircle2,
   Download,
   Edit3,
   ExternalLink,
   FileSpreadsheet,
-  Globe,
   Layers,
   Mail,
+  Paperclip,
   Plus,
   RefreshCw,
+  Search,
   Send,
   Shuffle,
-  Sparkles,
-  Table2,
+  SkipForward,
   Upload,
+  X,
 } from "lucide-react";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useConfirm } from "../../components/ConfirmDialog";
@@ -27,7 +31,7 @@ import { Modal } from "../../components/Modal";
 import { StatusBadge, type BadgeVariant } from "../../components/StatusBadge";
 import { Select } from "../../components/Select";
 import { Chip, PageHeader } from "../../components/ui";
-import { pluralize } from "../../lib/format";
+import { formatFileSize } from "../../lib/format";
 import {
   ApiError,
   api,
@@ -44,8 +48,6 @@ import type {
   UseCaseAssignmentItem,
   UseCaseItem,
   WorkbookFileInfo,
-  WorkbookSheet,
-  WorkbookSheetRow,
 } from "../../lib/types";
 
 type TechType = "Excel" | "SQL" | "Python";
@@ -68,37 +70,50 @@ const TECH_STYLE: Record<
   Python: UNIFIED_TECH_STYLE,
 };
 
-function emailStatusVariant(status: string): BadgeVariant {
+function renderEmailStatusBadge(status: string, reason?: string) {
   switch (status) {
     case "sent":
-      return "success";
+      return (
+        <StatusBadge
+          label="Sent"
+          variant="success"
+          icon={<CheckCircle2 className="h-3 w-3 shrink-0" aria-hidden="true" />}
+        />
+      );
     case "scheduled":
-      return "info";
-    case "processing":
-      return "warning";
-    case "failed":
-      return "danger";
+      return (
+        <StatusBadge
+          label="Scheduled"
+          variant="info"
+          icon={<CalendarCheck className="h-3 w-3 shrink-0" aria-hidden="true" />}
+        />
+      );
     case "skipped":
-      return "neutral";
+      return (
+        <StatusBadge
+          label={reason ? `Skipped: ${reason}` : "Skipped"}
+          variant="neutral"
+          icon={<SkipForward className="h-3 w-3 shrink-0" aria-hidden="true" />}
+        />
+      );
+    case "failed":
+      return (
+        <StatusBadge
+          label="Failed"
+          variant="danger"
+          icon={<AlertCircle className="h-3 w-3 shrink-0" aria-hidden="true" />}
+        />
+      );
+    case "processing":
+      return <StatusBadge label="Processing" variant="warning" />;
     default:
-      return "neutral";
-  }
-}
-
-function techBadgeVariant(_tech: string): BadgeVariant {
-  return "info";
-}
-
-function sheetTabIcon(key: WorkbookSheet["key"]) {
-  switch (key) {
-    case "pre_induction":
-      return <Sparkles className="h-3.5 w-3.5 shrink-0" />;
-    case "sql_python":
-      return <Code2 className="h-3.5 w-3.5 shrink-0" />;
-    case "data_fundamentals":
-      return <Database className="h-3.5 w-3.5 shrink-0" />;
-    case "online_resource":
-      return <Globe className="h-3.5 w-3.5 shrink-0" />;
+      return (
+        <StatusBadge
+          label="Not scheduled"
+          variant="neutral"
+          icon={<CalendarPlus className="h-3 w-3 shrink-0" aria-hidden="true" />}
+        />
+      );
   }
 }
 
@@ -130,7 +145,7 @@ function extractDomain(url: string): string {
 
 export function LearningCommunicationsPage() {
   const confirm = useConfirm();
-  const [mainTab, setMainTab] = useState<"weekly" | "sheets" | "use-cases">("weekly");
+  const [mainTab, setMainTab] = useState<"weekly" | "use-cases">("weekly");
   const [ucStep, setUcStep] = useState<1 | 2 | 3>(1);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -145,31 +160,25 @@ export function LearningCommunicationsPage() {
   const [uploadingWb, setUploadingWb] = useState(false);
   const wbFileInputRef = useRef<HTMLInputElement | null>(null);
 
-  // Simple 1-screen Week Modal state
+  // Week Configuration Modal state (Topics | Schedule | Recipients | Attachment)
   const [weekModalOpen, setWeekModalOpen] = useState(false);
+  const [weekModalTab, setWeekModalTab] = useState<"topics" | "schedule" | "recipients" | "attachment">("topics");
   const [weekDetail, setWeekDetail] = useState<LearningWeekDetail | null>(null);
   const [eligibleInterns, setEligibleInterns] = useState<
     { id: number; name: string; email: string; batch_id: number | null; batch_name: string | null }[]
   >([]);
   const [savedRecipients, setSavedRecipients] = useState<EmailRecipient[]>([]);
   const [selectedEmails, setSelectedEmails] = useState<string[]>([]);
-  const [showRecipientPicker, setShowRecipientPicker] = useState(false);
+  const [recipientSearch, setRecipientSearch] = useState("");
+  const [extraEmailInput, setExtraEmailInput] = useState("");
   const [emailSubject, setEmailSubject] = useState("");
   const [emailBody, setEmailBody] = useState("");
   const [attachWorkbook, setAttachWorkbook] = useState(false);
   const [schedDate, setSchedDate] = useState("");
-  const [schedTime, setSchedTime] = useState("09:30");
+  const [schedTime, setSchedTime] = useState("09:00");
   const [activeSchedule, setActiveSchedule] = useState<EmailSchedule | null>(null);
   const [sendingTest, setSendingTest] = useState(false);
   const [savingWeekEmail, setSavingWeekEmail] = useState(false);
-
-  // Workbook state
-  const [workbookSheets, setWorkbookSheets] = useState<WorkbookSheet[]>([]);
-  const [activeSheetKey, setActiveSheetKey] = useState<WorkbookSheet["key"]>("pre_induction");
-  const [sheetSearch, setSheetSearch] = useState("");
-  const [sheetWeekFilter, setSheetWeekFilter] = useState("");
-  const [sheetTechFilter, setSheetTechFilter] = useState("");
-  const [loadingSheets, setLoadingSheets] = useState(false);
 
   // Use Cases state
   const [ucBatchId, setUcBatchId] = useState<string>("");
@@ -241,18 +250,6 @@ export function LearningCommunicationsPage() {
     }
   }
 
-  async function loadWorkbookSheets() {
-    setLoadingSheets(true);
-    try {
-      const res = await api.get<{ sheets: WorkbookSheet[] }>("/learning-plan/sheets");
-      setWorkbookSheets(res.sheets || []);
-    } catch (e) {
-      setError(e instanceof ApiError ? e.message : "Failed to load workbook sheets.");
-    } finally {
-      setLoadingSheets(false);
-    }
-  }
-
   async function loadUseCases(batchVal = ucBatchId, tech = ucTech) {
     const params = new URLSearchParams({ technology: tech });
     if (batchVal) params.set("batch_id", batchVal);
@@ -271,7 +268,6 @@ export function LearningCommunicationsPage() {
 
   useEffect(() => {
     loadBatchesAndWeeks("");
-    loadWorkbookSheets();
   }, []);
 
   useEffect(() => {
@@ -285,9 +281,6 @@ export function LearningCommunicationsPage() {
   useEffect(() => {
     if (mainTab === "use-cases") {
       loadUseCases().catch((e) => setError(e instanceof ApiError ? e.message : e.message));
-    }
-    if (mainTab === "sheets" && workbookSheets.length === 0) {
-      loadWorkbookSheets();
     }
   }, [mainTab, ucBatchId, ucTech]);
 
@@ -353,10 +346,12 @@ export function LearningCommunicationsPage() {
     }
   }
 
-  async function openWeekModal(weekNumber: number) {
+  async function openWeekModal(weekNumber: number, defaultTab: "topics" | "schedule" | "recipients" | "attachment" = "topics") {
     setError(null);
     setNotice(null);
-    setShowRecipientPicker(false);
+    setRecipientSearch("");
+    setExtraEmailInput("");
+    setWeekModalTab(defaultTab);
     try {
       const batchNum = planBatchId ? Number(planBatchId) : null;
       const [detail, recRes, preview] = await Promise.all([
@@ -724,69 +719,43 @@ export function LearningCommunicationsPage() {
   const includedUseCases = useMemo(() => useCases.filter((u) => u.is_active), [useCases]);
   const activeStyle = TECH_STYLE[ucTech];
 
-  const recipientOptionsList = useMemo(() => {
+  const batchRecipientCandidates = useMemo(() => {
     const batchNum = planBatchId ? Number(planBatchId) : null;
     const filteredInterns = eligibleInterns.filter(
       (i) => batchNum === null || i.batch_id === batchNum
     );
-    const map = new Map<string, string>();
+    const map = new Map<string, { email: string; name: string; sub: string }>();
     for (const i of filteredInterns) {
-      map.set(i.email.toLowerCase(), `${i.name} (${i.email})`);
+      const em = i.email.trim().toLowerCase();
+      map.set(em, { email: em, name: i.name, sub: i.batch_name || "Active intern" });
     }
     for (const r of savedRecipients) {
-      if (!map.has(r.email.toLowerCase())) {
-        map.set(r.email.toLowerCase(), `${r.name || r.email} (${r.email})`);
+      const em = r.email.trim().toLowerCase();
+      if (!map.has(em) && r.is_active) {
+        map.set(em, { email: em, name: r.name || em, sub: r.recipient_type });
       }
     }
-    return Array.from(map.entries()).map(([value, label]) => ({ value, label }));
+    return Array.from(map.values());
   }, [eligibleInterns, savedRecipients, planBatchId]);
 
-  const currentSheet = useMemo(
-    () => workbookSheets.find((s) => s.key === activeSheetKey) || null,
-    [workbookSheets, activeSheetKey]
-  );
+  const filteredRecipientCandidates = useMemo(() => {
+    const q = recipientSearch.trim().toLowerCase();
+    if (!q) return batchRecipientCandidates;
+    return batchRecipientCandidates.filter(
+      (r) => r.name.toLowerCase().includes(q) || r.email.toLowerCase().includes(q)
+    );
+  }, [batchRecipientCandidates, recipientSearch]);
 
-  const sheetWeekOptions = useMemo(() => {
-    if (!currentSheet || currentSheet.key === "online_resource") return [];
-    const nums = Array.from(
-      new Set(currentSheet.rows.map((r) => r.week_number).filter((n): n is number => n != null))
-    ).sort((a, b) => a - b);
-    return [{ value: "", label: "All weeks" }, ...nums.map((n) => ({ value: String(n), label: `W${n}` }))];
-  }, [currentSheet]);
-
-  const sheetTechOptions = useMemo(() => {
-    if (!currentSheet) return [];
-    const techs = Array.from(new Set(currentSheet.rows.map((r) => r.technology))).sort();
-    return [{ value: "", label: "All technologies" }, ...techs.map((t) => ({ value: t, label: t }))];
-  }, [currentSheet]);
-
-  const filteredSheetRows = useMemo(() => {
-    if (!currentSheet) return [];
-    const q = sheetSearch.trim().toLowerCase();
-    return currentSheet.rows.filter((r) => {
-      if (sheetWeekFilter && String(r.week_number ?? "") !== sheetWeekFilter) return false;
-      if (sheetTechFilter && r.technology !== sheetTechFilter) return false;
-      if (!q) return true;
-      return [
-        r.week_number != null ? `w${r.week_number} week ${r.week_number}` : "",
-        r.timeline ?? "",
-        r.technology,
-        r.topic,
-        r.sub_topics,
-        r.comments ?? "",
-        ...r.links,
-      ]
-        .join(" ")
-        .toLowerCase()
-        .includes(q);
-    });
-  }, [currentSheet, sheetSearch, sheetWeekFilter, sheetTechFilter]);
+  const extraSelectedEmails = useMemo(() => {
+    const known = new Set(batchRecipientCandidates.map((r) => r.email));
+    return selectedEmails.filter((em) => !known.has(em.toLowerCase()));
+  }, [batchRecipientCandidates, selectedEmails]);
 
   return (
     <div className="space-y-4">
       <PageHeader
         title="Learning"
-        subtitle="Weekly plan, curriculum workbook, and practical use-case assignments"
+        subtitle="Weekly curriculum plan, resource links, and practical use-case assignments"
       />
 
       {error && (
@@ -798,7 +767,6 @@ export function LearningCommunicationsPage() {
             onClick={() => {
               setError(null);
               if (mainTab === "weekly") loadBatchesAndWeeks();
-              else if (mainTab === "sheets") loadWorkbookSheets();
               else loadUseCases();
             }}
           >
@@ -808,19 +776,19 @@ export function LearningCommunicationsPage() {
       )}
 
       {notice && (
-        <div className="rounded-xl border border-primary-border bg-primary-soft px-3.5 py-2.5 text-xs text-primary-pressed">
+        <div className="rounded-xl border border-ice-border bg-ice px-3.5 py-2.5 text-xs text-sapphire">
           {notice}
         </div>
       )}
 
-      {/* Sub-tabs: Weekly Plan | Workbook | Use Cases (no counts) */}
-      <div className="inline-flex max-w-full overflow-x-auto rounded-xl border border-border-subtle bg-surface p-1 shadow-xs">
+      {/* Sub-tabs: Weekly Plan | Use Cases */}
+      <div className="inline-flex max-w-full overflow-x-auto rounded-xl border border-border-subtle bg-surface p-1 shadow-card">
         <button
           type="button"
           onClick={() => setMainTab("weekly")}
           className={`inline-flex whitespace-nowrap items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition ${
             mainTab === "weekly"
-              ? "bg-primary-soft text-primary-pressed font-semibold"
+              ? "bg-sapphire text-white font-semibold shadow-sm"
               : "text-ink-muted hover:text-ink"
           }`}
         >
@@ -829,22 +797,10 @@ export function LearningCommunicationsPage() {
         </button>
         <button
           type="button"
-          onClick={() => setMainTab("sheets")}
-          className={`inline-flex whitespace-nowrap items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition ${
-            mainTab === "sheets"
-              ? "bg-primary-soft text-primary-pressed font-semibold"
-              : "text-ink-muted hover:text-ink"
-          }`}
-        >
-          <Table2 className="h-3.5 w-3.5" />
-          Workbook
-        </button>
-        <button
-          type="button"
           onClick={() => setMainTab("use-cases")}
           className={`inline-flex whitespace-nowrap items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition ${
             mainTab === "use-cases"
-              ? "bg-primary-soft text-primary-pressed font-semibold"
+              ? "bg-sapphire text-white font-semibold shadow-sm"
               : "text-ink-muted hover:text-ink"
           }`}
         >
@@ -931,6 +887,7 @@ export function LearningCommunicationsPage() {
               rows={weeks}
               rowKey={(w) => w.id}
               loading={loadingWeeks}
+              onRowClick={(w) => openWeekModal(w.week_number)}
               columns={[
                 {
                   key: "week_number",
@@ -951,18 +908,6 @@ export function LearningCommunicationsPage() {
                   ),
                 },
                 {
-                  key: "topics_count",
-                  header: "Topics",
-                  sortValue: (w) => w.topics_count,
-                  cellClassName: "whitespace-nowrap w-28",
-                  render: (w) =>
-                    w.topics_count > 0 ? (
-                      <Chip>{pluralize(w.topics_count, "topic")}</Chip>
-                    ) : (
-                      <span className="text-xs text-ink-muted">No content</span>
-                    ),
-                },
-                {
                   key: "scheduled_email_at",
                   header: "Send Date",
                   sortValue: (w) => w.scheduled_email_at || "",
@@ -975,25 +920,26 @@ export function LearningCommunicationsPage() {
                   header: "Status",
                   sortValue: (w) => w.email_status,
                   cellClassName: "whitespace-nowrap",
-                  render: (w) => (
-                    <StatusBadge
-                      label={w.email_status.replace("_", " ")}
-                      variant={emailStatusVariant(w.email_status)}
-                    />
-                  ),
+                  render: (w) => renderEmailStatusBadge(w.email_status),
                 },
                 {
                   key: "action",
                   header: "Action",
-                  cellClassName: "whitespace-nowrap",
+                  cellClassName: "whitespace-nowrap text-right",
                   render: (w) => (
                     <button
                       type="button"
                       className="btn-soft px-2.5 py-1 text-xs"
-                      onClick={() => openWeekModal(w.week_number)}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        openWeekModal(
+                          w.week_number,
+                          w.email_status === "not_scheduled" ? "schedule" : "topics"
+                        );
+                      }}
                     >
                       <Mail className="h-3.5 w-3.5" />
-                      Configure
+                      {w.email_status === "not_scheduled" ? "Schedule" : "Configure"}
                     </button>
                   ),
                 },
@@ -1003,225 +949,7 @@ export function LearningCommunicationsPage() {
         </div>
       )}
 
-      {/* B) WORKBOOK */}
-      {mainTab === "sheets" && (
-        <div className="surface-card space-y-3">
-          <div className="flex flex-col gap-3">
-            <div className="flex w-full gap-1 overflow-x-auto border-b border-border-subtle pb-1">
-              {workbookSheets.map((sheet) => {
-                const isActive = activeSheetKey === sheet.key;
-                return (
-                  <button
-                    key={sheet.key}
-                    type="button"
-                    onClick={() => {
-                      setActiveSheetKey(sheet.key);
-                      setSheetSearch("");
-                      setSheetWeekFilter("");
-                      setSheetTechFilter("");
-                    }}
-                    className={`inline-flex whitespace-nowrap items-center gap-1.5 rounded-t-lg px-3 py-1.5 text-xs font-medium border-b-2 transition ${
-                      isActive
-                        ? "border-primary bg-primary-soft/60 text-primary-pressed font-semibold"
-                        : "border-transparent text-ink-muted hover:text-ink hover:bg-surface-subtle"
-                    }`}
-                  >
-                    {sheetTabIcon(sheet.key)}
-                    {sheet.display_name}
-                  </button>
-                );
-              })}
-            </div>
-
-            <div className="grid grid-cols-1 gap-2 sm:grid-cols-3 lg:max-w-2xl">
-              <input
-                type="text"
-                className="field-input text-xs"
-                placeholder="Search topics..."
-                value={sheetSearch}
-                onChange={(e) => setSheetSearch(e.target.value)}
-              />
-              {currentSheet && currentSheet.key !== "online_resource" ? (
-                <Select
-                  ariaLabel="Filter by Week"
-                  compact
-                  value={sheetWeekFilter}
-                  onChange={setSheetWeekFilter}
-                  options={sheetWeekOptions}
-                />
-              ) : (
-                <div className="hidden sm:block" />
-              )}
-              <Select
-                ariaLabel="Filter by Technology"
-                compact
-                value={sheetTechFilter}
-                onChange={setSheetTechFilter}
-                options={sheetTechOptions}
-              />
-            </div>
-          </div>
-
-          {loadingSheets && workbookSheets.length === 0 ? (
-            <p className="text-xs text-ink-muted">Loading workbook...</p>
-          ) : !currentSheet ? (
-            <p className="text-xs text-ink-muted">No sheet records available.</p>
-          ) : (
-            <>
-              {currentSheet.key === "online_resource" ? (
-                <DataTable<WorkbookSheetRow>
-                  rows={filteredSheetRows}
-                  rowKey={(r) => r.id}
-                  clientPagination
-                  pageSize={15}
-                  emptyMessage="No topics match your filters."
-                  columns={[
-                    {
-                      key: "technology",
-                      header: "Technology",
-                      sortValue: (r) => r.technology,
-                      cellClassName: "whitespace-nowrap",
-                      render: (r) => (
-                        <StatusBadge
-                          label={r.technology}
-                          variant={techBadgeVariant(r.technology)}
-                        />
-                      ),
-                    },
-                    {
-                      key: "topic",
-                      header: "Topic",
-                      sortValue: (r) => r.topic,
-                      render: (r) => <strong className="text-ink">{r.topic}</strong>,
-                    },
-                    {
-                      key: "sub_topics",
-                      header: "Sub-Topics",
-                      render: (r) => (
-                        <span className="whitespace-pre-line text-xs text-ink-muted">
-                          {r.sub_topics || "—"}
-                        </span>
-                      ),
-                    },
-                    {
-                      key: "links",
-                      header: "Links",
-                      render: (r) =>
-                        r.links.length > 0 ? (
-                          <div className="flex flex-col gap-1">
-                            {r.links.map((url, idx) => (
-                              <a
-                                key={`${r.id}-lnk-${idx}`}
-                                href={url}
-                                target="_blank"
-                                rel="noreferrer"
-                                className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline whitespace-nowrap"
-                              >
-                                <ExternalLink className="h-3 w-3 shrink-0" />
-                                {extractDomain(url)}
-                              </a>
-                            ))}
-                          </div>
-                        ) : (
-                          <span className="text-xs text-ink-muted">—</span>
-                        ),
-                    },
-                  ]}
-                />
-              ) : (
-                <DataTable<WorkbookSheetRow>
-                  rows={filteredSheetRows}
-                  rowKey={(r) => r.id}
-                  clientPagination
-                  pageSize={15}
-                  emptyMessage="No topics match your filters."
-                  columns={[
-                    {
-                      key: "week",
-                      header: "Week",
-                      sortValue: (r) => r.week_number ?? 0,
-                      cellClassName: "whitespace-nowrap w-28",
-                      render: (r) => (
-                        <div>
-                          <button
-                            type="button"
-                            className="font-semibold text-primary hover:underline"
-                            onClick={() => r.week_number && openWeekModal(r.week_number)}
-                          >
-                            W{r.week_number}
-                          </button>
-                          {r.timeline && (
-                            <div className="text-[11px] text-ink-muted whitespace-nowrap">
-                              {r.timeline}
-                            </div>
-                          )}
-                        </div>
-                      ),
-                    },
-                    {
-                      key: "technology",
-                      header: "Technology",
-                      sortValue: (r) => r.technology,
-                      cellClassName: "whitespace-nowrap",
-                      render: (r) => (
-                        <StatusBadge
-                          label={r.technology}
-                          variant={techBadgeVariant(r.technology)}
-                        />
-                      ),
-                    },
-                    {
-                      key: "topic",
-                      header: "Topic",
-                      sortValue: (r) => r.topic,
-                      render: (r) => <strong className="text-ink">{r.topic}</strong>,
-                    },
-                    {
-                      key: "sub_topics",
-                      header: "Sub-Topics",
-                      render: (r) => (
-                        <span className="whitespace-pre-line text-xs text-ink-muted">
-                          {r.sub_topics || "—"}
-                        </span>
-                      ),
-                    },
-                    {
-                      key: "links",
-                      header: "Links",
-                      render: (r) =>
-                        r.links.length > 0 ? (
-                          <div className="flex flex-col gap-1">
-                            {r.links.map((url, idx) => (
-                              <a
-                                key={`${r.id}-lnk-${idx}`}
-                                href={url}
-                                target="_blank"
-                                rel="noreferrer"
-                                className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline whitespace-nowrap"
-                              >
-                                <ExternalLink className="h-3 w-3 shrink-0" />
-                                {extractDomain(url)}
-                              </a>
-                            ))}
-                          </div>
-                        ) : (
-                          <span className="text-xs text-ink-muted">—</span>
-                        ),
-                    },
-                  ]}
-                />
-              )}
-              <div className="text-xs text-ink-muted pt-1">
-                {filteredSheetRows.length === currentSheet.rows.length
-                  ? `${currentSheet.rows.length} topics`
-                  : `${filteredSheetRows.length} of ${currentSheet.rows.length} topics`}
-              </div>
-            </>
-          )}
-        </div>
-      )}
-
-      {/* C) USE CASES — 3 Ordered Steps with Segmented Technology Switch */}
+      {/* B) USE CASES */}
       {mainTab === "use-cases" && (
         <div className="space-y-4">
           {/* Top Scope & Technology Switch */}
@@ -1583,142 +1311,38 @@ export function LearningCommunicationsPage() {
         </div>
       )}
 
-      {/* One-Screen Weekly Email Modal */}
+      {/* Redesigned Week Configuration Modal (Topics | Schedule | Recipients | Attachment + Sticky Footer) */}
       <Modal
         open={weekModalOpen}
         title={weekDetail ? `Week ${weekDetail.week_number}: ${weekDetail.title}` : "Weekly Email"}
+        subtitle={
+          weekDetail?.week_start_date
+            ? `Starts ${weekDetail.week_start_date} · ${weekDetail.topics.length} topic(s)`
+            : undefined
+        }
         onClose={() => setWeekModalOpen(false)}
         wide
-      >
-        {weekDetail && (
-          <div className="space-y-3">
-            {activeSchedule && (
-              <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border-subtle bg-surface-subtle px-3 py-2 text-xs">
-                <div className="flex items-center gap-2">
-                  <span className="text-ink-muted">Status:</span>
-                  <StatusBadge
-                    label={activeSchedule.status}
-                    variant={emailStatusVariant(activeSchedule.status)}
-                  />
-                  {activeSchedule.sent_at && (
-                    <span className="text-ink-muted">
-                      Sent {formatIstDateTime(activeSchedule.sent_at)}
-                    </span>
-                  )}
-                </div>
-                {activeSchedule.status === "failed" && (
-                  <button
-                    type="button"
-                    className="btn-secondary px-2.5 py-1 text-xs"
-                    onClick={() => handleRetrySchedule(activeSchedule.id)}
-                  >
-                    <RefreshCw className="h-3 w-3" /> Retry
-                  </button>
-                )}
+        footer={
+          weekDetail ? (
+            <div className="flex w-full flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  className="btn-secondary px-3 py-1.5 text-xs"
+                  onClick={() => setWeekModalTab("schedule")}
+                >
+                  Preview
+                </button>
+                <button
+                  type="button"
+                  disabled={sendingTest}
+                  className="btn-secondary px-3 py-1.5 text-xs"
+                  onClick={handleSendTestToMe}
+                >
+                  <Send className="h-3.5 w-3.5" />
+                  {sendingTest ? "Sending..." : "Send test to me"}
+                </button>
               </div>
-            )}
-
-            {activeSchedule?.last_error && (
-              <div className="rounded-lg border border-danger-border bg-danger-soft px-3 py-2 text-xs text-danger-ink">
-                {activeSchedule.last_error}
-              </div>
-            )}
-
-            {activeSchedule?.status === "sent" ? (
-              <details className="rounded-lg border border-success-border bg-success-soft/50 px-3 py-2 text-xs text-success-ink">
-                <summary className="cursor-pointer font-semibold">
-                  Sent · View delivery details
-                </summary>
-                <div className="mt-2 space-y-1 text-[11px] text-ink">
-                  <div>
-                    <strong>Dispatched:</strong>{" "}
-                    {activeSchedule.sent_at ? formatIstDateTime(activeSchedule.sent_at) : "Confirmed"}
-                  </div>
-                  <div>
-                    <strong>Recipients:</strong> {activeSchedule.recipient_emails.length}
-                  </div>
-                </div>
-              </details>
-            ) : (
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <FormField label="Send Date">
-                  <input
-                    type="date"
-                    min={new Date().toISOString().slice(0, 10)}
-                    className="field-input"
-                    value={schedDate}
-                    onChange={(e) => setSchedDate(e.target.value)}
-                  />
-                </FormField>
-                <FormField label="Send Time">
-                  <input
-                    type="time"
-                    className="field-input"
-                    value={schedTime}
-                    onChange={(e) => setSchedTime(e.target.value)}
-                  />
-                </FormField>
-              </div>
-            )}
-
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border-subtle bg-surface-subtle px-3 py-2 text-xs">
-              <div>
-                <strong className="text-ink">{selectedEmails.length}</strong> recipient(s)
-                {attachWorkbook && (
-                  <span className="ml-2 inline-flex items-center gap-1 rounded-full bg-primary-soft px-2 py-0.5 text-[11px] font-medium text-primary-pressed">
-                    <FileSpreadsheet className="h-3 w-3" />
-                    {workbookInfo?.filename || "InternTrack_Workbook.xlsx"}
-                  </span>
-                )}
-              </div>
-              <button
-                type="button"
-                className="text-xs font-semibold text-primary hover:underline"
-                onClick={() => setShowRecipientPicker((v) => !v)}
-              >
-                {showRecipientPicker ? "Hide recipients" : "Edit recipients"}
-              </button>
-            </div>
-
-            {showRecipientPicker && (
-              <FormField label="Recipients">
-                <Select
-                  ariaLabel="Weekly Email Recipients"
-                  multiple
-                  values={selectedEmails}
-                  onChangeMultiple={setSelectedEmails}
-                  options={recipientOptionsList}
-                  placeholder="Select recipients..."
-                />
-              </FormField>
-            )}
-
-            <FormField label="Subject" required>
-              <input
-                className="field-input"
-                value={emailSubject}
-                onChange={(e) => setEmailSubject(e.target.value)}
-              />
-            </FormField>
-
-            <FormField label="Email Preview" required>
-              <textarea
-                className="field-input min-h-[210px] font-sans text-xs leading-relaxed"
-                value={emailBody}
-                onChange={(e) => setEmailBody(e.target.value)}
-              />
-            </FormField>
-
-            <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-border-subtle">
-              <button
-                type="button"
-                disabled={sendingTest}
-                className="btn-secondary px-3 py-1.5 text-xs"
-                onClick={handleSendTestToMe}
-              >
-                <Send className="h-3.5 w-3.5" />
-                {sendingTest ? "Sending..." : "Send test to me"}
-              </button>
               <div className="flex flex-wrap gap-2">
                 {activeSchedule && activeSchedule.status === "scheduled" && (
                   <button
@@ -1732,11 +1356,11 @@ export function LearningCommunicationsPage() {
                 )}
                 <button
                   type="button"
-                  disabled={savingWeekEmail}
+                  disabled={savingWeekEmail || activeSchedule?.status === "sent"}
                   className="btn-secondary px-3 py-1.5 text-xs"
                   onClick={() => handleSaveWeekSchedule(false)}
                 >
-                  Save
+                  Save schedule
                 </button>
                 <button
                   type="button"
@@ -1744,10 +1368,318 @@ export function LearningCommunicationsPage() {
                   className="btn-primary-gradient px-3.5 py-1.5 text-xs"
                   onClick={() => handleSaveWeekSchedule(true)}
                 >
-                  <Mail className="h-3.5 w-3.5" /> Send Now
+                  <Mail className="h-3.5 w-3.5" />
+                  Send now
                 </button>
               </div>
             </div>
+          ) : undefined
+        }
+      >
+        {weekDetail && (
+          <div className="space-y-3">
+            {/* Section Tabs */}
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border-subtle pb-2.5">
+              <div className="inline-flex flex-wrap gap-1 rounded-lg border border-border-subtle bg-surface-subtle p-1">
+                {(
+                  [
+                    { key: "topics", label: "Topics" },
+                    { key: "schedule", label: "Schedule" },
+                    { key: "recipients", label: "Recipients" },
+                    { key: "attachment", label: "Attachment" },
+                  ] as const
+                ).map((t) => (
+                  <button
+                    key={t.key}
+                    type="button"
+                    onClick={() => setWeekModalTab(t.key)}
+                    className={`rounded-md px-3 py-1 text-xs font-semibold transition ${
+                      weekModalTab === t.key
+                        ? "bg-sapphire text-white shadow-sm"
+                        : "text-ink-muted hover:text-ink"
+                    }`}
+                  >
+                    {t.label}
+                  </button>
+                ))}
+              </div>
+              {activeSchedule && renderEmailStatusBadge(activeSchedule.status, activeSchedule.last_error)}
+            </div>
+
+            {activeSchedule?.last_error && (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-danger-border bg-danger-soft px-3 py-2 text-xs text-danger-ink">
+                <span>{activeSchedule.last_error}</span>
+                {activeSchedule.status === "failed" && (
+                  <button
+                    type="button"
+                    className="btn-secondary px-2.5 py-1 text-xs"
+                    onClick={() => handleRetrySchedule(activeSchedule.id)}
+                  >
+                    <RefreshCw className="h-3 w-3" /> Retry
+                  </button>
+                )}
+              </div>
+            )}
+
+            {/* TAB 1: TOPICS & RESOURCE LINKS */}
+            {weekModalTab === "topics" && (
+              <div className="space-y-2.5">
+                {weekDetail.topics.length === 0 ? (
+                  <div className="rounded-lg border border-border-subtle bg-surface-subtle px-4 py-8 text-center text-xs text-ink-muted">
+                    No topics mapped to Week {weekDetail.week_number} (this week will be marked{" "}
+                    <strong>Skipped: no content</strong> when dispatching).
+                  </div>
+                ) : (
+                  <div className="divide-y divide-border-subtle rounded-lg border border-border-subtle bg-surface">
+                    {weekDetail.topics.map((t) => (
+                      <div key={t.id} className="space-y-1.5 p-3 text-xs">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <strong className="text-sm text-ink">{t.topic_name}</strong>
+                          <Chip>{t.technology}</Chip>
+                        </div>
+                        {t.subtopics_text && (
+                          <p className="whitespace-pre-line text-ink-muted">{t.subtopics_text}</p>
+                        )}
+                        {t.resources.length > 0 && (
+                          <div className="flex flex-wrap gap-2 pt-1">
+                            {t.resources.map((res) => (
+                              <a
+                                key={res.id}
+                                href={res.url}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="inline-flex items-center gap-1 rounded-md border border-ice-border bg-ice px-2 py-0.5 text-[11px] font-medium text-link hover:underline"
+                              >
+                                <ExternalLink className="h-3 w-3 shrink-0" />
+                                {res.title || extractDomain(res.url)}
+                              </a>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* TAB 2: SCHEDULE & MESSAGE PREVIEW */}
+            {weekModalTab === "schedule" && (
+              <div className="space-y-3">
+                {activeSchedule?.status === "sent" ? (
+                  <details className="rounded-lg border border-success-border bg-success-soft/50 px-3 py-2 text-xs text-success-ink">
+                    <summary className="cursor-pointer font-semibold">
+                      Sent · {activeSchedule.sent_at ? formatIstDateTime(activeSchedule.sent_at) : "Confirmed"}
+                    </summary>
+                    <div className="mt-2 space-y-1 text-[11px] text-ink">
+                      <div>
+                        <strong>Delivered to:</strong> {activeSchedule.recipient_emails.length} recipient(s)
+                      </div>
+                      {activeSchedule.attachments.length > 0 && (
+                        <div>
+                          <strong>Attachment:</strong> {activeSchedule.attachments.join(", ")}
+                        </div>
+                      )}
+                    </div>
+                  </details>
+                ) : (
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <FormField label="Send Date (IST)">
+                      <input
+                        type="date"
+                        min={new Date().toISOString().slice(0, 10)}
+                        className="field-input"
+                        value={schedDate}
+                        onChange={(e) => setSchedDate(e.target.value)}
+                      />
+                    </FormField>
+                    <FormField label="Send Time (IST)">
+                      <input
+                        type="time"
+                        className="field-input"
+                        value={schedTime}
+                        onChange={(e) => setSchedTime(e.target.value)}
+                      />
+                    </FormField>
+                  </div>
+                )}
+
+                <FormField label="Subject" required>
+                  <input
+                    className="field-input"
+                    value={emailSubject}
+                    onChange={(e) => setEmailSubject(e.target.value)}
+                  />
+                </FormField>
+
+                <FormField label="Email Preview" required>
+                  <textarea
+                    className="field-input min-h-[190px] font-sans text-xs leading-relaxed"
+                    value={emailBody}
+                    onChange={(e) => setEmailBody(e.target.value)}
+                  />
+                </FormField>
+              </div>
+            )}
+
+            {/* TAB 3: RECIPIENTS CHECKLIST */}
+            {weekModalTab === "recipients" && (
+              <div className="space-y-3 text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="relative flex-1 min-w-[200px]">
+                    <Search className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-ink-muted" />
+                    <input
+                      type="search"
+                      className="field-input py-1.5 pl-8 text-xs"
+                      placeholder="Search active interns by name or email..."
+                      value={recipientSearch}
+                      onChange={(e) => setRecipientSearch(e.target.value)}
+                    />
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <Chip>
+                      {selectedEmails.length} of {batchRecipientCandidates.length} selected
+                    </Chip>
+                    <button
+                      type="button"
+                      className="btn-secondary px-2.5 py-1 text-xs"
+                      onClick={() =>
+                        setSelectedEmails(batchRecipientCandidates.map((r) => r.email))
+                      }
+                    >
+                      Select all
+                    </button>
+                    <button
+                      type="button"
+                      className="btn-ghost px-2.5 py-1 text-xs"
+                      onClick={() => setSelectedEmails([])}
+                    >
+                      Clear
+                    </button>
+                  </div>
+                </div>
+
+                <div className="scroll-thin max-h-56 divide-y divide-border-subtle overflow-y-auto rounded-lg border border-border-subtle bg-surface">
+                  {filteredRecipientCandidates.length === 0 ? (
+                    <p className="py-6 text-center text-ink-muted">No matching active interns.</p>
+                  ) : (
+                    filteredRecipientCandidates.map((rec) => {
+                      const checked = selectedEmails.includes(rec.email);
+                      return (
+                        <label
+                          key={rec.email}
+                          className={`flex cursor-pointer items-center justify-between gap-2 px-3 py-2 transition ${
+                            checked ? "bg-ice/60" : "hover:bg-surface-subtle"
+                          }`}
+                        >
+                          <div className="flex min-w-0 items-center gap-2.5">
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              onChange={() =>
+                                setSelectedEmails((prev) =>
+                                  checked
+                                    ? prev.filter((e) => e !== rec.email)
+                                    : [...prev, rec.email]
+                                )
+                              }
+                            />
+                            <div className="min-w-0">
+                              <div className="truncate font-semibold text-ink">{rec.name}</div>
+                              <div className="truncate text-[11px] text-ink-muted">
+                                {rec.email} · {rec.sub}
+                              </div>
+                            </div>
+                          </div>
+                          {checked && <Check className="h-3.5 w-3.5 shrink-0 text-sapphire" />}
+                        </label>
+                      );
+                    })
+                  )}
+                </div>
+
+                <div className="space-y-2 border-t border-border-subtle pt-2.5">
+                  <div className="flex gap-2">
+                    <input
+                      type="email"
+                      className="field-input flex-1 text-xs"
+                      placeholder="Add extra recipient email..."
+                      value={extraEmailInput}
+                      onChange={(e) => setExtraEmailInput(e.target.value)}
+                    />
+                    <button
+                      type="button"
+                      className="btn-secondary px-3 py-1.5 text-xs"
+                      onClick={() => {
+                        const clean = extraEmailInput.trim().toLowerCase();
+                        if (clean && clean.includes("@") && !selectedEmails.includes(clean)) {
+                          setSelectedEmails((prev) => [...prev, clean]);
+                        }
+                        setExtraEmailInput("");
+                      }}
+                    >
+                      Add email
+                    </button>
+                  </div>
+                  {extraSelectedEmails.length > 0 && (
+                    <div className="flex flex-wrap gap-1.5">
+                      {extraSelectedEmails.map((em) => (
+                        <span
+                          key={em}
+                          className="inline-flex items-center gap-1 rounded-md border border-ice-border bg-ice px-2 py-0.5 text-[11px] font-medium text-sapphire"
+                        >
+                          {em}
+                          <button
+                            type="button"
+                            aria-label={`Remove ${em}`}
+                            onClick={() =>
+                              setSelectedEmails((prev) => prev.filter((x) => x !== em))
+                            }
+                            className="rounded hover:bg-sapphire/15"
+                          >
+                            <X className="h-3 w-3" />
+                          </button>
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {/* TAB 4: ATTACHMENT METADATA & DOWNLOAD */}
+            {weekModalTab === "attachment" && (
+              <div className="space-y-3 text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border-subtle bg-surface-subtle p-3.5">
+                  <div className="flex items-center gap-2.5">
+                    <span className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-ice-border bg-ice text-sapphire">
+                      <Paperclip className="h-4 w-4" />
+                    </span>
+                    <div>
+                      <div className="font-semibold text-ink">
+                        {workbookInfo?.filename || "Learning_Material.xlsx"}
+                      </div>
+                      <div className="text-[11px] text-ink-muted">
+                        Cumulative workbook through Week {weekDetail.week_number}
+                        {workbookInfo?.file_size
+                          ? ` · ${formatFileSize(workbookInfo.file_size)}`
+                          : ""}
+                      </div>
+                    </div>
+                  </div>
+                  {workbookInfo && (
+                    <button
+                      type="button"
+                      className="btn-secondary px-3 py-1.5 text-xs"
+                      onClick={() => downloadWorkbookFile(workbookInfo.filename)}
+                    >
+                      <Download className="h-3.5 w-3.5" />
+                      Download
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
           </div>
         )}
       </Modal>
