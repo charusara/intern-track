@@ -1,8 +1,13 @@
-"""Pure-Python OOXML (.xlsx) workbook generator for curriculum workbooks."""
+"""OOXML (.xlsx) workbook builders for curriculum and cumulative weekly email attachments."""
 
 from io import BytesIO
+from math import ceil
 from xml.sax.saxutils import escape
 import zipfile
+
+from openpyxl import Workbook
+from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
+from openpyxl.utils import get_column_letter
 
 
 def _col_letter(idx: int) -> str:
@@ -107,3 +112,122 @@ def build_xlsx_bytes(sheets: list[tuple[str, list[list[str]]]]) -> bytes:
             zf.writestr(f"xl/worksheets/sheet{i}.xml", _sheet_xml(rows))
 
     return buf.getvalue()
+
+
+def build_cumulative_learning_xlsx_bytes(*, week_sections: list[dict]) -> bytes:
+    """Build a styled cumulative Learning_Material.xlsx workbook with live hyperlinks.
+
+    `week_sections` contains weeks `1..N` that have topics, each with:
+    `week_number`, `title`, `date_range`, and `topics` (`technology`, `topic_name`,
+    `subtopics_text`, `comments`, `links`).
+    """
+    max_links = max(
+        (len(t.get("links") or []) for s in week_sections for t in s.get("topics") or []),
+        default=1,
+    )
+    max_links = max(1, max_links)
+
+    wb = Workbook()
+    try:
+        ws = wb.active
+        ws.title = "Learning Material"
+        ws.views.sheetView[0].showGridLines = True
+
+        link_headers = [f"Resource Link {idx}" for idx in range(1, max_links + 1)]
+        headers = ["Technology", "Topic", "Sub-Topics", *link_headers, "Notes"]
+        total_cols = len(headers)
+
+        header_fill = PatternFill(start_color="0B1F3F", end_color="0B1F3F", fill_type="solid")
+        header_font = Font(name="Calibri", size=10, bold=True, color="FFFFFF")
+        section_fill = PatternFill(start_color="E8EEF7", end_color="E8EEF7", fill_type="solid")
+        section_font = Font(name="Calibri", size=10, bold=True, color="0B1F3F")
+        body_font = Font(name="Calibri", size=10, color="0F1E36")
+        link_font = Font(name="Calibri", size=10, color="2B5797", underline="single")
+        thin_side = Side(style="thin", color="D5E3E6")
+        cell_border = Border(left=thin_side, right=thin_side, top=thin_side, bottom=thin_side)
+
+        ws.append(headers)
+        ws.row_dimensions[1].height = 24
+        for c_idx in range(1, total_cols + 1):
+            c = ws.cell(row=1, column=c_idx)
+            c.fill = header_fill
+            c.font = header_font
+            c.alignment = Alignment(horizontal="left", vertical="center", wrap_text=True)
+            c.border = cell_border
+
+        ws.freeze_panes = "A2"
+
+        row_cursor = 2
+        for sec in week_sections:
+            topics = sec.get("topics") or []
+            if not topics:
+                continue
+            wk_num = sec["week_number"]
+            wk_title = sec.get("title") or f"Week {wk_num}"
+            date_range = (sec.get("date_range") or "").strip()
+            heading_text = (
+                f"Week {wk_num}: {wk_title}, {date_range}"
+                if date_range
+                else f"Week {wk_num}: {wk_title}"
+            )
+            ws.merge_cells(
+                start_row=row_cursor,
+                start_column=1,
+                end_row=row_cursor,
+                end_column=total_cols,
+            )
+            for c_idx in range(1, total_cols + 1):
+                c = ws.cell(row=row_cursor, column=c_idx)
+                c.fill = section_fill
+                c.font = section_font
+                c.alignment = Alignment(horizontal="left", vertical="center", wrap_text=True)
+                c.border = cell_border
+            ws.cell(row=row_cursor, column=1, value=heading_text)
+            ws.row_dimensions[row_cursor].height = 22
+            row_cursor += 1
+
+            for tp in topics:
+                links = list(tp.get("links") or [])
+                tech = tp.get("technology") or "General"
+                tname = tp.get("topic_name") or ""
+                subtopics = tp.get("subtopics_text") or ""
+                comments = tp.get("comments") or ""
+                row_values: list[str] = [
+                    tech,
+                    tname,
+                    subtopics,
+                    *[links[idx] if idx < len(links) else "" for idx in range(max_links)],
+                    comments,
+                ]
+                max_wrapped_lines = 1
+                for c_idx, val in enumerate(row_values, start=1):
+                    cell = ws.cell(row=row_cursor, column=c_idx, value=val)
+                    cell.alignment = Alignment(horizontal="left", vertical="top", wrap_text=True)
+                    cell.border = cell_border
+                    is_link_col = 4 <= c_idx < 4 + max_links
+                    if is_link_col and val and val.startswith(("http://", "https://")):
+                        cell.hyperlink = val
+                        cell.font = link_font
+                    else:
+                        cell.font = body_font
+                    col_width = 18 if c_idx == 1 else (30 if c_idx == 2 else (42 if c_idx == 3 else (38 if is_link_col else 28)))
+                    if val:
+                        est_lines = sum(max(1, ceil(len(ln) / max(10, col_width - 4))) for ln in str(val).splitlines())
+                        max_wrapped_lines = max(max_wrapped_lines, est_lines)
+
+                ws.row_dimensions[row_cursor].height = max(20, min(140, max_wrapped_lines * 14 + 6))
+                row_cursor += 1
+
+        # Set readable widths across all columns
+        ws.column_dimensions["A"].width = 18
+        ws.column_dimensions["B"].width = 30
+        ws.column_dimensions["C"].width = 42
+        for idx in range(max_links):
+            ws.column_dimensions[get_column_letter(4 + idx)].width = 38
+        ws.column_dimensions[get_column_letter(total_cols)].width = 28
+
+        buf = BytesIO()
+        wb.save(buf)
+        return buf.getvalue()
+    finally:
+        wb.close()

@@ -149,6 +149,35 @@ def download_week_material(
     )
 
 
+@router.get("/weeks/{week_number}/attachment/preview")
+def preview_cumulative_week_attachment(
+    week_number: int,
+    batch_id: int | None = Query(default=None),
+    _: User = Depends(require_head),
+    db: Session = Depends(get_db),
+):
+    return learning_plan_service.build_cumulative_attachment_preview(
+        db, week_number=week_number, batch_id=batch_id
+    )
+
+
+@router.get("/weeks/{week_number}/attachment/download")
+def download_cumulative_week_attachment(
+    week_number: int,
+    batch_id: int | None = Query(default=None),
+    _: User = Depends(require_head),
+    db: Session = Depends(get_db),
+):
+    filename, content, media_type = learning_plan_service.build_cumulative_attachment_file(
+        db, week_number=week_number, batch_id=batch_id
+    )
+    return Response(
+        content=content,
+        media_type=media_type,
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
 # ==============================================================================
 # Recipients & Scheduled Weekly Emails
 # ==============================================================================
@@ -281,6 +310,22 @@ def send_schedule_now(
 ):
     return learning_plan_service.dispatch_schedule_by_id(
         db, schedule_id=schedule_id, gmail_adapter=gmail_adapter, actor=actor
+    )
+
+
+@router.get("/emails/schedules/{schedule_id}/attachment")
+def download_schedule_attachment(
+    schedule_id: int,
+    _: User = Depends(require_head),
+    db: Session = Depends(get_db),
+):
+    filename, content, media_type = learning_plan_service.get_schedule_attachment_file(
+        db, schedule_id=schedule_id
+    )
+    return Response(
+        content=content,
+        media_type=media_type,
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
     )
 
 

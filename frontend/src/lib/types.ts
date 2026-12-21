@@ -327,7 +327,31 @@ export interface LearningWeekSummary {
   is_published: boolean;
   scheduled_email_at: string | null;
   email_status: string;
+  email_status_reason?: string | null;
   schedule_id: number | null;
+}
+
+export interface CumulativeAttachmentWeek {
+  week_number: number;
+  title: string;
+  date_range: string;
+  topics: {
+    technology: string;
+    topic_name: string;
+    subtopics_text: string;
+    comments: string;
+    links: string[];
+  }[];
+}
+
+export interface CumulativeAttachmentPreview {
+  filename: string;
+  mime_type: string;
+  estimated_size: number;
+  through_week: number;
+  has_content: boolean;
+  skip_reason: string | null;
+  included_weeks: CumulativeAttachmentWeek[];
 }
 
 export interface LearningTopic {
@@ -359,9 +383,12 @@ export interface EmailSchedule {
   subject: string;
   body: string;
   attachments: string[];
+  attachment_filename?: string | null;
+  attachment_size?: number | null;
+  has_attachment_blob?: boolean;
   recipient_emails: string[];
   scheduled_for: string;
-  status: "scheduled" | "processing" | "sent" | "failed" | "cancelled";
+  status: "scheduled" | "processing" | "sent" | "failed" | "cancelled" | "skipped";
   retry_count: number;
   last_error: string;
   sent_at: string | null;

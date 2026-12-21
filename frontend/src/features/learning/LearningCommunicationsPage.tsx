@@ -35,12 +35,15 @@ import { formatFileSize } from "../../lib/format";
 import {
   ApiError,
   api,
+  downloadScheduleAttachment,
   downloadUseCasesCsv,
+  downloadWeekAttachment,
   downloadWorkbookFile,
   formatIstDateTime,
 } from "../../lib/api";
 import type {
   Batch,
+  CumulativeAttachmentPreview,
   EmailRecipient,
   EmailSchedule,
   LearningWeekDetail,
@@ -164,6 +167,7 @@ export function LearningCommunicationsPage() {
   const [weekModalOpen, setWeekModalOpen] = useState(false);
   const [weekModalTab, setWeekModalTab] = useState<"topics" | "schedule" | "recipients" | "attachment">("topics");
   const [weekDetail, setWeekDetail] = useState<LearningWeekDetail | null>(null);
+  const [attachmentPreview, setAttachmentPreview] = useState<CumulativeAttachmentPreview | null>(null);
   const [eligibleInterns, setEligibleInterns] = useState<
     { id: number; name: string; email: string; batch_id: number | null; batch_name: string | null }[]
   >([]);
@@ -354,7 +358,8 @@ export function LearningCommunicationsPage() {
     setWeekModalTab(defaultTab);
     try {
       const batchNum = planBatchId ? Number(planBatchId) : null;
-      const [detail, recRes, preview] = await Promise.all([
+      const previewQs = batchNum !== null ? `?batch_id=${batchNum}` : "";
+      const [detail, recRes, preview, attPreview] = await Promise.all([
         api.get<LearningWeekDetail>(`/learning-plan/weeks/${weekNumber}`),
         api.get<{
           saved_recipients: EmailRecipient[];
@@ -376,9 +381,13 @@ export function LearningCommunicationsPage() {
           week_number: weekNumber,
           batch_id: batchNum,
         }),
+        api.get<CumulativeAttachmentPreview>(
+          `/learning-plan/weeks/${weekNumber}/attachment/preview${previewQs}`
+        ),
       ]);
 
       setWeekDetail(detail);
+      setAttachmentPreview(attPreview);
       setSavedRecipients(recRes.saved_recipients);
       setEligibleInterns(recRes.eligible_interns);
 
@@ -411,7 +420,9 @@ export function LearningCommunicationsPage() {
     if (!weekDetail) return;
     const isEdit = !!(activeSchedule && activeSchedule.status !== "sent");
     const scheduledIso = `${schedDate}T${schedTime}:00+05:30`;
-    const atts = attachWorkbook ? [workbookInfo?.filename || "InternTrack_Workbook.xlsx"] : [];
+    const atts = attachWorkbook
+      ? [attachmentPreview?.filename || "Learning_Material.xlsx"]
+      : [];
 
     await confirm({
       title: sendNow
@@ -920,7 +931,8 @@ export function LearningCommunicationsPage() {
                   header: "Status",
                   sortValue: (w) => w.email_status,
                   cellClassName: "whitespace-nowrap",
-                  render: (w) => renderEmailStatusBadge(w.email_status),
+                  render: (w) =>
+                    renderEmailStatusBadge(w.email_status, w.email_status_reason || undefined),
                 },
                 {
                   key: "action",
@@ -1466,18 +1478,62 @@ export function LearningCommunicationsPage() {
             {/* TAB 2: SCHEDULE & MESSAGE PREVIEW */}
             {weekModalTab === "schedule" && (
               <div className="space-y-3">
-                {activeSchedule?.status === "sent" ? (
-                  <details className="rounded-lg border border-success-border bg-success-soft/50 px-3 py-2 text-xs text-success-ink">
-                    <summary className="cursor-pointer font-semibold">
-                      Sent · {activeSchedule.sent_at ? formatIstDateTime(activeSchedule.sent_at) : "Confirmed"}
+                {activeSchedule && (activeSchedule.status === "sent" || activeSchedule.status === "failed" || activeSchedule.status === "skipped") ? (
+                  <details className="rounded-lg border border-border-subtle bg-surface-subtle px-3 py-2 text-xs text-ink" open={activeSchedule.status !== "sent"}>
+                    <summary className="cursor-pointer font-semibold flex flex-wrap items-center justify-between gap-2">
+                      <span>
+                        {activeSchedule.status === "sent"
+                          ? `Sent · ${activeSchedule.sent_at ? formatIstDateTime(activeSchedule.sent_at) : "Confirmed"}`
+                          : activeSchedule.status === "skipped"
+                          ? `Skipped · ${activeSchedule.last_error || "no content"}`
+                          : `Delivery failed · ${activeSchedule.last_error || "Check email settings"}`}
+                      </span>
+                      {(activeSchedule.has_attachment_blob || activeSchedule.attachments.length > 0) && (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.preventDefault();
+                            downloadScheduleAttachment(
+                              activeSchedule.id,
+                              activeSchedule.attachment_filename || "Learning_Material.xlsx"
+                            );
+                          }}
+                          className="inline-flex items-center gap-1 rounded border border-border-subtle bg-surface px-2 py-0.5 text-[11px] font-medium text-link hover:bg-ice"
+                        >
+                          <Download className="h-3 w-3" />
+                          Download{" "}
+                          {activeSchedule.attachment_filename || activeSchedule.attachments[0] || "Learning_Material.xlsx"}
+                          {activeSchedule.attachment_size
+                            ? ` (${formatFileSize(activeSchedule.attachment_size)})`
+                            : ""}
+                        </button>
+                      )}
                     </summary>
-                    <div className="mt-2 space-y-1 text-[11px] text-ink">
+                    <div className="mt-2 space-y-1.5 text-[11px] text-ink">
                       <div>
-                        <strong>Delivered to:</strong> {activeSchedule.recipient_emails.length} recipient(s)
+                        <strong>Recipients ({activeSchedule.recipient_emails.length}):</strong>{" "}
+                        {activeSchedule.recipient_emails.join(", ") || "None"}
                       </div>
-                      {activeSchedule.attachments.length > 0 && (
-                        <div>
-                          <strong>Attachment:</strong> {activeSchedule.attachments.join(", ")}
+                      {activeSchedule.delivery_logs.length > 0 && (
+                        <div className="space-y-1 pt-1 border-t border-border-subtle">
+                          <div className="font-semibold text-ink-muted">Delivery log:</div>
+                          {activeSchedule.delivery_logs.map((logItem) => (
+                            <div
+                              key={logItem.id}
+                              className="flex flex-wrap items-center justify-between gap-2 rounded bg-surface px-2 py-1 border border-border-subtle"
+                            >
+                              <span className="font-medium text-ink">{logItem.recipient_email}</span>
+                              <div className="flex items-center gap-2">
+                                <StatusBadge
+                                  label={logItem.status === "sent" ? "Sent" : "Failed"}
+                                  variant={logItem.status === "sent" ? "success" : "danger"}
+                                />
+                                {logItem.error_detail && (
+                                  <span className="text-danger-ink">{logItem.error_detail}</span>
+                                )}
+                              </div>
+                            </div>
+                          ))}
                         </div>
                       )}
                     </div>
@@ -1647,7 +1703,7 @@ export function LearningCommunicationsPage() {
               </div>
             )}
 
-            {/* TAB 4: ATTACHMENT METADATA & DOWNLOAD */}
+            {/* TAB 4: CUMULATIVE ATTACHMENT PREVIEW & DOWNLOAD */}
             {weekModalTab === "attachment" && (
               <div className="space-y-3 text-xs">
                 <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border-subtle bg-surface-subtle p-3.5">
@@ -1657,27 +1713,119 @@ export function LearningCommunicationsPage() {
                     </span>
                     <div>
                       <div className="font-semibold text-ink">
-                        {workbookInfo?.filename || "Learning_Material.xlsx"}
+                        {attachmentPreview?.filename || "Learning_Material.xlsx"}
                       </div>
                       <div className="text-[11px] text-ink-muted">
                         Cumulative workbook through Week {weekDetail.week_number}
-                        {workbookInfo?.file_size
-                          ? ` · ${formatFileSize(workbookInfo.file_size)}`
+                        {attachmentPreview
+                          ? ` · ${attachmentPreview.included_weeks.length} week(s) · ${formatFileSize(
+                              attachmentPreview.estimated_size
+                            )}`
                           : ""}
                       </div>
                     </div>
                   </div>
-                  {workbookInfo && (
+                  <div className="flex items-center gap-2">
+                    <label className="inline-flex items-center gap-1.5 text-[11px] text-ink cursor-pointer">
+                      <input
+                        type="checkbox"
+                        className="h-3.5 w-3.5 rounded border-border-subtle accent-sapphire"
+                        checked={attachWorkbook}
+                        disabled={activeSchedule?.status === "sent"}
+                        onChange={(e) => setAttachWorkbook(e.target.checked)}
+                      />
+                      Attach to email
+                    </label>
                     <button
                       type="button"
                       className="btn-secondary px-3 py-1.5 text-xs"
-                      onClick={() => downloadWorkbookFile(workbookInfo.filename)}
+                      onClick={() =>
+                        downloadWeekAttachment(
+                          weekDetail.week_number,
+                          planBatchId ? Number(planBatchId) : null,
+                          attachmentPreview?.filename || "Learning_Material.xlsx"
+                        )
+                      }
                     >
                       <Download className="h-3.5 w-3.5" />
                       Download
                     </button>
-                  )}
+                  </div>
                 </div>
+
+                {attachmentPreview && !attachmentPreview.has_content && (
+                  <div className="rounded-lg border border-border-subtle bg-surface-subtle px-3 py-2 text-[11px] text-ink-muted">
+                    <strong>Skipped: no content</strong> — Week {weekDetail.week_number} has no
+                    curriculum topics yet, so automated email dispatch will mark it skipped.
+                  </div>
+                )}
+
+                {attachmentPreview && attachmentPreview.included_weeks.length > 0 && (
+                  <div className="max-h-[300px] overflow-auto scroll-thin rounded-lg border border-border-subtle">
+                    <table className="min-w-full border-collapse text-left text-[11px]">
+                      <thead className="sticky top-0 bg-navy text-white">
+                        <tr>
+                          <th className="px-2.5 py-2 font-semibold">Technology</th>
+                          <th className="px-2.5 py-2 font-semibold">Topic</th>
+                          <th className="px-2.5 py-2 font-semibold">Sub-Topics</th>
+                          <th className="px-2.5 py-2 font-semibold">Resource Links</th>
+                          <th className="px-2.5 py-2 font-semibold">Notes</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {attachmentPreview.included_weeks.map((sec) => (
+                          <React.Fragment key={sec.week_number}>
+                            <tr className="bg-ice font-semibold text-navy">
+                              <td colSpan={5} className="px-2.5 py-1.5 border-y border-border-subtle">
+                                Week {sec.week_number}: {sec.title}
+                                {sec.date_range ? `, ${sec.date_range}` : ""}
+                              </td>
+                            </tr>
+                            {sec.topics.map((tp, idx) => (
+                              <tr
+                                key={`${sec.week_number}-${idx}`}
+                                className="odd:bg-surface even:bg-surface-subtle align-top"
+                              >
+                                <td className="px-2.5 py-1.5 font-medium text-ink whitespace-nowrap">
+                                  {tp.technology}
+                                </td>
+                                <td className="px-2.5 py-1.5 font-semibold text-ink">
+                                  {tp.topic_name}
+                                </td>
+                                <td className="px-2.5 py-1.5 text-ink-muted">
+                                  {tp.subtopics_text || "—"}
+                                </td>
+                                <td className="px-2.5 py-1.5">
+                                  {tp.links.length > 0 ? (
+                                    <div className="flex flex-col gap-1">
+                                      {tp.links.map((url) => (
+                                        <a
+                                          key={url}
+                                          href={url}
+                                          target="_blank"
+                                          rel="noreferrer"
+                                          className="inline-flex items-center gap-1 text-link hover:underline break-all"
+                                        >
+                                          <ExternalLink className="h-3 w-3 shrink-0" />
+                                          {url}
+                                        </a>
+                                      ))}
+                                    </div>
+                                  ) : (
+                                    <span className="text-ink-muted">—</span>
+                                  )}
+                                </td>
+                                <td className="px-2.5 py-1.5 text-ink-muted">
+                                  {tp.comments || "—"}
+                                </td>
+                              </tr>
+                            ))}
+                          </React.Fragment>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
               </div>
             )}
           </div>

@@ -26,7 +26,7 @@ intern-track/
 ├── docker-compose.yml           # Local PostgreSQL 16 (port 5434)
 ├── render.yaml                  # Render blueprint (interntrack-api + interntrack-web)
 ├── backend/
-│   ├── alembic/versions/        # 0001_initial_schema through 0011_scoring_slots_no_phase
+│   ├── alembic/versions/        # 0001_initial_schema through 0012_schedule_attachment_blob
 │   ├── app/
 │   │   ├── api/                 # HTTP routes & shared RBAC dependencies (deps.py)
 │   │   ├── services/            # Workflows (access_control, people, rotation, scoring, dashboard, attendance, learning_plan, assistant, seed)
@@ -49,7 +49,7 @@ intern-track/
         └── lib/                 # api.ts, auth.tsx, batch.tsx, types.ts
 ```
 
-## 3. Core Database Tables (`0011_scoring_slots_no_phase`)
+## 3. Core Database Tables (`0012_schedule_attachment_blob`)
 
 | Table | Purpose & Key Constraints |
 | --- | --- |
@@ -64,7 +64,7 @@ intern-track/
 | `subject_scores` | **Single current score** per `(intern_id, subject)` (`UNIQUE`), `CHECK (score >= 0 AND score <= 5)`, `saved_by`, `updated_at` |
 | `learning_weeks`, `learning_topics`, `learning_resources`, `learning_workbooks` | 26-week schedule, 4-sheet workbook rows, and DB-stored `.xlsx` binary |
 | `use_cases`, `use_case_assignments` | Batch-scoped use-case bank (`seq` 1, 2, 3) and confirmed assignments |
-| `email_schedules`, `email_recipients`, `email_delivery_logs` | Scheduled email queue with duplicate protection |
+| `email_schedules`, `email_recipients`, `email_delivery_logs` | Scheduled email queue with duplicate protection, cumulative `.xlsx` attachment snapshot (`attachment_filename`, `attachment_size`, `attachment_bytes`), and per-recipient delivery logs |
 | `app_settings`, `audit_logs`, `notifications`, `internship_status_history`, `internship_activities`, `intern_notes`, `assistant_logs` | Persistent settings (`score_weights`, `role_fit_weights`), append-only audit trail, notifications, status/activity history, and AI query logs |
 
 ## 4. Role & Permission Matrix

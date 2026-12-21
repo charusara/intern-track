@@ -9,6 +9,8 @@ import httpx
 from app.adapters.exceptions import ExternalServiceError, IntegrationNotConfiguredError
 from app.config import settings
 
+GMAIL_MAX_ATTACHMENT_BYTES = 25 * 1024 * 1024
+
 
 class GmailAdapter:
     """Sends emails through Gmail API using a configured OAuth2 refresh token."""
@@ -62,6 +64,14 @@ class GmailAdapter:
 
         access_token = self._get_access_token()
 
+        if attachments:
+            total_bytes = sum(len(content_bytes) for _, content_bytes, _ in attachments)
+            if total_bytes > GMAIL_MAX_ATTACHMENT_BYTES:
+                mb_size = total_bytes / (1024 * 1024)
+                raise ExternalServiceError(
+                    f"Email attachments total {mb_size:.1f} MB, exceeding Gmail's 25 MB limit."
+                )
+
         alt_part = MIMEMultipart("alternative")
         alt_part.attach(MIMEText(body_text, "plain", "utf-8"))
         if body_html:
@@ -74,7 +84,7 @@ class GmailAdapter:
                 maintype, subtype = (
                     mime_type.split("/", 1) if "/" in mime_type else ("application", "octet-stream")
                 )
-                part = MIMEBase(maintype, subtype)
+                part = MIMEBase(maintype, subtype, name=filename)
                 part.set_payload(content_bytes)
                 encoders.encode_base64(part)
                 part.add_header("Content-Disposition", "attachment", filename=filename)

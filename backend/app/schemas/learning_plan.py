@@ -26,6 +26,7 @@ class LearningWeekSummary(BaseModel):
     is_published: bool
     scheduled_email_at: datetime | None = None
     email_status: str = "not_scheduled"
+    email_status_reason: str | None = None
     schedule_id: int | None = None
 
 
@@ -148,6 +149,9 @@ class EmailScheduleResponse(BaseModel):
     subject: str
     body: str
     attachments: list[str]
+    attachment_filename: str | None = None
+    attachment_size: int | None = None
+    has_attachment_blob: bool = False
     recipient_emails: list[str]
     scheduled_for: datetime
     status: str

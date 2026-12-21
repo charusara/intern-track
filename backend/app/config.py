@@ -58,7 +58,7 @@ class Settings(BaseSettings):
 
     # External training workbook path (kept outside repo; empty by default)
     training_material_path: str = ""
-    learning_attachment_filename: str = "Learning_Material.docx"
+    learning_attachment_filename: str = "Learning_Material.xlsx"
 
     # Configurable scorecard & role-fit subject weights (sum normalized at compute time)
     score_weight_excel: float = 0.25

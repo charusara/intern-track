@@ -86,7 +86,7 @@ Interns are **data records only** (no login). With `APP_ENV=development`, use De
 | **Google Sheets** | `GOOGLE_SHEET_ID`, `GOOGLE_SHEET_RANGE`, `GOOGLE_WFH_SHEET_RANGE`, `GOOGLE_SERVICE_ACCOUNT_JSON` | Manual Leave/WFH entries and summary views still work; sync endpoint reports not configured |
 | **Gemini AI** | `GEMINI_API_KEY`, `GEMINI_MODEL` | Rule-based assistant queries and role-fit calculations still work |
 | **Scheduled Jobs** | `JOB_TOKEN` | `/jobs/*` endpoints return `503` cleanly until configured |
-| **External Curriculum** | `TRAINING_MATERIAL_PATH` | App runs cleanly without a workbook; upload `.xlsx` anytime via **Learning → Weekly Plan → Replace workbook** |
+| **External Curriculum** | `TRAINING_MATERIAL_PATH` | App runs cleanly without a workbook; import idempotently via `python -m app.import_training_workbook <path>` or upload `.xlsx` via **Learning → Weekly Plan → Replace workbook** |
 
 ---
 

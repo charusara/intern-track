@@ -48,7 +48,7 @@ def test_phase7_weekly_plan_workbook_storage_and_simple_email(client, fakes):
         },
     )
 
-    # 4. Week 1 email preview: simple subject/body (no links), attaches stored .xlsx
+    # 4. Week 1 email preview includes clickable resource links & attaches Learning_Material.xlsx
     prev1 = client.post(
         "/learning-plan/emails/preview",
         headers=auth_headers(head_jwt),
@@ -56,23 +56,21 @@ def test_phase7_weekly_plan_workbook_storage_and_simple_email(client, fakes):
     ).json()
     assert prev1["subject"].startswith("Week 1:")
     assert "This week's topics:" in prev1["body"]
-    assert "http" not in prev1["body"]
-    assert "Pre-Induction" in prev1["body"]
+    assert "Learning_Material.xlsx" in prev1["body"]
     assert prev1["recipient_emails"] == ["blearner@example.com"]
-    assert len(prev1["attachments"]) == 1
-    assert prev1["attachments"][0].endswith(".xlsx")
+    assert prev1["attachments"] == ["Learning_Material.xlsx"]
 
-    # Week 2 email has no attachment by default and references SQL & Python sheet
+    # Week 2 email attaches cumulative Learning_Material.xlsx when Week 2 has content
     prev2 = client.post(
         "/learning-plan/emails/preview",
         headers=auth_headers(head_jwt),
         json={"week_number": 2, "batch_id": batch["id"]},
     ).json()
     assert prev2["subject"].startswith("Week 2:")
-    assert prev2["attachments"] == []
-    assert "SQL & Python" in prev2["body"]
+    assert prev2["attachments"] == ["Learning_Material.xlsx"]
+    assert "Learning_Material.xlsx" in prev2["body"]
 
-    # 5. Replace workbook binary in DB and verify Week 1 sends the new .xlsx
+    # 5. Stored workbook upload/download continues working; send-test attaches cumulative Learning_Material.xlsx
     import base64
 
     wb_upload = client.post(
@@ -86,6 +84,9 @@ def test_phase7_weekly_plan_workbook_storage_and_simple_email(client, fakes):
     )
     assert wb_upload.status_code == 200
     assert wb_upload.json()["filename"] == "Custom Training Workbook.xlsx"
+    dl_wb = client.get("/learning-plan/workbook/download", headers=auth_headers(head_jwt))
+    assert dl_wb.status_code == 200
+    assert dl_wb.content == b"PK\x03\x04custom-xlsx-payload"
 
     test_send = client.post(
         "/learning-plan/emails/send-test",
@@ -96,8 +97,8 @@ def test_phase7_weekly_plan_workbook_storage_and_simple_email(client, fakes):
     assert len(fakes["gmail"].sent_messages) == 1
     sent_msg = fakes["gmail"].sent_messages[0]
     assert sent_msg["subject"].startswith("[TEST] Week 1:")
-    assert sent_msg["attachments"][0][0] == "Custom Training Workbook.xlsx"
-    assert sent_msg["attachments"][0][1] == b"PK\x03\x04custom-xlsx-payload"
+    assert sent_msg["attachments"][0][0] == "Learning_Material.xlsx"
+    assert sent_msg["attachments"][0][1].startswith(b"PK\x03\x04")
 
 
 def test_phase7_use_case_library_toggle_add_and_shuffle_regression(client):

@@ -24,8 +24,8 @@ Configure these in your hosting provider (never commit `.env`):
 - `GOOGLE_SHEET_ID`, `GOOGLE_SHEET_RANGE` (`Leave Tracker!A:H`), `GOOGLE_WFH_SHEET_RANGE` (`WFH Tracker!A:E`), `GOOGLE_SERVICE_ACCOUNT_JSON` *(optional)*
 - `GEMINI_API_KEY`, `GEMINI_MODEL` *(optional)*
 - `JOB_TOKEN` *(random secret matching GitHub Actions `X-Job-Token`)*
-- `TRAINING_MATERIAL_PATH` *(optional external `.xlsx` path; leave empty on PaaS and upload via UI)*
-- `LEARNING_ATTACHMENT_FILENAME` *(default: `Learning_Material.docx`)*
+- `TRAINING_MATERIAL_PATH` *(optional external `.xlsx` path; leave empty on PaaS and import via CLI `python -m app.import_training_workbook <path>` or UI)*
+- `LEARNING_ATTACHMENT_FILENAME` *(default: `Learning_Material.xlsx`)*
 
 ### Frontend (`interntrack-web`)
 - `VITE_API_URL` *(public URL of deployed FastAPI backend, e.g. `https://interntrack-api.onrender.com`)*

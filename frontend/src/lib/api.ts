@@ -117,6 +117,30 @@ export function downloadWorkbookFile(filename = "InternTrack_Workbook.xlsx"): Pr
   return triggerBlobDownload(`${API_BASE}/learning-plan/workbook/download`, filename);
 }
 
+export function downloadWeekAttachment(
+  weekNumber: number,
+  batchId: number | null,
+  filename = "Learning_Material.xlsx"
+): Promise<void> {
+  const params = new URLSearchParams();
+  if (batchId !== null) params.set("batch_id", String(batchId));
+  const qs = params.toString() ? `?${params.toString()}` : "";
+  return triggerBlobDownload(
+    `${API_BASE}/learning-plan/weeks/${weekNumber}/attachment/download${qs}`,
+    filename
+  );
+}
+
+export function downloadScheduleAttachment(
+  scheduleId: number,
+  filename = "Learning_Material.xlsx"
+): Promise<void> {
+  return triggerBlobDownload(
+    `${API_BASE}/learning-plan/emails/schedules/${scheduleId}/attachment`,
+    filename
+  );
+}
+
 export const api = {
   get: <T>(path: string) => request<T>(path, { method: "GET" }),
   post: <T>(path: string, body?: unknown) =>

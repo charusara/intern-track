@@ -1,12 +1,18 @@
 from datetime import date, datetime, timezone
 import html
 import json
+import re
 
 from sqlalchemy import select, update
 from sqlalchemy.orm import Session, selectinload
 
 from app.adapters.gmail import GmailAdapter
-from app.domain.dates import compute_week_working_dates, first_working_day_of_february
+from app.config import settings
+from app.domain.dates import (
+    compute_week_working_dates,
+    first_working_day_of_february,
+    format_ist_date,
+)
 from app.models.batch import Batch
 from app.models.curriculum import LearningResource, LearningTopic, LearningWeek, LearningWorkbook
 from app.models.email_schedule import EmailDeliveryLog, EmailRecipient, EmailSchedule
@@ -25,7 +31,7 @@ from app.services.curriculum_extractor import (
     seed_workbook_curriculum,
 )
 from app.services.exceptions import ConflictError, NotFoundError
-from app.services.xlsx_builder import build_xlsx_bytes
+from app.services.xlsx_builder import build_cumulative_learning_xlsx_bytes, build_xlsx_bytes
 
 MAX_EMAIL_RETRIES = 3
 
@@ -38,8 +44,20 @@ SHEET_DISPLAY_LABELS = {
     "Online Resources": "Online Resources",
 }
 
-DEFAULT_WORKBOOK_FILENAME = "InternTrack_Workbook.xlsx"
+DEFAULT_WORKBOOK_FILENAME = "Learning_Material.xlsx"
 WORKBOOK_MIME_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+_URL_RE = re.compile(r"https?://[^\s<>'\"]+")
+
+
+def get_learning_attachment_filename() -> str:
+    """Return configured attachment filename enforced to .xlsx."""
+    raw = (settings.learning_attachment_filename or DEFAULT_WORKBOOK_FILENAME).strip()
+    if not raw:
+        return DEFAULT_WORKBOOK_FILENAME
+    if not raw.lower().endswith(".xlsx"):
+        stem = raw.rsplit(".", 1)[0] if "." in raw else raw
+        return f"{stem}.xlsx"
+    return raw
 
 
 def _build_default_workbook_bytes(db: Session) -> bytes:
@@ -214,6 +232,11 @@ def list_weeks(db: Session, *, batch_id: int | None = None) -> list[dict]:
                 "is_published": w.is_published,
                 "scheduled_email_at": sched.scheduled_for if sched else default_sched,
                 "email_status": sched.status if sched else "not_scheduled",
+                "email_status_reason": (
+                    sched.last_error
+                    if sched is not None and sched.status in {"skipped", "failed"} and sched.last_error
+                    else None
+                ),
                 "schedule_id": sched.id if sched else None,
             }
         )
@@ -582,45 +605,195 @@ def delete_recipient(db: Session, *, recipient_id: int) -> None:
     db.commit()
 
 
-def _sheet_name_for_week(detail: dict) -> str:
-    topics = detail.get("topics") or []
-    raw_sheet = topics[0].get("source_sheet", "") if topics else ""
-    if raw_sheet in SHEET_DISPLAY_LABELS:
-        return SHEET_DISPLAY_LABELS[raw_sheet]
-    wk = detail.get("week_number", 1)
-    if wk == 1:
-        return "Pre-Induction"
-    if wk == 10:
-        return "Data Fundamentals"
-    return "SQL & Python"
+def _format_week_date_range_for_export(
+    *,
+    week_number: int,
+    week_start_date: date | None,
+    anchor_date: date | None,
+) -> str:
+    cal = (
+        compute_week_working_dates(anchor_date, week_number)
+        if anchor_date is not None
+        else (compute_week_working_dates(week_start_date, 1) if week_start_date else None)
+    )
+    if not cal or not cal.get("working_days"):
+        return ""
+    days = cal["working_days"]
+    start_d = days[0]
+    end_d = cal.get("week_end_date") or days[-1]
+    if start_d == end_d:
+        return format_ist_date(start_d)
+    return f"{format_ist_date(start_d)} – {format_ist_date(end_d)}"
+
+
+def build_cumulative_attachment_data(
+    db: Session,
+    *,
+    week_number: int,
+    batch_id: int | None = None,
+) -> tuple[str, bytes, str, dict]:
+    """Build cumulative Learning_Material.xlsx (Weeks 1..N with content) and preview metadata."""
+    ensure_curriculum_seeded(db)
+    target_week = db.scalar(select(LearningWeek).where(LearningWeek.week_number == week_number))
+    if target_week is None:
+        raise NotFoundError(f"Learning week {week_number} not found.")
+
+    batch: Batch | None = db.get(Batch, batch_id) if batch_id is not None else None
+    if batch is None and batch_id is None:
+        batch = db.scalar(select(Batch).where(Batch.is_active.is_(True)).order_by(Batch.id.asc()))
+    anchor_date = batch.start_date if batch is not None else None
+
+    weeks = list(
+        db.scalars(
+            select(LearningWeek)
+            .where(LearningWeek.week_number <= week_number)
+            .options(selectinload(LearningWeek.topics).selectinload(LearningTopic.resources))
+            .order_by(LearningWeek.week_number.asc())
+        ).all()
+    )
+
+    sections: list[dict] = []
+    target_has_content = False
+    for w in weeks:
+        ordered_topics = sorted(w.topics, key=lambda t: (t.display_order, t.id))
+        if w.week_number == week_number and len(ordered_topics) > 0:
+            target_has_content = True
+        if not ordered_topics:
+            continue
+        date_range = _format_week_date_range_for_export(
+            week_number=w.week_number,
+            week_start_date=w.week_start_date,
+            anchor_date=anchor_date,
+        )
+        topic_rows = []
+        for t in ordered_topics:
+            urls = [
+                r.url.strip()
+                for r in sorted(t.resources, key=lambda r: (r.display_order, r.id))
+                if (r.url or "").strip()
+            ]
+            topic_rows.append(
+                {
+                    "technology": t.technology,
+                    "topic_name": t.topic_name,
+                    "subtopics_text": t.subtopics_text,
+                    "comments": t.comments,
+                    "links": urls,
+                }
+            )
+        sections.append(
+            {
+                "week_number": w.week_number,
+                "title": w.title,
+                "date_range": date_range,
+                "topics": topic_rows,
+            }
+        )
+
+    filename = get_learning_attachment_filename()
+    xlsx_bytes = build_cumulative_learning_xlsx_bytes(week_sections=sections)
+    preview = {
+        "filename": filename,
+        "mime_type": WORKBOOK_MIME_TYPE,
+        "estimated_size": len(xlsx_bytes),
+        "through_week": week_number,
+        "has_content": target_has_content,
+        "skip_reason": None if target_has_content else "Skipped: no content",
+        "included_weeks": sections,
+    }
+    return filename, xlsx_bytes, WORKBOOK_MIME_TYPE, preview
+
+
+def build_cumulative_attachment_preview(
+    db: Session,
+    *,
+    week_number: int,
+    batch_id: int | None = None,
+) -> dict:
+    _, _, _, preview = build_cumulative_attachment_data(
+        db, week_number=week_number, batch_id=batch_id
+    )
+    return preview
+
+
+def build_cumulative_attachment_file(
+    db: Session,
+    *,
+    week_number: int,
+    batch_id: int | None = None,
+) -> tuple[str, bytes, str]:
+    filename, xlsx_bytes, mime_type, _ = build_cumulative_attachment_data(
+        db, week_number=week_number, batch_id=batch_id
+    )
+    return filename, xlsx_bytes, mime_type
+
+
+def get_schedule_attachment_file(
+    db: Session, *, schedule_id: int
+) -> tuple[str, bytes, str]:
+    sched = db.get(EmailSchedule, schedule_id)
+    if sched is None:
+        raise NotFoundError(f"Email schedule {schedule_id} not found.")
+    if sched.attachment_bytes:
+        return (
+            sched.attachment_filename or get_learning_attachment_filename(),
+            sched.attachment_bytes,
+            WORKBOOK_MIME_TYPE,
+        )
+    if sched.week_id is not None:
+        week = db.get(LearningWeek, sched.week_id)
+        if week is not None:
+            return build_cumulative_attachment_file(
+                db, week_number=week.week_number, batch_id=sched.batch_id
+            )
+    raise NotFoundError("No downloadable attachment was recorded for this email schedule.")
 
 
 def _default_week_email_content(detail: dict) -> tuple[str, str]:
     week_num = detail["week_number"]
     subject = f"Week {week_num}: {detail['title']}"
 
+    days = detail.get("working_days") or []
+    if days:
+        week_range = (
+            f"{format_ist_date(days[0])} to {format_ist_date(days[-1])}"
+            if days[-1] != days[0]
+            else format_ist_date(days[0])
+        )
+    elif detail.get("week_start_date"):
+        week_range = format_ist_date(detail["week_start_date"])
+    else:
+        week_range = ""
+
     grouped: dict[str, list[str]] = {}
     for t in detail["topics"]:
         tech = t["technology"]
-        grouped.setdefault(tech, []).append(t["topic_name"])
+        urls = [r["url"] for r in (t.get("resources") or []) if (r.get("url") or "").strip()]
+        bullet = f"  • {t['topic_name']}"
+        if urls:
+            bullet += " — " + ", ".join(urls)
+        grouped.setdefault(tech, []).append(bullet)
 
     topic_lines: list[str] = []
-    for tech, names in grouped.items():
+    for tech, bullets in grouped.items():
         topic_lines.append(f"{tech}:")
-        for name in names:
-            topic_lines.append(f"  • {name}")
+        topic_lines.extend(bullets)
 
-    topics_block = "\n".join(topic_lines) if topic_lines else "  • Weekly curriculum review"
-    sheet_name = _sheet_name_for_week(detail)
+    topics_block = (
+        "\n".join(topic_lines)
+        if topic_lines
+        else "  • No curriculum topics configured for this week (delivery will be skipped)."
+    )
+    att_name = get_learning_attachment_filename()
+    range_suffix = f" ({week_range})" if week_range else ""
     workbook_line = (
-        f"Refer to the sheet '{sheet_name}' in the curriculum workbook attached to this email."
-        if week_num == 1
-        else f"Refer to the sheet '{sheet_name}' in the workbook shared in Week 1."
+        f"Attached is {att_name}, containing your cumulative study topics and "
+        f"clickable resource links for Weeks 1 to {week_num}."
     )
 
     body = (
         f"Hi [Intern Name],\n\n"
-        f"Welcome to Week {week_num} ({detail['title']}).\n\n"
+        f"Welcome to Week {week_num}: {detail['title']}{range_suffix}.\n\n"
         f"This week's topics:\n"
         f"{topics_block}\n\n"
         f"{workbook_line}\n\n"
@@ -630,8 +803,25 @@ def _default_week_email_content(detail: dict) -> tuple[str, str]:
     return subject, body
 
 
+def _linkify_escaped_line(line: str) -> str:
+    parts: list[str] = []
+    last = 0
+    for match in _URL_RE.finditer(line):
+        url = match.group(0).rstrip(".,);")
+        end_pos = match.start() + len(url)
+        parts.append(html.escape(line[last:match.start()]))
+        esc_url = html.escape(url, quote=True)
+        parts.append(
+            f'<a href="{esc_url}" target="_blank" rel="noreferrer" '
+            f'style="color:#2B5797;text-decoration:underline">{esc_url}</a>'
+        )
+        last = end_pos
+    parts.append(html.escape(line[last:]))
+    return "".join(parts)
+
+
 def _render_clean_email_html(personalized_text: str) -> str:
-    escaped_lines = [html.escape(line) for line in personalized_text.split("\n")]
+    escaped_lines = [_linkify_escaped_line(line) for line in personalized_text.split("\n")]
     body_html = "<br>".join(escaped_lines)
     return (
         "<div style=\"font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;"
@@ -690,9 +880,9 @@ def preview_weekly_email(
         week_start_eff = cal["week_start_date"]
         default_sched = cal["default_schedule_utc"]
 
-    should_attach = attach_material if attach_material is not None else (week_number == 1)
-    wb = ensure_workbook_stored(db) if should_attach else None
-    attachments = [wb.filename] if wb is not None else []
+    has_content = len(detail["topics"]) > 0
+    should_attach = attach_material if attach_material is not None else has_content
+    attachments = [get_learning_attachment_filename()] if should_attach else []
 
     return {
         "week_number": week_number,
@@ -722,6 +912,9 @@ def _serialize_schedule(db: Session, sched: EmailSchedule) -> dict:
         "subject": sched.subject,
         "body": sched.body,
         "attachments": json.loads(sched.attachments_json or "[]"),
+        "attachment_filename": sched.attachment_filename,
+        "attachment_size": sched.attachment_size,
+        "has_attachment_blob": bool(sched.attachment_bytes),
         "recipient_emails": json.loads(sched.recipient_emails_json or "[]"),
         "scheduled_for": sched.scheduled_for,
         "status": sched.status,
@@ -910,13 +1103,46 @@ def dispatch_schedule_by_id(
     recipients: list[str] = json.loads(sched.recipient_emails_json or "[]")
     attachment_names: list[str] = json.loads(sched.attachments_json or "[]")
 
-    attachments: list[tuple[str, bytes, str]] = []
+    week: LearningWeek | None = None
     if sched.week_id is not None:
-        week = db.get(LearningWeek, sched.week_id)
-        if week is not None:
-            if week.week_number == 1 or any(a.lower().endswith(".xlsx") for a in attachment_names):
-                wb_name, wb_bytes, wb_mime = get_workbook_file(db)
-                attachments.append((wb_name, wb_bytes, wb_mime))
+        week = db.scalar(
+            select(LearningWeek)
+            .where(LearningWeek.id == sched.week_id)
+            .options(selectinload(LearningWeek.topics))
+        )
+        if week is not None and len(week.topics) == 0:
+            sched.status = "skipped"
+            sched.last_error = "Skipped: no content"
+            sched.sent_at = None
+            db.commit()
+            lc = LifecycleRepository(db)
+            lc.create_notification(
+                category="email_delivery",
+                title=f"Email '{sched.subject}': skipped",
+                message=f"Week {week.week_number} has no content (Skipped: no content).",
+            )
+            if actor:
+                lc.add_audit_log(
+                    actor_id=actor.id,
+                    actor_email=actor.email,
+                    entity_type="email_schedule",
+                    entity_id=str(sched.id),
+                    action="skipped",
+                    details="Skipped: no content",
+                )
+            db.refresh(sched)
+            return _serialize_schedule(db, sched)
+
+    attachments: list[tuple[str, bytes, str]] = []
+    if week is not None and (attachment_names or week.week_number == 1):
+        att_name, att_bytes, att_mime = build_cumulative_attachment_file(
+            db, week_number=week.week_number, batch_id=sched.batch_id
+        )
+        sched.attachment_filename = att_name
+        sched.attachment_size = len(att_bytes)
+        sched.attachment_bytes = att_bytes
+        db.commit()
+        attachments.append((att_name, att_bytes, att_mime))
 
     name_map = _lookup_recipient_names(db)
     sent_count = 0
@@ -1009,9 +1235,14 @@ def send_test_weekly_email(
     personalized_text = preview["body"].replace("[Intern Name]", actor.name or "Intern Head")
     body_html = _render_clean_email_html(personalized_text)
     attachments: list[tuple[str, bytes, str]] = []
-    if week_number == 1 or any(a.lower().endswith(".xlsx") for a in preview["attachments"]):
-        wb_name, wb_bytes, wb_mime = get_workbook_file(db)
-        attachments.append((wb_name, wb_bytes, wb_mime))
+    att_name: str | None = None
+    att_size: int | None = None
+    if preview["attachments"]:
+        att_name, att_bytes, att_mime = build_cumulative_attachment_file(
+            db, week_number=week_number, batch_id=batch_id
+        )
+        att_size = len(att_bytes)
+        attachments.append((att_name, att_bytes, att_mime))
 
     res = gmail_adapter.send_email(
         to_emails=[actor.email],
@@ -1024,7 +1255,12 @@ def send_test_weekly_email(
     msg_id = str(res.get("message_id") or "")
     if not msg_id:
         raise RuntimeError("Email provider did not confirm send with a message_id.")
-    return {"sent_to": actor.email, "message_id": msg_id}
+    return {
+        "sent_to": actor.email,
+        "message_id": msg_id,
+        "attachment_filename": att_name,
+        "attachment_size": att_size,
+    }
 
 
 def dispatch_due_email_schedules(

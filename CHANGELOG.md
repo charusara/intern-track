@@ -26,6 +26,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - **Learning Page & Week Modal (`Group E`)**
   - Redesigned the Week configuration modal with 4 focused tabs (`Topics` with clickable links, `Schedule` at 9:00 am IST default with min-date today & read-only summary once sent, `Recipients` searchable checkbox checklist defaulting to active interns + extra email chips, and `Attachment` metadata) plus sticky footer (`Preview`, `Send test to me`, `Save schedule`, `Send now`).
   - Unified week email status badges and icons app-wide: `Not scheduled` (`CalendarPlus`, neutral), `Scheduled` (`CalendarCheck`, info), `Sent` (`CheckCircle2`, success), `Skipped` (`SkipForward`, neutral), `Failed` (`AlertCircle`, danger).
+- **Weekly Learning Plan Email & Cumulative `.xlsx` Attachment (`Group F`)**
+  - Idempotent CLI importer `python -m app.import_training_workbook <path>` (`backend/app/import_training_workbook.py`) preserving cell hyperlinks (`cell.hyperlink`), URL text, and week gaps while ignoring missing workbook files cleanly (`backend/data/private/` & `Training_Material*.xlsx` gitignored).
+  - Dynamic cumulative `Learning_Material.xlsx` generator (`build_cumulative_learning_xlsx_bytes` via `openpyxl`) covering Weeks `1..N` with content, merged week heading rows (`"Week N: <title>, <date_range>"`), frozen header row (`A2`), wrapped text, readable column widths, and clickable Excel hyperlinks (`Link Blue #2B5797`).
+  - `GmailAdapter` (`multipart/mixed`) sends clean HTML + plain emails containing topic bullet lists with clickable `<a href>` resource links, enforces Gmail's 25 MB attachment limit cleanly, preserves explicit unconfigured error reporting (never reporting sent), and saves attachment snapshots (`attachment_filename`, `attachment_size`, `attachment_bytes`) on `email_schedules`.
+  - Added cumulative workbook preview (`GET /learning-plan/weeks/{n}/attachment/preview`), live `.xlsx` download (`/attachment/download`), sent attachment snapshot download (`GET /learning-plan/emails/schedules/{id}/attachment`), rich table preview in the Week modal `Attachment` tab, and delivery log attachment download in the `Schedule` tab.
+  - Empty weeks without topics are cleanly marked `Skipped: no content` during email dispatch without triggering Gmail.
+  - Added `backend/tests/test_v111_group_f_weekly_xlsx.py` verifying hyperlinks, cumulative `.xlsx`, empty-week skipping, raw MIME multipart structure, 25 MB guard, unconfigured failure status, duplicate-send guard, and controlled clock dispatch.
 
 ### Removed
 - **Learning (`Group E`)**
