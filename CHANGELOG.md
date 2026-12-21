@@ -16,9 +16,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 | Mentor Visibility | Current slot OR prior rotation history | Strictly `intern.mentor_id == user.id` OR `intern.second_mentor_id == user.id` |
 | Scoring Model | Phase-based, append-only version history, `1–5`, 3 subjects | No phases, no version history, **one current score** per `(intern, subject)` / `(intern, subtopic)` with `saved_by` & `updated_at` + audit logs, `0–5` CHECK constraint, **4 subjects** (`Excel`, `SQL`, `Python`, `Data Fundamentals`) |
 | Score Ownership | Mentor sees only own rows | Slot-based (`MENTOR_SLOT_SUBJECTS`): first mentor owns `Excel` & `SQL`; second mentor owns `Python` & `Data Fundamentals` (`403` otherwise); Head/Manager edit all |
+| Dashboard | Weekly learning panel + top 3 varied cards | No weekly learning panel; KPI strip with teal-to-blue accent + 3 fixed-size ranked cards (**Top Attendance**, **Top WFH**, **Top Scores**) & **Mentors** card (`h-[270px]`, 5 rows, internal scroll, deep links) |
+| Design System | Inline hex palette in `tailwind.config.js` | Single CSS variables file (`frontend/src/tokens.css`) shared by CSS & Tailwind with teal-to-blue primary gradient (`--gradient-brand`) |
 | Version Metadata | FastAPI `2.0.0`, Frontend `1.0.0` | Synchronized `1.1.0` across FastAPI metadata, `frontend/package.json`, and sidebar footer |
 
 ### Added
+- **Design System**
+  - Single design tokens source of truth at `frontend/src/tokens.css` (CSS variables for colours, `--gradient-brand`, radii, shadows, typography) consumed directly by `index.css` and `tailwind.config.js`.
 - **Scoring**
   - Fourth subject **`Data Fundamentals`** added across `SUBJECTS`, default subtopic catalog (`seed_service.py`), `DEFAULT_SCORE_WEIGHTS`, `DEFAULT_ROLE_FIT_WEIGHTS`, Scorecard, and UI.
   - `MENTOR_SLOT_SUBJECTS` constant and `get_editable_subjects_for_user` in `domain/scoring.py` defining slot-based ownership (`primary`: Excel & SQL; `secondary`: Python & Data Fundamentals).
@@ -41,6 +45,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
   - Batch shuffle approval (`approve_rotation`) now reuses `update_intern_mentor_slot(...)`, setting `primary` for Phase 1 and `secondary` for Phase 2 and rejecting assigning the same mentor to both slots.
 
 ### Removed
+- **Dashboard**
+  - Removed the `Week X of Y`, `This Week's Topics`, `Weeks Completed`, `Today: leave/WFH` panel and unused `ProgrammeStructureModal.tsx`.
 - **Users and Roles**
   - Legacy `intern` portal sign-in role branch from `seed_service.bootstrap_users_from_config`, `access_control`, `dashboard_service`, `assistant_service`, and `AiAssistantDrawer`.
 

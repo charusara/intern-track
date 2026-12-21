@@ -1,12 +1,10 @@
+@import "./tokens.css";
+
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
 
 @layer base {
-  :root {
-    color-scheme: light;
-  }
-
   html,
   body {
     @apply bg-page text-ink font-sans antialiased overflow-x-hidden;
@@ -23,7 +21,8 @@
 
 @layer components {
   .btn-primary-gradient {
-    @apply inline-flex items-center justify-center gap-1.5 rounded-lg bg-gradient-to-r from-primary to-primary-hover px-3.5 py-2 text-sm font-medium text-white shadow-sm transition hover:from-primary-hover hover:to-primary-pressed active:bg-primary-pressed disabled:cursor-not-allowed disabled:opacity-50;
+    background-image: var(--gradient-brand);
+    @apply inline-flex items-center justify-center gap-1.5 rounded-lg px-3.5 py-2 text-sm font-medium text-white shadow-sm transition hover:brightness-95 active:brightness-90 disabled:cursor-not-allowed disabled:opacity-50;
   }
 
   .btn-secondary {
@@ -44,5 +43,10 @@
 
   .surface-card {
     @apply rounded-xl border border-border-subtle bg-surface p-4 shadow-card;
+  }
+
+  .kpi-accent {
+    background-image: var(--gradient-brand);
+    @apply h-1 w-full rounded-t-xl;
   }
 }

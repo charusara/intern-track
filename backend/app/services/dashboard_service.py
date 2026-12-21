@@ -29,13 +29,13 @@ def _format_range(start_d, end_d) -> str:
     return f"{start_d.strftime('%d %b')}–{end_d.strftime('%d %b')}"
 
 
-def _top_3_with_ties(rows: list[dict]) -> list[dict]:
-    """Return top 3 interns by non-zero days, including anyone tied at the 3rd-place value."""
+def _top_n_with_ties(rows: list[dict], limit: int = 5) -> list[dict]:
+    """Return top N interns by non-zero days, including anyone tied at the Nth-place value."""
     non_zero = [r for r in rows if r["days"] > 0]
     if not non_zero:
         return []
     non_zero.sort(key=lambda r: (-r["days"], r["intern_name"].lower()))
-    cutoff = non_zero[min(2, len(non_zero) - 1)]["days"]
+    cutoff = non_zero[min(limit - 1, len(non_zero) - 1)]["days"]
     return [r for r in non_zero if r["days"] >= cutoff]
 
 
@@ -102,12 +102,12 @@ def get_dashboard_summary(
     else:
         batch_mentors = active_mentors
 
-    # Top 3 by average score: strictly visible to Head & Manager only
+    # Top 5 by average score: strictly visible to Head & Manager only
     top_performers: list[dict] = []
     intern_code_map = {i.id: i.intern_code for i in scoped_interns}
     if is_head_or_manager(user):
         agg = compute_cohort_score_aggregates(db, interns=scoped_interns, requesting_user=user)
-        for r in agg["ranked"][:3]:
+        for r in agg["ranked"][:5]:
             if r["overall_average"] is None and r["subtopic_average"] is None:
                 continue
             top_performers.append(
@@ -298,8 +298,8 @@ def get_dashboard_summary(
         },
         "top_performers": top_performers,
         "mentors_summary": mentors_summary,
-        "top_leave_takers": _top_3_with_ties(leave_rows),
-        "top_wfh_takers": _top_3_with_ties(wfh_rows),
+        "top_leave_takers": _top_n_with_ties(leave_rows, limit=5),
+        "top_wfh_takers": _top_n_with_ties(wfh_rows, limit=5),
         "unread_notifications_count": unread_notifications,
         "generated_at": now_utc,
     }

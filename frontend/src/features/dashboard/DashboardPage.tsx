@@ -1,22 +1,11 @@
-import {
-  Award,
-  CalendarDays,
-  Home,
-  ListChecks,
-  Mail,
-  UserCheck,
-  UserPlus,
-  Users,
-} from "lucide-react";
-import { useEffect, useState } from "react";
+import { Award, CalendarDays, Home, RefreshCw, UserCheck, UserPlus, Users } from "lucide-react";
+import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { EmptyState } from "../../components/EmptyState";
 import { StatusBadge } from "../../components/StatusBadge";
 import { api } from "../../lib/api";
 import { isHeadOrManager, useAuth } from "../../lib/auth";
 import { useBatch } from "../../lib/batch";
 import type { DashboardSummary } from "../../lib/types";
-import { ProgrammeStructureModal } from "./ProgrammeStructureModal";
 
 export function DashboardPage() {
   const { user } = useAuth();
@@ -25,37 +14,61 @@ export function DashboardPage() {
 
   const [data, setData] = useState<DashboardSummary | null>(null);
   const [loading, setLoading] = useState(true);
-  const [weekListOpen, setWeekListOpen] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const loadSummary = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    const qs = selectedBatchId !== null ? `?batch_id=${selectedBatchId}` : "";
+    try {
+      const res = await api.get<DashboardSummary>(`/dashboard/summary${qs}`);
+      setData(res);
+    } catch {
+      setData(null);
+      setError("Unable to load dashboard summary. Check that the backend API is reachable.");
+    } finally {
+      setLoading(false);
+    }
+  }, [selectedBatchId]);
 
   useEffect(() => {
-    setLoading(true);
-    const qs = selectedBatchId !== null ? `?batch_id=${selectedBatchId}` : "";
-    api
-      .get<DashboardSummary>(`/dashboard/summary${qs}`)
-      .then((res) => setData(res))
-      .catch(() => setData(null))
-      .finally(() => setLoading(false));
-  }, [selectedBatchId]);
+    loadSummary();
+  }, [loadSummary]);
 
   if (loading && !data) {
     return (
-      <div className="space-y-3">
-        <div className="h-20 animate-pulse rounded-xl bg-surface" />
-        <div className="h-44 animate-pulse rounded-xl bg-surface" />
+      <div className="space-y-4">
+        <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4 lg:grid-cols-7">
+          {Array.from({ length: 7 }).map((_, idx) => (
+            <div key={idx} className="h-20 animate-pulse rounded-xl bg-surface" />
+          ))}
+        </div>
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+          {Array.from({ length: 4 }).map((_, idx) => (
+            <div key={idx} className="h-64 animate-pulse rounded-xl bg-surface" />
+          ))}
+        </div>
       </div>
     );
   }
 
-  if (!data) {
+  if (error || !data) {
     return (
-      <EmptyState
-        title="Dashboard unavailable"
-        description="Unable to load batch summary right now."
-      />
+      <div className="surface-card flex flex-col items-center justify-center gap-3 py-10 text-center">
+        <p className="text-sm font-semibold text-danger-ink">
+          {error || "Dashboard unavailable"}
+        </p>
+        <button
+          type="button"
+          className="btn-secondary px-3 py-1.5 text-xs"
+          onClick={loadSummary}
+        >
+          <RefreshCw className="h-3.5 w-3.5" />
+          Retry
+        </button>
+      </div>
     );
   }
-
-  const prog = data.program_progress;
 
   const statusChips = [
     { key: "selected", label: "Selected", count: data.selected_interns, variant: "upcoming" as const },
@@ -65,47 +78,44 @@ export function DashboardPage() {
     { key: "terminated", label: "Terminated", count: data.terminated_interns, variant: "danger" as const },
   ];
 
-  const recentCompleted = prog.completed_weeks.slice(-4);
+  const topScores = data.top_performers.slice(0, 5);
+  const topLeave = data.top_leave_takers.slice(0, 5);
+  const topWfh = data.top_wfh_takers.slice(0, 5);
 
   return (
     <div className="space-y-4">
-      {/* Header */}
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <h1 className="text-xl font-bold tracking-tight text-ink">Dashboard</h1>
-          <p className="text-xs text-ink-muted">
-            {data.batch_name || "All Batches"} · Programme snapshot
-          </p>
-        </div>
-        <button
-          type="button"
-          className="btn-secondary px-3 py-1.5 text-xs"
-          onClick={() => setWeekListOpen(true)}
-        >
-          <ListChecks className="h-3.5 w-3.5" />
-          Week list ({prog.total_weeks} weeks)
-        </button>
+      <div>
+        <h1 className="text-xl font-bold tracking-tight text-ink">Dashboard</h1>
+        <p className="text-xs text-ink-muted">
+          {data.batch_name || "All Batches"} · Programme overview
+        </p>
       </div>
 
-      {/* 1. Compact strip: total interns, total mentors, and interns per status */}
+      {/* KPI Strip with teal-to-blue gradient top accent */}
       <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4 lg:grid-cols-7">
         <Link
           to="/interns"
-          className="surface-card flex flex-col justify-between p-3 transition hover:border-primary"
+          className="overflow-hidden rounded-xl border border-border-subtle bg-surface shadow-card transition hover:border-primary"
         >
-          <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
-            <span>Total Interns</span>
-            <Users className="h-3.5 w-3.5 text-primary" />
+          <div className="kpi-accent" />
+          <div className="p-3">
+            <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
+              <span>Total Interns</span>
+              <Users className="h-3.5 w-3.5 text-primary" />
+            </div>
+            <div className="mt-1 text-2xl font-bold text-ink">{data.total_interns}</div>
           </div>
-          <div className="mt-1 text-2xl font-bold text-ink">{data.total_interns}</div>
         </Link>
 
-        <div className="surface-card flex flex-col justify-between p-3">
-          <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
-            <span>Total Mentors</span>
-            <UserCheck className="h-3.5 w-3.5 text-primary" />
+        <div className="overflow-hidden rounded-xl border border-border-subtle bg-surface shadow-card">
+          <div className="kpi-accent" />
+          <div className="p-3">
+            <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
+              <span>Total Mentors</span>
+              <UserCheck className="h-3.5 w-3.5 text-primary" />
+            </div>
+            <div className="mt-1 text-2xl font-bold text-ink">{data.total_mentors}</div>
           </div>
-          <div className="mt-1 text-2xl font-bold text-ink">{data.total_mentors}</div>
         </div>
 
         {statusChips.map((st) => (
@@ -122,130 +132,135 @@ export function DashboardPage() {
         ))}
       </div>
 
-      {/* 2. Program Progress */}
-      <div className="surface-card space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex flex-wrap items-center gap-2">
-            <CalendarDays className="h-4 w-4 text-primary" />
-            <h2 className="text-sm font-bold text-ink">
-              Week {prog.current_week_number ?? 1} of {prog.total_weeks}
-            </h2>
-            {prog.this_week_range && (
-              <span className="rounded-full border border-border-subtle bg-surface-subtle px-2.5 py-0.5 text-xs font-medium text-ink-muted">
-                {prog.this_week_range}
-              </span>
-            )}
-          </div>
-
-          <div className="flex flex-wrap items-center gap-3 text-xs text-ink-muted">
-            <span className="inline-flex items-center gap-1">
-              <Mail className="h-3.5 w-3.5 text-primary" />
-              Next email: <strong className="text-ink">{prog.next_email_date || "—"}</strong>
-            </span>
-            <span className="rounded-md border border-border-subtle bg-surface-subtle px-2 py-0.5 font-medium text-ink">
-              Today: {prog.today_on_leave} on leave, {prog.today_wfh} WFH
-            </span>
-          </div>
-        </div>
-
-        <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-          <div className="rounded-lg border border-border-subtle bg-surface-subtle p-3">
-            <div className="text-[11px] font-semibold uppercase tracking-wider text-primary-pressed">
-              This Week&apos;s Topics
-            </div>
-            {prog.this_week_topics.length > 0 ? (
-              <ul className="mt-1.5 list-disc space-y-0.5 pl-4 text-xs text-ink">
-                {prog.this_week_topics.map((t) => (
-                  <li key={t}>{t}</li>
-                ))}
-              </ul>
-            ) : (
-              <p className="mt-1 text-xs text-ink-muted">No content: add or skip in Learning.</p>
-            )}
-          </div>
-
-          <div className="rounded-lg border border-border-subtle bg-surface-subtle p-3">
-            <div className="text-[11px] font-semibold uppercase tracking-wider text-primary-pressed">
-              Weeks Completed ({prog.completed_weeks.length})
-            </div>
-            {recentCompleted.length > 0 ? (
-              <ul className="mt-1.5 space-y-1 text-xs">
-                {recentCompleted.map((w) => (
-                  <li key={w.week_number} className="flex items-center justify-between gap-2">
-                    <span className="truncate font-medium text-ink">
-                      Week {w.week_number}: {w.has_content ? w.title : "No content"}
-                    </span>
-                    <span className="shrink-0 text-ink-muted">{w.date_range}</span>
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <p className="mt-1 text-xs text-ink-muted">Programme has not completed Week 1 yet.</p>
-            )}
-          </div>
-        </div>
-      </div>
-
-      {/* 3. Top 3 by Average Score (Manager & Head only) + Mentors Table */}
+      {/* Fixed-size ranked cards (5 records each, internal scroll when longer) */}
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-        {adminAccess && (
-          <div className="surface-card space-y-2.5">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-1.5 text-sm font-bold text-ink">
-                <Award className="h-4 w-4 text-primary" />
-                <span>Top 3 by Average Score</span>
-              </div>
-              <Link to="/scoring" className="text-xs font-medium text-primary hover:underline">
-                View scorecard
-              </Link>
+        {/* Card 1: Top Attendance (Most Leave) */}
+        <div className="surface-card flex h-[270px] flex-col">
+          <div className="mb-2 flex shrink-0 items-center justify-between">
+            <div className="flex items-center gap-1.5 text-sm font-bold text-ink">
+              <CalendarDays className="h-4 w-4 text-primary" />
+              <span>Top Attendance (Leave)</span>
             </div>
-
-            {data.top_performers.length === 0 ? (
-              <p className="text-xs text-ink-muted">No scored interns in this batch yet.</p>
+            <Link to="/attendance" className="text-xs font-medium text-primary hover:underline">
+              View all
+            </Link>
+          </div>
+          <div className="min-h-0 flex-1 overflow-y-auto pr-1">
+            {topLeave.length === 0 ? (
+              <p className="py-8 text-center text-xs text-ink-muted">No leave records yet.</p>
             ) : (
               <div className="divide-y divide-border-subtle">
-                {data.top_performers.map((p) => (
-                  <div
-                    key={p.intern_id}
-                    className="flex items-center justify-between py-2 text-xs"
+                {topLeave.map((item) => (
+                  <Link
+                    key={item.intern_id}
+                    to={`/interns?open=${item.intern_id}&tab=attendance`}
+                    className="flex items-center justify-between rounded px-1 py-2.5 text-xs transition hover:bg-surface-hover"
                   >
-                    <div className="flex items-center gap-2">
-                      <span className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-primary-soft font-bold text-primary-pressed">
-                        #{p.rank ?? "—"}
-                      </span>
-                      <Link
-                        to={`/interns?open=${p.intern_id}`}
-                        className="font-semibold text-primary-pressed hover:underline"
-                      >
-                        {p.intern_name}
-                      </Link>
-                    </div>
-                    <strong className="text-sm text-ink">
-                      {p.overall_average !== null ? `${p.overall_average} / 5` : "N/A"}
-                    </strong>
-                  </div>
+                    <span className="font-semibold text-primary-pressed">{item.intern_name}</span>
+                    <StatusBadge label={`${item.days} days`} variant="warning" />
+                  </Link>
                 ))}
               </div>
             )}
+          </div>
+        </div>
+
+        {/* Card 2: Top WFH */}
+        <div className="surface-card flex h-[270px] flex-col">
+          <div className="mb-2 flex shrink-0 items-center justify-between">
+            <div className="flex items-center gap-1.5 text-sm font-bold text-ink">
+              <Home className="h-4 w-4 text-cyan-brand" />
+              <span>Top WFH</span>
+            </div>
+            <Link to="/attendance" className="text-xs font-medium text-primary hover:underline">
+              View all
+            </Link>
+          </div>
+          <div className="min-h-0 flex-1 overflow-y-auto pr-1">
+            {topWfh.length === 0 ? (
+              <p className="py-8 text-center text-xs text-ink-muted">No WFH records yet.</p>
+            ) : (
+              <div className="divide-y divide-border-subtle">
+                {topWfh.map((item) => (
+                  <Link
+                    key={item.intern_id}
+                    to={`/interns?open=${item.intern_id}&tab=attendance`}
+                    className="flex items-center justify-between rounded px-1 py-2.5 text-xs transition hover:bg-surface-hover"
+                  >
+                    <span className="font-semibold text-primary-pressed">{item.intern_name}</span>
+                    <StatusBadge label={`${item.days} days`} variant="cyan" />
+                  </Link>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* Card 3: Top Scores (Head & Manager ONLY) */}
+        {adminAccess && (
+          <div className="surface-card flex h-[270px] flex-col">
+            <div className="mb-2 flex shrink-0 items-center justify-between">
+              <div className="flex items-center gap-1.5 text-sm font-bold text-ink">
+                <Award className="h-4 w-4 text-primary" />
+                <span>Top Scores</span>
+              </div>
+              <Link to="/scoring" className="text-xs font-medium text-primary hover:underline">
+                View all
+              </Link>
+            </div>
+            <div className="min-h-0 flex-1 overflow-y-auto pr-1">
+              {topScores.length === 0 ? (
+                <p className="py-8 text-center text-xs text-ink-muted">
+                  No scored interns in this batch yet.
+                </p>
+              ) : (
+                <div className="divide-y divide-border-subtle">
+                  {topScores.map((p) => (
+                    <Link
+                      key={p.intern_id}
+                      to={`/interns?open=${p.intern_id}&tab=scoring`}
+                      className="flex items-center justify-between rounded px-1 py-2.5 text-xs transition hover:bg-surface-hover"
+                    >
+                      <div className="flex items-center gap-2">
+                        <span className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-primary-soft font-bold text-primary-pressed">
+                          #{p.rank ?? "—"}
+                        </span>
+                        <span className="font-semibold text-primary-pressed">{p.intern_name}</span>
+                      </div>
+                      <strong className="text-sm text-ink">
+                        {p.overall_average !== null ? `${p.overall_average} / 5` : "N/A"}
+                      </strong>
+                    </Link>
+                  ))}
+                </div>
+              )}
+            </div>
           </div>
         )}
 
-        <div className={`surface-card space-y-2.5 ${adminAccess ? "" : "lg:col-span-2"}`}>
-          <div className="flex items-center gap-1.5 text-sm font-bold text-ink">
-            <UserPlus className="h-4 w-4 text-primary" />
-            <span>Mentors &amp; Scoring Progress</span>
+        {/* Card 4: Mentors & Scoring Progress */}
+        <div className={`surface-card flex h-[270px] flex-col ${adminAccess ? "" : "lg:col-span-2"}`}>
+          <div className="mb-2 flex shrink-0 items-center justify-between">
+            <div className="flex items-center gap-1.5 text-sm font-bold text-ink">
+              <UserPlus className="h-4 w-4 text-primary" />
+              <span>Mentors &amp; Scoring Progress</span>
+            </div>
+            <Link to="/scoring" className="text-xs font-medium text-primary hover:underline">
+              View all
+            </Link>
           </div>
-
-          {data.mentors_summary.length === 0 ? (
-            <p className="text-xs text-ink-muted">No mentors linked to this batch yet.</p>
-          ) : (
-            <div className="overflow-x-auto">
+          <div className="min-h-0 flex-1 overflow-y-auto">
+            {data.mentors_summary.length === 0 ? (
+              <p className="py-8 text-center text-xs text-ink-muted">
+                No mentors linked to this batch yet.
+              </p>
+            ) : (
               <table className="w-full border-collapse text-xs">
-                <thead className="bg-table-head text-left text-[11px] font-semibold uppercase tracking-wider text-table-head-ink">
+                <thead className="sticky top-0 bg-table-head text-left text-[11px] font-semibold uppercase tracking-wider text-table-head-ink">
                   <tr>
                     <th className="px-2.5 py-1.5">Mentor</th>
-                    <th className="px-2.5 py-1.5">Current Interns</th>
-                    <th className="px-2.5 py-1.5">Scores Pending</th>
+                    <th className="px-2.5 py-1.5">Interns</th>
+                    <th className="px-2.5 py-1.5">Pending</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border-subtle">
@@ -263,79 +278,10 @@ export function DashboardPage() {
                   ))}
                 </tbody>
               </table>
-            </div>
-          )}
+            )}
+          </div>
         </div>
       </div>
-
-      {/* 4. Top 3 Most Leave & Top 3 Most WFH (hidden when everyone has 0) */}
-      {(data.top_leave_takers.length > 0 || data.top_wfh_takers.length > 0) && (
-        <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-          {data.top_leave_takers.length > 0 && (
-            <div className="surface-card space-y-2">
-              <div className="flex items-center justify-between">
-                <h2 className="text-sm font-bold text-ink">Top 3 Most Leave Taken</h2>
-                <Link to="/attendance" className="text-xs font-medium text-primary hover:underline">
-                  Attendance
-                </Link>
-              </div>
-              <div className="divide-y divide-border-subtle">
-                {data.top_leave_takers.map((item) => (
-                  <div
-                    key={item.intern_id}
-                    className="flex items-center justify-between py-2 text-xs"
-                  >
-                    <Link
-                      to={`/interns?open=${item.intern_id}`}
-                      className="font-semibold text-primary-pressed hover:underline"
-                    >
-                      {item.intern_name}
-                    </Link>
-                    <StatusBadge label={`${item.days} days`} variant="warning" />
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
-
-          {data.top_wfh_takers.length > 0 && (
-            <div className="surface-card space-y-2">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-1.5 text-sm font-bold text-ink">
-                  <Home className="h-4 w-4 text-cyan-brand" />
-                  <span>Top 3 Most WFH</span>
-                </div>
-                <Link to="/attendance" className="text-xs font-medium text-primary hover:underline">
-                  Attendance
-                </Link>
-              </div>
-              <div className="divide-y divide-border-subtle">
-                {data.top_wfh_takers.map((item) => (
-                  <div
-                    key={item.intern_id}
-                    className="flex items-center justify-between py-2 text-xs"
-                  >
-                    <Link
-                      to={`/interns?open=${item.intern_id}`}
-                      className="font-semibold text-primary-pressed hover:underline"
-                    >
-                      {item.intern_name}
-                    </Link>
-                    <StatusBadge label={`${item.days} days`} variant="cyan" />
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
-        </div>
-      )}
-
-      <ProgrammeStructureModal
-        open={weekListOpen}
-        onClose={() => setWeekListOpen(false)}
-        batchName={data.batch_name || "Batch Schedule"}
-        weeks={prog.weeks_schedule}
-      />
     </div>
   );
 }

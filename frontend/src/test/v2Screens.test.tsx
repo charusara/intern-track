@@ -80,8 +80,8 @@ describe("InternTrack v2 screens", () => {
       </MemoryRouter>
     );
 
-    expect(await screen.findByText("Week 9 of 26")).toBeInTheDocument();
-    expect(screen.getByText("Top 3 by Average Score")).toBeInTheDocument();
+    expect(await screen.findByText("Top Scores")).toBeInTheDocument();
+    expect(screen.queryByText("Week 9 of 26")).not.toBeInTheDocument();
     expect(screen.getByText("Rohan Verma")).toBeInTheDocument();
 
     mockRole = "mentor";
@@ -92,7 +92,7 @@ describe("InternTrack v2 screens", () => {
       </MemoryRouter>
     );
     await waitFor(() => {
-      expect(screen.queryByText("Top 3 by Average Score")).not.toBeInTheDocument();
+      expect(screen.queryByText("Top Scores")).not.toBeInTheDocument();
     });
   });
 
@@ -151,14 +151,21 @@ describe("InternTrack v2 screens", () => {
       subtopic_average: null,
       rated_subjects_count: 0,
       scored_subtopics_count: 0,
+      editable_subjects: ["Excel", "SQL"],
+      slot_owners: {
+        Excel: "Scored by first mentor",
+        SQL: "Scored by first mentor",
+        Python: "Scored by second mentor",
+        "Data Fundamentals": "Scored by second mentor",
+      },
       subject_summaries: [
         { subject: "Excel", subtopic_average: null, scored_subtopics: 0, overall_rating: null, effective_score: null, comment: "" },
         { subject: "SQL", subtopic_average: null, scored_subtopics: 0, overall_rating: null, effective_score: null, comment: "" },
         { subject: "Python", subtopic_average: null, scored_subtopics: 0, overall_rating: null, effective_score: null, comment: "" },
+        { subject: "Data Fundamentals", subtopic_average: null, scored_subtopics: 0, overall_rating: null, effective_score: null, comment: "" },
       ],
       topic_averages: [],
       subtopic_scores: [],
-      history: [],
     } as never);
 
     render(
@@ -168,15 +175,17 @@ describe("InternTrack v2 screens", () => {
     );
 
     const sqlGroup = await screen.findByRole("group", { name: "SQL rating" });
-    fireEvent.click(sqlGroup.querySelectorAll("button")[3]); // score 4
+    expect(screen.queryByRole("button", { name: "Save changes" })).not.toBeInTheDocument();
+    expect(screen.getAllByText("Scored by second mentor").length).toBeGreaterThanOrEqual(2);
+    fireEvent.click(sqlGroup.querySelectorAll("button")[4]); // score 4 (0..5 scale)
     expect(postSpy).not.toHaveBeenCalled();
 
-    fireEvent.click(screen.getByRole("button", { name: "Submit score" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
     expect(await screen.findByText(/Aarav Sharma: SQL = 4/)).toBeInTheDocument();
     expect(postSpy).not.toHaveBeenCalled();
 
     const dialog = screen.getByRole("alertdialog");
-    fireEvent.click(within(dialog).getByRole("button", { name: "Submit score" }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save scores" }));
     await waitFor(() => {
       expect(postSpy).toHaveBeenCalledWith(
         "/scoring/subject-scores",
