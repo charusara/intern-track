@@ -104,7 +104,7 @@
     @apply h-control-md w-full rounded-lg border border-border-strong bg-surface px-3 text-xs text-ink placeholder:text-ink-muted/70 transition duration-150 ease-out focus:border-link focus:outline-none focus:ring-2 focus:ring-link/25 disabled:bg-surface-subtle disabled:opacity-65;
   }
 
-  textarea.field-input {
+  :where(textarea.field-input) {
     @apply h-auto min-h-24 py-2 leading-relaxed;
   }
 

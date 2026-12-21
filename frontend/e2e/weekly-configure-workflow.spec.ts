@@ -91,7 +91,8 @@ test.describe("Refined Attendance, Role Fit Colours & Single-Page Week Configure
     const nextWeekBtn = modal.getByRole("button", { name: "Next week" });
     if (await nextWeekBtn.isEnabled()) {
       await nextWeekBtn.click();
-      await expect(modal.getByText(/Week 2 Topics:/i)).toBeVisible();
+      await expect(modal.getByText(/Week 2:/i).first()).toBeVisible();
+      await expect(modal.getByLabel("Email body")).toBeVisible();
     }
 
     await page.screenshot({

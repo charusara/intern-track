@@ -985,26 +985,24 @@ export function WeekEmailConfigurePanel({
             />
           </div>
 
-          {/* 3. COMPACT WEEK TOPICS CONTEXT LINE */}
+          {/* 3. COMPACT 1-LINE MODULE HEADING (never squeezes the Email Body box) */}
           <div className="border-b border-border-subtle bg-surface-subtle/60 px-4 py-2 text-xs">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex flex-wrap items-center gap-1.5">
+              <div className="flex min-w-0 items-center gap-2">
                 <BookOpen className="h-3.5 w-3.5 shrink-0 text-sapphire" />
-                <span className="font-semibold text-sapphire">
-                  Week {weekDetail.week_number} Topics:
+                <span className="truncate font-semibold text-sapphire">
+                  Week {weekDetail.week_number}: {weekDetail.title}
                 </span>
                 {weekDetail.topics.length === 0 ? (
-                  <span className="text-amber-ink">No topics mapped yet</span>
+                  <span className="shrink-0 text-amber-ink">(No topics mapped)</span>
                 ) : (
-                  weekDetail.topics.map((t) => (
-                    <Chip key={t.id}>{`${t.technology}: ${t.topic_name}`}</Chip>
-                  ))
+                  <Chip kind="count">{weekDetail.topics.length}</Chip>
                 )}
               </div>
               {weekDetail.topics.length > 0 && (
                 <button
                   type="button"
-                  className="text-[11px] font-medium text-link hover:underline"
+                  className="shrink-0 text-[11px] font-medium text-link hover:underline"
                   onClick={() => setTopicsExpanded((prev) => !prev)}
                 >
                   {topicsExpanded ? "Hide topic details" : "View topic details"}
@@ -1047,11 +1045,12 @@ export function WeekEmailConfigurePanel({
             )}
           </div>
 
-          {/* 4. EMAIL BODY EDITOR (Single clean email writing space, uncovered by preview) */}
+          {/* 4. EMAIL BODY EDITOR — Spacious writing box while keeping the footer visible */}
           <div className="p-4">
             <textarea
               aria-label="Email body"
-              className={`field-input ${embedded ? "min-h-64" : "min-h-72"} w-full font-sans text-xs leading-relaxed`}
+              rows={12}
+              className="field-input min-h-64 sm:min-h-72 w-full resize-y font-sans text-xs leading-relaxed"
               placeholder="Write or refine this week's email..."
               value={emailBody}
               onChange={(e) => setEmailBody(e.target.value)}

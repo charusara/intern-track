@@ -446,15 +446,10 @@ export function LearningCommunicationsPage() {
                 },
                 {
                   key: "title",
-                  header: "Module & Topics Covered",
+                  header: "Module",
                   sortValue: (w) => w.title,
                   render: (w) => (
-                    <div className="min-w-48">
-                      <div className="font-semibold text-ink">{w.title}</div>
-                      <div className="text-xs text-ink-muted">
-                        {w.topics_count} topic{w.topics_count === 1 ? "" : "s"} · {w.technologies}
-                      </div>
-                    </div>
+                    <span className="font-semibold text-ink">{w.title}</span>
                   ),
                 },
                 {
@@ -656,7 +651,7 @@ export function LearningCommunicationsPage() {
             : "Configure Weekly Email";
         })()}
         subtitle="Manage recipients, edit synced learning content, preview, and schedule or send within this workspace"
-        maxWidthClass="max-w-4xl"
+        maxWidthClass="max-w-5xl"
         onClose={() => {
           setConfiguringWeekNumber(null);
           loadBatchesAndWeeks(planBatchId);
