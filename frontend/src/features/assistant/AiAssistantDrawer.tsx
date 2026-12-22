@@ -1,9 +1,10 @@
 import { AlertTriangle, Download, Sparkles, Target } from "lucide-react";
 import React, { useEffect, useState } from "react";
+import { useMessages } from "../../components/ConfirmDialog";
 import { Select } from "../../components/Select";
 import { RoleFitBadge, StatusBadge } from "../../components/StatusBadge";
 import { Button, Drawer, SegmentedControl } from "../../components/ui";
-import { ApiError, api, downloadReport, formatIstDateTime } from "../../lib/api";
+import { api, downloadReport, formatIstDateTime } from "../../lib/api";
 import { useAuth } from "../../lib/auth";
 import type { AssistantAnswer, EarlyWarning, Intern, RoleSuitability } from "../../lib/types";
 
@@ -33,6 +34,7 @@ export function AiAssistantDrawer({
   const { user } = useAuth();
   const role = user?.role ?? "mentor";
   const isHeadOrManager = role === "head" || role === "manager";
+  const messages = useMessages();
 
   const [tab, setTab] = useState<"ask" | "suitability" | "warnings">("ask");
   const [interns, setInterns] = useState<Intern[]>([]);
@@ -42,7 +44,6 @@ export function AiAssistantDrawer({
   const [suitability, setSuitability] = useState<RoleSuitability | null>(null);
   const [warnings, setWarnings] = useState<EarlyWarning[]>([]);
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!open) return;
@@ -69,7 +70,6 @@ export function AiAssistantDrawer({
   async function handleAsk(e: React.FormEvent) {
     e.preventDefault();
     if (!question.trim()) return;
-    setError(null);
     setLoading(true);
     try {
       const res = await api.post<AssistantAnswer>("/assistant/ask", {
@@ -77,33 +77,31 @@ export function AiAssistantDrawer({
       });
       setAnswer(res);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "AI assistant request failed.");
+      messages.fromError(err, "AI assistant request failed.");
     } finally {
       setLoading(false);
     }
   }
 
   async function handleCohortReport() {
-    setError(null);
     setLoading(true);
     try {
       const res = await api.post<AssistantAnswer>("/assistant/cohort-report");
       setAnswer(res);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Failed to generate report.");
+      messages.fromError(err, "Failed to generate report.");
     } finally {
       setLoading(false);
     }
   }
 
   async function handleCheckSuitability(internId: number) {
-    setError(null);
     setLoading(true);
     try {
       const res = await api.get<RoleSuitability>(`/assistant/role-suitability/${internId}`);
       setSuitability(res);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Failed to compute role suitability.");
+      messages.fromError(err, "Failed to compute role suitability.");
     } finally {
       setLoading(false);
     }
@@ -129,12 +127,6 @@ export function AiAssistantDrawer({
             ]}
           />
 
-          {error && (
-            <div className="rounded-lg border border-danger-border bg-danger-soft px-3 py-2 text-xs text-danger-ink">
-              {error}
-            </div>
-          )}
-
           {tab === "ask" && (
             <div className="space-y-3">
               <div className="flex flex-wrap gap-1.5">
@@ -152,7 +144,7 @@ export function AiAssistantDrawer({
 
               <form onSubmit={handleAsk} className="space-y-2.5">
                 <textarea
-                  className="field-input min-h-24"
+                  className="field-input min-h-28"
                   value={question}
                   onChange={(e) => setQuestion(e.target.value)}
                   placeholder="Ask about intern performance, SQL/Python/Excel scores, attendance, or role fit..."
@@ -185,14 +177,22 @@ export function AiAssistantDrawer({
                       <Button
                         size="sm"
                         variant="secondary"
-                        onClick={() => downloadReport("InternTrack Report", answer.answer, "pdf")}
+                        onClick={() =>
+                          downloadReport("InternTrack Report", answer.answer, "pdf").catch((err) =>
+                            messages.fromError(err, "Failed to export PDF report.")
+                          )
+                        }
                       >
                         <Download className="h-3.5 w-3.5" /> PDF
                       </Button>
                       <Button
                         size="sm"
                         variant="secondary"
-                        onClick={() => downloadReport("InternTrack Report", answer.answer, "docx")}
+                        onClick={() =>
+                          downloadReport("InternTrack Report", answer.answer, "docx").catch((err) =>
+                            messages.fromError(err, "Failed to export DOCX report.")
+                          )
+                        }
                       >
                         <Download className="h-3.5 w-3.5" /> DOCX
                       </Button>
@@ -230,7 +230,7 @@ export function AiAssistantDrawer({
                 </div>
                 <button
                   type="button"
-                  className="btn-primary-gradient shrink-0"
+                  className="btn-primary-gradient !h-control-lg shrink-0"
                   disabled={!selectedInternId || loading}
                   onClick={() => selectedInternId && handleCheckSuitability(selectedInternId)}
                 >

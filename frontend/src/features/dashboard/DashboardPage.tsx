@@ -1,6 +1,7 @@
 import { Award, CalendarDays, CheckCircle2, Clock, Home, PlayCircle, UserCheck, UserMinus, UserPlus, Users } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
+import { useMessages } from "../../components/ConfirmDialog";
 import { Card, Chip, ErrorState, PageHeader, RankBadge, Skeleton } from "../../components/ui";
 import { api } from "../../lib/api";
 import { isHeadOrManager, useAuth } from "../../lib/auth";
@@ -12,6 +13,7 @@ export function DashboardPage() {
   const { user } = useAuth();
   const { selectedBatchId } = useBatch();
   const location = useLocation();
+  const messages = useMessages();
   const adminAccess = isHeadOrManager(user?.role);
 
   const [data, setData] = useState<DashboardSummary | null>(null);
@@ -25,16 +27,29 @@ export function DashboardPage() {
     try {
       const res = await api.get<DashboardSummary>(`/dashboard/summary${qs}`);
       setData(res);
-    } catch {
+    } catch (err) {
       setData(null);
       setError("Unable to load dashboard summary. Check that the backend API is reachable.");
+      messages.fromError(
+        err,
+        "Unable to load dashboard summary.",
+        "Ensure the backend API server is running and click Retry."
+      );
     } finally {
       setLoading(false);
     }
-  }, [selectedBatchId]);
+  }, [selectedBatchId, messages]);
 
   useEffect(() => {
     loadSummary();
+  }, [loadSummary]);
+
+  useEffect(() => {
+    const onInternUpdated = () => {
+      loadSummary();
+    };
+    window.addEventListener("interntrack:intern-updated", onInternUpdated);
+    return () => window.removeEventListener("interntrack:intern-updated", onInternUpdated);
   }, [loadSummary]);
 
   if (loading && !data) {

@@ -138,11 +138,15 @@ export function translateHttpError(
     };
   }
 
-  if (status === 503 && code === "integration_not_configured") {
+  if (status === 502 || status === 503) {
     return {
       status,
       code,
-      message: rawMessage || "This optional integration is not configured yet.",
+      message:
+        rawMessage ||
+        (status === 503
+          ? "This optional integration is not configured yet."
+          : "External service request failed. Check credentials and try again."),
       hint: rawHint,
       fieldErrors: {},
       requestId,
@@ -172,4 +176,81 @@ export function translateHttpError(
     requestId,
     isNetworkError: false,
   };
+}
+
+export interface EmailDeliverySummaryItem {
+  recipient: string;
+  status: "sent" | "failed";
+  reason?: string | null;
+}
+
+/** Convert raw SMTP/OAuth/Gmail error strings into concise user-readable text without JSON dumps. */
+export function formatEmailErrorReason(raw?: string | null): string {
+  const txt = (raw || "").replace(/\s+/g, " ").trim();
+  if (!txt) return "Email delivery failed.";
+  const lower = txt.toLowerCase();
+  if (lower.includes("invalid_grant") || lower.includes("expired or revoked")) {
+    return "Gmail OAuth token expired or revoked (400 invalid_grant). Refresh GMAIL_REFRESH_TOKEN in .env and retry.";
+  }
+  if (lower.includes("unauthorized_client")) {
+    return "Gmail OAuth client unauthorized (401 unauthorized_client). Verify GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET in .env.";
+  }
+  if (lower.includes("getaddrinfo failed") || lower.includes("connecterror") || lower.includes("nameresolutionerror")) {
+    return "Server cannot reach Gmail API ([Errno 11001] getaddrinfo failed). Check server internet access.";
+  }
+  const stripped = txt.replace(/^[^\s:@]+@[^\s:@]+\.[^\s:]+:\s*/i, "");
+  return stripped.length > 200 ? `${stripped.slice(0, 197)}...` : stripped;
+}
+
+/** Collapse multi-recipient semicolon-separated errors into unique concise lines for summary views. */
+export function summarizeEmailError(raw?: string | null): string {
+  const txt = (raw || "").trim();
+  if (!txt) return "Email delivery failed.";
+  const parts = txt
+    .split(/;\s+(?=[^\s;@]+@)/g)
+    .map((p) => formatEmailErrorReason(p))
+    .filter(Boolean);
+  const unique = Array.from(new Set(parts));
+  if (unique.length === 0) return "Email delivery failed.";
+  return unique.slice(0, 2).join(" ");
+}
+
+/** Map an email schedule's delivery logs/status into structured recipient status items. */
+export function scheduleToDeliveryItems(
+  sched: {
+    status: string;
+    last_error?: string;
+    recipient_emails?: string[];
+    delivery_logs?: {
+      recipient_email: string;
+      status: string;
+      error_detail?: string;
+    }[];
+  } | null
+): EmailDeliverySummaryItem[] {
+  if (!sched) return [];
+  if (sched.delivery_logs && sched.delivery_logs.length > 0) {
+    return sched.delivery_logs.map((log) => ({
+      recipient: log.recipient_email,
+      status: log.status === "sent" ? "sent" : "failed",
+      reason: log.status === "sent" ? null : formatEmailErrorReason(log.error_detail),
+    }));
+  }
+  const recipients = sched.recipient_emails ?? [];
+  if (sched.status === "failed") {
+    const cleanReason = summarizeEmailError(sched.last_error);
+    return (recipients.length > 0 ? recipients : ["Recipients"]).map((email) => ({
+      recipient: email,
+      status: "failed" as const,
+      reason: cleanReason,
+    }));
+  }
+  if (sched.status === "sent") {
+    return recipients.map((email) => ({
+      recipient: email,
+      status: "sent" as const,
+      reason: null,
+    }));
+  }
+  return [];
 }

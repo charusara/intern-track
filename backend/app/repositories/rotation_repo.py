@@ -79,9 +79,41 @@ class RotationRepository:
             select(MentorAssignment, RotationBatch)
             .join(RotationBatch, MentorAssignment.batch_id == RotationBatch.id)
             .where(MentorAssignment.intern_id == intern_id)
-            .order_by(RotationBatch.id.desc(), MentorAssignment.mentor_role.asc())
+            .order_by(RotationBatch.id.desc(), MentorAssignment.id.desc())
         )
         return list(self.db.execute(stmt).all())
+
+    def close_active_assignments_for_slot(
+        self,
+        *,
+        intern_id: int,
+        mentor_role: str,
+        end_date: date,
+        mentor_id: int | None = None,
+    ) -> int:
+        """Close active mentor assignment dates for an intern/slot when changing mentors."""
+        stmt = (
+            select(MentorAssignment, RotationBatch)
+            .join(RotationBatch, MentorAssignment.batch_id == RotationBatch.id)
+            .where(
+                MentorAssignment.intern_id == intern_id,
+                MentorAssignment.mentor_role == mentor_role,
+            )
+            .order_by(RotationBatch.id.desc(), MentorAssignment.id.desc())
+        )
+        if mentor_id is not None:
+            stmt = stmt.where(MentorAssignment.mentor_id == mentor_id)
+
+        rows = list(self.db.execute(stmt).all())
+        updated = 0
+        for assign, batch in rows:
+            eff_start = assign.period_start or batch.period_start
+            eff_end = assign.period_end or batch.period_end
+            if assign.period_end is None or (eff_end is not None and eff_end > end_date):
+                assign.period_start = eff_start
+                assign.period_end = max(eff_start, end_date)
+                updated += 1
+        return updated
 
     def create_batch_with_assignments(
         self,
@@ -119,6 +151,8 @@ class RotationRepository:
                     phase=phase,
                     mentor_role=item.get("mentor_role", "primary"),
                     source=item.get("source", "shuffled"),
+                    period_start=item.get("period_start"),
+                    period_end=item.get("period_end"),
                 )
             )
         if commit:

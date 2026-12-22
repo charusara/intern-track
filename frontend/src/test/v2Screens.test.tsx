@@ -3,10 +3,14 @@ import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ConfirmProvider } from "../components/ConfirmDialog";
 import { InternScoringPanel } from "../components/InternScoringPanel";
+import { Avatar } from "../components/ui";
 import { AttendancePage } from "../features/attendance/AttendancePage";
 import { DashboardPage } from "../features/dashboard/DashboardPage";
 import { InternDetailModal } from "../features/interns/InternDetailModal";
+import { MentorAllocationModal } from "../features/interns/MentorAllocationModal";
+import { UseCasesSection } from "../features/learning/UseCasesSection";
 import { ScoringPage } from "../features/scoring/ScoringPage";
+import { UsersPage } from "../features/users/UsersPage";
 import * as apiModule from "../lib/api";
 
 let mockRole: "head" | "manager" | "mentor" = "manager";
@@ -78,7 +82,9 @@ describe("InternTrack v2 screens", () => {
 
     const { rerender } = render(
       <MemoryRouter>
-        <DashboardPage />
+        <ConfirmProvider>
+          <DashboardPage />
+        </ConfirmProvider>
       </MemoryRouter>
     );
 
@@ -103,7 +109,9 @@ describe("InternTrack v2 screens", () => {
     vi.spyOn(apiModule.api, "get").mockResolvedValue({ ...dashPayload, top_performers: [] } as never);
     rerender(
       <MemoryRouter>
-        <DashboardPage />
+        <ConfirmProvider>
+          <DashboardPage />
+        </ConfirmProvider>
       </MemoryRouter>
     );
     await waitFor(() => {
@@ -296,13 +304,28 @@ describe("InternTrack v2 screens", () => {
     expect(screen.queryByText("Status History")).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: /^Attendance$/i }));
-    expect(await screen.findByText("Total Days Since Joining")).toBeInTheDocument();
-    expect(screen.getAllByText("174 days").length).toBeGreaterThanOrEqual(1);
-    expect(screen.getByText(/120 days of 174 days \(69\.0%\)/)).toBeInTheDocument();
-    expect(screen.getByText("Leave Taken")).toBeInTheDocument();
-    expect(screen.getByText("WFH Days")).toBeInTheDocument();
-    expect(screen.getAllByText("2 days").length).toBeGreaterThanOrEqual(1);
-    expect(screen.getAllByText("3 days").length).toBeGreaterThanOrEqual(1);
+    expect(
+      await screen.findByText("Present 118 / 120 working days (98.3%)")
+    ).toBeInTheDocument();
+    expect(screen.getByText("01/07/26 – 21/12/26")).toBeInTheDocument();
+    expect(screen.getAllByText("Leave").length).toBeGreaterThanOrEqual(2);
+    expect(screen.getAllByText("WFH").length).toBeGreaterThanOrEqual(2);
+    expect(screen.getByText("2 days")).toBeInTheDocument();
+    expect(screen.getByText("3 days")).toBeInTheDocument();
+
+    const rows = screen.getAllByRole("row");
+    expect(rows.length).toBe(3);
+    expect(rows[1]).toHaveTextContent("12/12/26");
+    expect(rows[1]).toHaveTextContent("Leave");
+    expect(rows[1]).toHaveTextContent("Rest");
+    expect(rows[2]).toHaveTextContent("10/12/26");
+    expect(rows[2]).toHaveTextContent("WFH");
+    expect(rows[2]).toHaveTextContent("Remote work");
+
+    expect(screen.queryByText("Total Days Since Joining")).not.toBeInTheDocument();
+    expect(screen.queryByText("Weekends & Holidays")).not.toBeInTheDocument();
+    expect(screen.queryByText("Share of Duration")).not.toBeInTheDocument();
+    expect(screen.queryByText("Description")).not.toBeInTheDocument();
     expect(screen.queryByText(/remaining/i)).not.toBeInTheDocument();
   });
 
@@ -402,5 +425,449 @@ describe("InternTrack v2 screens", () => {
 
     fireEvent.change(screen.getByLabelText("Search scorecard interns"), { target: { value: "NonExistent" } });
     expect(screen.getByText(/No scorecard records match/i)).toBeInTheDocument();
+
+    // Scorecard Weights has section-wise Edit / Cancel / Save staying on Scorecard
+    expect(screen.queryByRole("button", { name: "Save weights" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /^Edit$/i }));
+    expect(screen.getByRole("button", { name: "Save weights" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("button", { name: "Save weights" })).not.toBeInTheDocument();
+    expect(screen.getByText("Weighted Totals & Ranking")).toBeInTheDocument();
+  });
+
+  it("InternDetailModal uses section-wise Edit buttons and stays on active section on Save or Cancel", async () => {
+    mockRole = "head";
+    vi.spyOn(apiModule.api, "get").mockImplementation(async (path: string) => {
+      if (path.startsWith("/people/mentors")) {
+        return [
+          { id: 2, name: "Rohan Verma" },
+          { id: 3, name: "Priya Nair" },
+        ] as never;
+      }
+      if (path.startsWith("/people/interns/10")) {
+        return {
+          intern: {
+            id: 10,
+            intern_code: "INT-2026-010",
+            name: "Aarav Sharma",
+            email: "aarav@example.com",
+            internship_title: "Data & Analytics Intern",
+            status: "active",
+            batch_id: 1,
+            batch_name: "2026 Batch",
+            department_allocation: "Data Engineering",
+            mentor_id: 2,
+            mentor_name: "Rohan Verma",
+            second_mentor_id: 3,
+            second_mentor_name: "Priya Nair",
+            start_date: "2026-07-01",
+            end_date: "2026-12-31",
+            exit_date: null,
+            exit_note: "",
+            notes: "Strong SQL foundation",
+            is_active: true,
+            created_at: "2026-07-01T00:00:00Z",
+          },
+          status_history: [],
+          mentor_history: [
+            {
+              batch_id: 1,
+              cohort_batch_name: "2026 Batch",
+              phase: 1,
+              mentor_id: 2,
+              mentor_name: "Rohan Verma",
+              mentor_role: "primary",
+              source: "shuffled",
+              period_start: "2026-07-01",
+              period_end: "2026-12-31",
+              confirmed_by_name: "Head",
+              confirmed_at: "2026-07-01T09:00:00Z",
+            },
+          ],
+          activities: [],
+          attendance: {
+            total_working_days: 5,
+            days_present: 5,
+            days_absent: 0,
+            half_days: 0,
+            attendance_percentage: 100,
+            joining_date: "2026-07-01",
+            as_of_date: "2026-12-21",
+            total_days_since_joining: 174,
+            working_days_elapsed: 120,
+            non_working_days: 54,
+            present_days_in_duration: 120,
+            leave_days_taken: 0,
+            wfh_days_taken: 0,
+            duration_attendance_percentage: 100,
+            wfh_records: [],
+            records: [],
+          },
+          leave_summary: { total_days: 0, record_count: 0, by_category: {} },
+          leave_records: [],
+          notes_list: [],
+          overall_score_average: null,
+          subtopic_score_average: null,
+        } as never;
+      }
+      return [] as never;
+    });
+
+    render(
+      <MemoryRouter>
+        <ConfirmProvider>
+          <InternDetailModal internId={10} onClose={vi.fn()} onUpdated={vi.fn()} />
+        </ConfirmProvider>
+      </MemoryRouter>
+    );
+
+    // Overview has its own Edit button; no common Edit button in footer
+    const editOverviewBtn = await screen.findByRole("button", { name: "Edit Overview" });
+    expect(screen.getByText("Strong SQL foundation")).toBeInTheDocument();
+    fireEvent.click(editOverviewBtn);
+    expect(screen.getByText("Edit Overview")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.getByRole("button", { name: "Edit Overview" })).toBeInTheDocument();
+
+    // Mentors History has its own Edit button and stays on Mentors History after Cancel
+    fireEvent.click(screen.getByRole("button", { name: /Mentors History/i }));
+    const editMentorsBtn = await screen.findByRole("button", { name: "Edit Mentors" });
+    fireEvent.click(editMentorsBtn);
+    expect(screen.getByText(/First Mentor \(Excel & SQL\)/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.getByRole("button", { name: "Edit Mentors" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Edit Overview" })).not.toBeInTheDocument();
+
+    // Attendance tab is read-only: zero Edit buttons
+    fireEvent.click(screen.getByRole("button", { name: /^Attendance$/i }));
+    expect(await screen.findByText("Present 120 / 120 working days (100%)")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Edit/i })).not.toBeInTheDocument();
+  });
+
+  it("InternDetailModal allows changing mentor inside Mentors History and keeps active tab", async () => {
+    mockRole = "head";
+    const patchSpy = vi.spyOn(apiModule.api, "patch").mockResolvedValue({} as never);
+    let currentMentorId = 2;
+    let currentMentorName = "Rohan Verma";
+
+    vi.spyOn(apiModule.api, "get").mockImplementation(async (path: string) => {
+      if (path.startsWith("/people/mentors")) {
+        return [
+          { id: 2, name: "Rohan Verma" },
+          { id: 3, name: "Priya Nair" },
+          { id: 4, name: "Kiran Das" },
+        ] as never;
+      }
+      if (path.startsWith("/people/interns/10")) {
+        return {
+          intern: {
+            id: 10,
+            intern_code: "INT-2026-010",
+            name: "Aarav Sharma",
+            email: "aarav@example.com",
+            internship_title: "Data & Analytics Intern",
+            status: "active",
+            batch_id: 1,
+            batch_name: "2026 Batch",
+            department_allocation: "Data Engineering",
+            mentor_id: currentMentorId,
+            mentor_name: currentMentorName,
+            second_mentor_id: 3,
+            second_mentor_name: "Priya Nair",
+            start_date: "2026-07-01",
+            end_date: "2026-12-31",
+            exit_date: null,
+            exit_note: "",
+            notes: "",
+            is_active: true,
+            created_at: "2026-07-01T00:00:00Z",
+          },
+          status_history: [],
+          mentor_history: [
+            {
+              batch_id: 2,
+              cohort_batch_name: "2026 Batch",
+              phase: 1,
+              mentor_id: currentMentorId,
+              mentor_name: currentMentorName,
+              mentor_role: "primary",
+              source: currentMentorId === 4 ? "edited" : "shuffled",
+              period_start: currentMentorId === 4 ? "2026-12-22" : "2026-07-01",
+              period_end: "2026-12-31",
+              confirmed_by_name: "Head",
+              confirmed_at: "2026-12-22T09:00:00Z",
+            },
+            ...(currentMentorId === 4
+              ? [
+                  {
+                    batch_id: 1,
+                    cohort_batch_name: "2026 Batch",
+                    phase: 1,
+                    mentor_id: 2,
+                    mentor_name: "Rohan Verma",
+                    mentor_role: "primary",
+                    source: "shuffled",
+                    period_start: "2026-07-01",
+                    period_end: "2026-12-22",
+                    confirmed_by_name: "Head",
+                    confirmed_at: "2026-07-01T09:00:00Z",
+                  },
+                ]
+              : []),
+          ],
+          activities: [],
+          attendance: {
+            total_working_days: 5,
+            days_present: 5,
+            days_absent: 0,
+            half_days: 0,
+            attendance_percentage: 100,
+            joining_date: "2026-07-01",
+            as_of_date: "2026-12-21",
+            total_days_since_joining: 174,
+            working_days_elapsed: 120,
+            non_working_days: 54,
+            present_days_in_duration: 120,
+            leave_days_taken: 0,
+            wfh_days_taken: 0,
+            duration_attendance_percentage: 100,
+            wfh_records: [],
+            records: [],
+          },
+          leave_summary: { total_days: 0, record_count: 0, by_category: {} },
+          leave_records: [],
+          notes_list: [],
+          overall_score_average: null,
+          subtopic_score_average: null,
+        } as never;
+      }
+      return [] as never;
+    });
+
+    const onUpdatedSpy = vi.fn();
+    render(
+      <MemoryRouter>
+        <ConfirmProvider>
+          <InternDetailModal
+            internId={10}
+            initialTab="mentors"
+            onClose={vi.fn()}
+            onUpdated={onUpdatedSpy}
+          />
+        </ConfirmProvider>
+      </MemoryRouter>
+    );
+
+    fireEvent.click(await screen.findByRole("button", { name: "Edit Mentors" }));
+    const firstSelect = screen.getByRole("combobox", { name: "Select First Mentor" });
+    fireEvent.click(firstSelect);
+    fireEvent.mouseDown(await screen.findByRole("option", { name: "Kiran Das" }));
+
+    currentMentorId = 4;
+    currentMentorName = "Kiran Das";
+    fireEvent.click(screen.getByRole("button", { name: /^Save$/i }));
+    const dlg = await screen.findByRole("alertdialog");
+    fireEvent.click(within(dlg).getByRole("button", { name: "Save mentors" }));
+
+    await waitFor(() => {
+      expect(patchSpy).toHaveBeenCalledWith(
+        "/people/interns/10/mentors",
+        expect.objectContaining({ slot: "primary", mentor_id: 4 })
+      );
+      expect(onUpdatedSpy).toHaveBeenCalled();
+    });
+    expect(await screen.findByText(/Current mentor: Kiran Das/)).toBeInTheDocument();
+    expect(screen.getByText("01/07/26 → 22/12/26")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Edit Mentors" })).toBeInTheDocument();
+    expect(within(screen.getByRole("table")).getByText("Current")).toBeInTheDocument();
+    expect(within(screen.getByRole("table")).getAllByText(/^Current/)).toHaveLength(1);
+  });
+
+  it("MentorAllocationModal hides previous mentor columns in Phase 1 and shows warning popup when Phase 2 is infeasible", async () => {
+    mockRole = "head";
+    vi.spyOn(apiModule.api, "get").mockResolvedValue([
+      { id: 2, name: "Rohan Verma", email: "rohan@example.com", role: "mentor", is_active: true },
+      { id: 3, name: "Priya Nair", email: "priya@example.com", role: "mentor", is_active: true },
+    ] as never);
+
+    vi.spyOn(apiModule.api, "post").mockImplementation(async (_path: string, body: unknown) => {
+      const payload = body as { phase: number };
+      if (payload.phase === 1) {
+        return {
+          phase: 1,
+          cohort_batch_id: 1,
+          period_start: "2026-10-05",
+          period_end: "2027-04-05",
+          shuffle_seed: 101,
+          assignments: [
+            {
+              intern_id: 10,
+              intern_name: "Aarav Sharma",
+              intern_code: "INT-001",
+              mentor_id: 2,
+              mentor_name: "Rohan Verma",
+              previous_mentor_id: null,
+              previous_mentor_name: null,
+              no_repeated_mentor: true,
+              source: "shuffled",
+              prior_mentor_ids: [],
+            },
+          ],
+          mentor_loads: [],
+          warnings: [],
+        } as never;
+      }
+      throw new apiModule.ApiError(
+        400,
+        "No eligible mentor left for Aarav Sharma: every active mentor in this batch has already mentored them.",
+        { code: "rotation_infeasible" }
+      );
+    });
+
+    render(
+      <MemoryRouter>
+        <ConfirmProvider>
+          <MentorAllocationModal open onClose={vi.fn()} />
+        </ConfirmProvider>
+      </MemoryRouter>
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /^Shuffle$/i }));
+    expect(await screen.findByText(/Aarav Sharma/)).toBeInTheDocument();
+    expect(screen.queryByText("Previous Mentor")).not.toBeInTheDocument();
+    expect(screen.queryByText("Check")).not.toBeInTheDocument();
+    expect(screen.queryByText("No repeat")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /^Phase 2$/i }));
+    fireEvent.click(screen.getByRole("button", { name: /^Shuffle$/i }));
+    expect(await screen.findByText("Cannot complete Phase 2 shuffle")).toBeInTheDocument();
+    expect(screen.getAllByText(/No eligible mentor left for Aarav Sharma/i).length).toBeGreaterThanOrEqual(1);
+    const dlg = screen.getByRole("alertdialog");
+    fireEvent.click(within(dlg).getByRole("button", { name: "OK" }));
+  });
+
+  it("UseCasesSection shows only the checkbox in Include column without On/Off labels", async () => {
+    vi.spyOn(apiModule.api, "get").mockImplementation(async (path: string) => {
+      if (path.startsWith("/learning-plan/use-cases")) {
+        return {
+          eligible_interns_count: 5,
+          use_cases: [
+            {
+              id: 1,
+              batch_id: 1,
+              technology: "Excel",
+              code: "EX-01",
+              seq: 1,
+              title: "Sales Pivot Dashboard",
+              problem_statement: "",
+              requirements: "Pivot tables",
+              template_markdown: "",
+              is_active: true,
+              created_at: "2026-10-05T00:00:00Z",
+            },
+          ],
+          assignments: [],
+        } as never;
+      }
+      return [] as never;
+    });
+
+    render(
+      <MemoryRouter>
+        <ConfirmProvider>
+          <UseCasesSection
+            batches={[
+              {
+                id: 1,
+                name: "2026 Batch",
+                programme_year: 2026,
+                start_date: "2026-10-05",
+                end_date: "2027-04-05",
+                is_active: true,
+                is_current: true,
+                created_at: "2026-10-01T00:00:00Z",
+              },
+            ]}
+            initialBatchId="1"
+            onError={vi.fn()}
+            onNotice={vi.fn()}
+          />
+        </ConfirmProvider>
+      </MemoryRouter>
+    );
+
+    const checkbox = await screen.findByRole("checkbox", { name: "Include Sales Pivot Dashboard" });
+    expect(checkbox).toBeChecked();
+    expect(screen.queryByText(/^On$/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/^Off$/)).not.toBeInTheDocument();
+  });
+
+  it("Avatar renders two initials from name or first two letters of email when name is absent", () => {
+    const { rerender } = render(<Avatar name="Priya Menon" email="mentor@example.com" />);
+    expect(screen.getByText("PM")).toBeInTheDocument();
+
+    rerender(<Avatar name="Priya" email="priya@example.com" />);
+    expect(screen.getByText("PR")).toBeInTheDocument();
+
+    rerender(<Avatar name="" email="ankita.verma@example.com" />);
+    expect(screen.getByText("AN")).toBeInTheDocument();
+  });
+
+  it("UsersPage removes the Batch column and does not show batch year under roles", async () => {
+    mockRole = "head";
+    vi.spyOn(apiModule.api, "get").mockImplementation(async (path: string) => {
+      if (path.startsWith("/people/users")) {
+        return [
+          {
+            id: 1,
+            email: "mentor@example.com",
+            name: "Rohan Verma",
+            role: "mentor",
+            is_active: true,
+            batch_ids: [1],
+            created_at: "2026-10-01T00:00:00Z",
+          },
+        ] as never;
+      }
+      if (path.startsWith("/people/interns")) {
+        return [
+          {
+            id: 10,
+            intern_code: "INT-001",
+            name: "Aarav Sharma",
+            email: "aarav@example.com",
+            internship_title: "Data & Analytics Intern",
+            status: "active",
+            batch_id: 1,
+            batch_name: "2026 Batch",
+            department_allocation: null,
+            mentor_id: 1,
+            mentor_name: "Rohan Verma",
+            second_mentor_id: null,
+            second_mentor_name: null,
+            start_date: "2026-10-05",
+            end_date: "2027-04-05",
+            notes: "",
+            is_active: true,
+            created_at: "2026-10-05T00:00:00Z",
+          },
+        ] as never;
+      }
+      return [] as never;
+    });
+
+    render(
+      <MemoryRouter>
+        <ConfirmProvider>
+          <UsersPage />
+        </ConfirmProvider>
+      </MemoryRouter>
+    );
+
+    expect(await screen.findByText("Aarav Sharma")).toBeInTheDocument();
+    expect(screen.getByText("Rohan Verma")).toBeInTheDocument();
+    expect(screen.queryByRole("columnheader", { name: /Batch/i })).not.toBeInTheDocument();
+    expect(screen.queryByText("2026")).not.toBeInTheDocument();
+    expect(screen.queryByText("2026 Batch")).not.toBeInTheDocument();
   });
 });

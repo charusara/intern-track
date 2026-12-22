@@ -63,6 +63,8 @@ class MentorAssignment(Base):
     phase: Mapped[int] = mapped_column(Integer, nullable=False)
     mentor_role: Mapped[str] = mapped_column(String(16), nullable=False, default="primary")
     source: Mapped[str] = mapped_column(String(32), nullable=False, default="shuffled")
+    period_start: Mapped[date] = mapped_column(Date, nullable=True)
+    period_end: Mapped[date] = mapped_column(Date, nullable=True)
 
     batch: Mapped[RotationBatch] = relationship(back_populates="assignments")
     intern = relationship("Intern", back_populates="mentor_assignments")

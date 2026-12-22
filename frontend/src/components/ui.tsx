@@ -209,19 +209,29 @@ export function RankBadge({ rank }: { rank: number }) {
   );
 }
 
+export function getAvatarInitials(name?: string | null, email?: string | null): string {
+  const cleanedName = (name ?? "").trim();
+  if (cleanedName) {
+    const parts = cleanedName.split(/\s+/).filter(Boolean);
+    if (parts.length >= 2) {
+      return `${parts[0][0] ?? ""}${parts[parts.length - 1][0] ?? ""}`.toUpperCase();
+    }
+    return parts[0].slice(0, 2).toUpperCase();
+  }
+  const emailChars = (email ?? "").trim().replace(/[^a-zA-Z0-9]/g, "");
+  return emailChars.slice(0, 2).toUpperCase() || "??";
+}
+
 export function Avatar({
   name,
+  email,
   size = "md",
 }: {
-  name: string;
+  name?: string | null;
+  email?: string | null;
   size?: "sm" | "md" | "lg";
 }) {
-  const initials = name
-    .trim()
-    .split(/\s+/)
-    .slice(0, 2)
-    .map((p) => p[0]?.toUpperCase() || "")
-    .join("");
+  const initials = getAvatarInitials(name, email);
   const dims =
     size === "lg" ? "h-avatar-lg w-avatar-lg text-sm" : "h-avatar-sm w-avatar-sm text-xs";
   return (
@@ -229,7 +239,7 @@ export function Avatar({
       aria-hidden="true"
       className={`inline-flex shrink-0 items-center justify-center rounded-full bg-sapphire font-semibold text-white ${dims}`}
     >
-      {initials || "?"}
+      {initials}
     </span>
   );
 }

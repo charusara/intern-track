@@ -1481,6 +1481,8 @@ def send_test_weekly_email(
     week_number: int | None,
     actor: User,
     gmail_adapter: GmailAdapter,
+    recipient_email: str | None = None,
+    preview_recipient_name: str | None = None,
     subject: str | None = None,
     body: str | None = None,
     batch_id: int | None = None,
@@ -1490,7 +1492,19 @@ def send_test_weekly_email(
     sheet_columns: list[str] | None = None,
     sheet_rows: list[dict[str, str]] | None = None,
 ) -> dict:
-    """Send an immediate test copy of a weekly or custom sheet email to the signed-in user."""
+    """Send an immediate test copy of a weekly or custom sheet email to the chosen test inbox."""
+    target_email = (recipient_email if recipient_email is not None else actor.email or "").strip().lower()
+    if not target_email or not is_valid_email(target_email):
+        raise ValueError(
+            "Enter a valid email address to receive the test email (for example, you@gmail.com)."
+        )
+    # Prevent silent bounces when using Dev Quick Sign-In (@example.com) with the real Gmail adapter.
+    if target_email.endswith("@example.com") and type(gmail_adapter) is GmailAdapter:
+        raise ValueError(
+            f"Cannot send a real test email to synthetic address '{target_email}'. "
+            "Enter a real inbox address in the Send Test prompt."
+        )
+
     eff_source = attachment_source or ("weekly_cumulative" if week_number is not None else "workbook")
     if week_number is not None and not (subject and body):
         preview = preview_weekly_email(
@@ -1506,22 +1520,29 @@ def send_test_weekly_email(
         eff_subject = (subject or "InternTrack Update").strip()
         eff_body = body or ""
 
+    name_map = _lookup_recipient_names(db)
+    chosen_name = (
+        (preview_recipient_name or "").strip()
+        or name_map.get(target_email)
+        or actor.name
+        or "Intern Head"
+    )
     ctx_lookup = build_context_lookup_from_rows(sheet_columns or [], sheet_rows or [])
     row_data = (
-        ctx_lookup.get(actor.email.strip().lower())
+        ctx_lookup.get(target_email)
         or preview_row_data
         or (sheet_rows[0] if sheet_rows else {})
     )
     resolved_subject = render_template_with_context(
         eff_subject,
-        recipient_name=actor.name or "Intern Head",
-        recipient_email=actor.email,
+        recipient_name=chosen_name,
+        recipient_email=target_email,
         row_data=row_data,
     )
     personalized_text = render_template_with_context(
         eff_body,
-        recipient_name=actor.name or "Intern Head",
-        recipient_email=actor.email,
+        recipient_name=chosen_name,
+        recipient_email=target_email,
         row_data=row_data,
     )
     body_html = _render_clean_email_html(personalized_text)
@@ -1541,9 +1562,10 @@ def send_test_weekly_email(
             att_size = wb.file_size
             attachments.append((att_name, bytes(wb.file_bytes), WORKBOOK_MIME_TYPE))
 
+    test_subject = f"[TEST] {resolved_subject}"
     res = gmail_adapter.send_email(
-        to_emails=[actor.email],
-        subject=f"[TEST] {resolved_subject}",
+        to_emails=[target_email],
+        subject=test_subject,
         body_text=personalized_text,
         body_html=body_html,
         use_bcc=False,
@@ -1553,7 +1575,8 @@ def send_test_weekly_email(
     if not msg_id:
         raise RuntimeError("Email provider did not confirm send with a message_id.")
     return {
-        "sent_to": actor.email,
+        "sent_to": target_email,
+        "subject": test_subject,
         "message_id": msg_id,
         "attachment_filename": att_name,
         "attachment_size": att_size,

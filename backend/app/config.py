@@ -50,7 +50,7 @@ class Settings(BaseSettings):
 
     # Gemini AI API
     gemini_api_key: str = ""
-    gemini_model: str = "gemini-2.5-flash"
+    gemini_model: str = "gemini-3.1-flash-lite"
 
     # Scheduled jobs
     job_token: str = ""

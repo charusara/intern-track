@@ -1,8 +1,9 @@
 import { Bell, Check, History, X } from "lucide-react";
 import { useEffect, useState } from "react";
+import { useMessages } from "../../components/ConfirmDialog";
 import { StatusBadge } from "../../components/StatusBadge";
 import { SegmentedControl } from "../../components/ui";
-import { ApiError, api, formatIstDateTime } from "../../lib/api";
+import { api, formatIstDateTime } from "../../lib/api";
 import { useAuth } from "../../lib/auth";
 import type { AppNotification, AuditLog } from "../../lib/types";
 
@@ -17,16 +18,15 @@ export function NotificationPopover({
 }) {
   const { user } = useAuth();
   const isHeadOrManager = user?.role === "head" || user?.role === "manager";
+  const messages = useMessages();
 
   const [tab, setTab] = useState<"notifications" | "audit">("notifications");
   const [notifications, setNotifications] = useState<AppNotification[]>([]);
   const [auditLogs, setAuditLogs] = useState<AuditLog[]>([]);
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
 
   async function loadData() {
     setLoading(true);
-    setError(null);
     try {
       const notifs = await api.get<AppNotification[]>("/dashboard/notifications");
       setNotifications(notifs);
@@ -36,7 +36,7 @@ export function NotificationPopover({
         setAuditLogs(logs);
       }
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Failed to load notifications.");
+      messages.fromError(err, "Failed to load notifications.");
     } finally {
       setLoading(false);
     }
@@ -67,8 +67,12 @@ export function NotificationPopover({
               type="button"
               className="btn-secondary !h-control-sm !px-2.5"
               onClick={async () => {
-                await api.post("/dashboard/notifications/read-all");
-                await loadData();
+                try {
+                  await api.post("/dashboard/notifications/read-all");
+                  await loadData();
+                } catch (err) {
+                  messages.fromError(err, "Failed to mark notifications as read.");
+                }
               }}
             >
               <Check className="h-3.5 w-3.5" />
@@ -102,11 +106,6 @@ export function NotificationPopover({
         </div>
       )}
 
-      {error && (
-        <div className="mb-3 rounded-lg border border-danger-border bg-danger-soft px-3 py-2 text-xs text-danger-ink">
-          {error}
-        </div>
-      )}
       {loading && <p className="text-xs text-ink-muted">Loading...</p>}
 
       {!loading && tab === "notifications" && (

@@ -1,15 +1,21 @@
-import { FileSpreadsheet, Plus, UserCheck, UserX } from "lucide-react";
+import { ExternalLink, FileSpreadsheet, Plus, UserCheck, UserX } from "lucide-react";
 import { useEffect, useState } from "react";
-import { useConfirm } from "../../components/ConfirmDialog";
+import { Link, useLocation } from "react-router-dom";
+import { useConfirm, useMessages } from "../../components/ConfirmDialog";
 import { DataTable } from "../../components/DataTable";
 import { FormField } from "../../components/FormField";
 import { Modal } from "../../components/Modal";
-import { StatusBadge, formatRoleLabel } from "../../components/StatusBadge";
+import {
+  type BadgeVariant,
+  StatusBadge,
+  formatInternStatusLabel,
+  formatRoleLabel,
+  internStatusVariant,
+} from "../../components/StatusBadge";
 import { Select } from "../../components/Select";
 import { Button, PageHeader } from "../../components/ui";
 import { ApiError, api } from "../../lib/api";
-import { useBatch } from "../../lib/batch";
-import type { User, UserRole } from "../../lib/types";
+import type { Intern, User, UserRole } from "../../lib/types";
 import { AddPersonModal } from "../people/AddPersonModal";
 import { PastePeopleModal } from "../people/PastePeopleModal";
 
@@ -19,13 +25,30 @@ const ROLE_OPTIONS: { value: UserRole; label: string }[] = [
   { value: "mentor", label: "Mentor" },
 ];
 
-export function UsersPage() {
-  const { batches } = useBatch();
-  const confirm = useConfirm();
+interface DirectoryPersonRow {
+  rowKey: string;
+  kind: "staff" | "intern";
+  id: number;
+  name: string;
+  email: string;
+  role: string;
+  isActive: boolean;
+  statusLabel: string;
+  statusFilterValue: "active" | "inactive";
+  statusVariant: BadgeVariant;
+  deactivationNote?: string | null;
+  staffUser?: User;
+}
 
-  const [users, setUsers] = useState<User[]>([]);
+export function UsersPage() {
+  const confirm = useConfirm();
+  const messages = useMessages();
+  const location = useLocation();
+
+  const [peopleRows, setPeopleRows] = useState<DirectoryPersonRow[]>([]);
+  const [staffUsers, setStaffUsers] = useState<User[]>([]);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [addOpen, setAddOpen] = useState(false);
   const [pasteOpen, setPasteOpen] = useState(false);
   const [deactivateTarget, setDeactivateTarget] = useState<User | null>(null);
@@ -38,12 +61,68 @@ export function UsersPage() {
 
   async function loadUsers() {
     setLoading(true);
-    setError(null);
+    setLoadError(null);
     try {
-      const list = await api.get<User[]>("/people/users?include_inactive=true");
-      setUsers(list);
+      const [userList, internList] = await Promise.all([
+        api.get<User[]>("/people/users?include_inactive=true"),
+        api
+          .get<Intern[]>("/people/interns?include_inactive=true&include_exited=true")
+          .catch(() => [] as Intern[]),
+      ]);
+
+      const internByEmail = new Map(
+        internList.map((i) => [i.email.trim().toLowerCase(), i])
+      );
+
+      const seenEmails = new Set<string>();
+      const rows: DirectoryPersonRow[] = [];
+
+      for (const u of userList) {
+        const em = u.email.trim().toLowerCase();
+        seenEmails.add(em);
+        const matchedIntern = internByEmail.get(em);
+        const roleStr = String(u.role);
+        rows.push({
+          rowKey: `user-${u.id}`,
+          kind: roleStr === "intern" && matchedIntern ? "intern" : "staff",
+          id: roleStr === "intern" && matchedIntern ? matchedIntern.id : u.id,
+          name: u.name,
+          email: u.email,
+          role: roleStr,
+          isActive: u.is_active,
+          statusLabel: u.is_active ? "Active" : "Inactive",
+          statusFilterValue: u.is_active ? "active" : "inactive",
+          statusVariant: u.is_active ? "active" : "danger",
+          deactivationNote: u.deactivation_note,
+          staffUser: roleStr === "intern" ? undefined : u,
+        });
+      }
+
+      for (const intern of internList) {
+        const em = intern.email.trim().toLowerCase();
+        if (seenEmails.has(em)) continue;
+        seenEmails.add(em);
+        const activeIntern = intern.status === "active" || intern.status === "selected";
+        rows.push({
+          rowKey: `intern-${intern.id}`,
+          kind: "intern",
+          id: intern.id,
+          name: intern.name,
+          email: intern.email,
+          role: "intern",
+          isActive: activeIntern,
+          statusLabel: formatInternStatusLabel(intern.status),
+          statusFilterValue: activeIntern ? "active" : "inactive",
+          statusVariant: internStatusVariant(intern.status),
+          deactivationNote: intern.exit_note || null,
+        });
+      }
+
+      setStaffUsers(userList);
+      setPeopleRows(rows);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Failed to load users.");
+      setLoadError(err instanceof ApiError ? err.message : "Failed to load users.");
+      messages.fromError(err, "Failed to load users.");
     } finally {
       setLoading(false);
     }
@@ -53,7 +132,13 @@ export function UsersPage() {
     loadUsers();
   }, []);
 
-  const batchNameById = Object.fromEntries(batches.map((b) => [b.id, b.name]));
+  useEffect(() => {
+    const onInternUpdated = () => {
+      loadUsers();
+    };
+    window.addEventListener("interntrack:intern-updated", onInternUpdated);
+    return () => window.removeEventListener("interntrack:intern-updated", onInternUpdated);
+  }, []);
 
   async function handleRoleChange(u: User, newRole: string) {
     if (newRole === u.role) return;
@@ -134,23 +219,23 @@ export function UsersPage() {
         }
       />
 
-      {error && (
+      {loadError && peopleRows.length === 0 && (
         <div
           role="alert"
           className="rounded-xl border border-danger-border bg-danger-soft px-4 py-2.5 text-xs text-danger-ink"
         >
-          {error}
+          {loadError}
         </div>
       )}
 
       <div className="surface-card">
-        <DataTable
-          rows={users}
-          rowKey={(u) => u.id}
+        <DataTable<DirectoryPersonRow>
+          rows={peopleRows}
+          rowKey={(r) => r.rowKey}
           loading={loading}
           searchable
           searchPlaceholder="Search by name or email..."
-          getSearchText={(u) => `${u.name} ${u.email} ${u.role}`}
+          getSearchText={(r) => `${r.name} ${r.email} ${r.role}`}
           clientPagination
           pageSize={15}
           urlPrefix="users"
@@ -158,20 +243,20 @@ export function UsersPage() {
             {
               key: "name",
               header: "Full Name",
-              sortValue: (u) => u.name,
-              render: (u) => (
-                <strong className="block max-w-44 truncate text-ink" title={u.name}>
-                  {u.name}
+              sortValue: (r) => r.name,
+              render: (r) => (
+                <strong className="block max-w-44 truncate text-ink" title={r.name}>
+                  {r.name}
                 </strong>
               ),
             },
             {
               key: "email",
               header: "Email",
-              sortValue: (u) => u.email,
-              render: (u) => (
-                <span className="block max-w-56 truncate text-ink-muted" title={u.email}>
-                  {u.email}
+              sortValue: (r) => r.email,
+              render: (r) => (
+                <span className="block max-w-56 truncate text-ink-muted" title={r.email}>
+                  {r.email}
                 </span>
               ),
             },
@@ -181,18 +266,21 @@ export function UsersPage() {
               align: "left",
               headerClassName: "w-status-col",
               cellClassName: "w-status-col whitespace-nowrap",
-              sortValue: (u) => u.role,
-              filterOptions: ROLE_OPTIONS,
-              filterMatch: (u, val) => u.role === val,
-              render: (u) => (
+              sortValue: (r) => r.role,
+              filterOptions: [
+                ...ROLE_OPTIONS,
+                { value: "intern", label: "Intern" },
+              ],
+              filterMatch: (r, val) => r.role === val,
+              render: (r) => (
                 <StatusBadge
-                  label={formatRoleLabel(u.role)}
+                  label={formatRoleLabel(r.role)}
                   variant={
-                    u.role === "head"
+                    r.role === "head"
                       ? "active"
-                      : u.role === "manager"
+                      : r.role === "manager"
                       ? "info"
-                      : u.role === "mentor"
+                      : r.role === "mentor"
                       ? "cyan"
                       : "neutral"
                   }
@@ -200,53 +288,23 @@ export function UsersPage() {
               ),
             },
             {
-              key: "batches",
-              header: "Batches",
-              align: "left",
-              headerClassName: "w-40",
-              cellClassName: "w-40 whitespace-nowrap",
-              sortValue: (u) =>
-                u.role === "mentor" && (u.batch_ids?.length ?? 0) > 0
-                  ? u.batch_ids?.map((id) => batchNameById[id] || `Batch ${id}`).join(", ") || ""
-                  : "",
-              render: (u) => {
-                if (u.role !== "mentor" || (u.batch_ids?.length ?? 0) === 0) {
-                  return <span className="text-xs text-ink-muted">—</span>;
-                }
-                const batchText = u.batch_ids
-                  ?.map((id) => batchNameById[id] || `Batch ${id}`)
-                  .join(", ");
-                return (
-                  <span
-                    className="block max-w-36 truncate text-xs text-ink-muted"
-                    title={batchText}
-                  >
-                    {batchText}
-                  </span>
-                );
-              },
-            },
-            {
               key: "status",
               header: "Status",
               align: "left",
               headerClassName: "w-status-col",
               cellClassName: "w-status-col whitespace-nowrap",
-              sortValue: (u) => (u.is_active ? "active" : "inactive"),
+              sortValue: (r) => r.statusFilterValue,
               filterOptions: [
                 { value: "active", label: "Active" },
                 { value: "inactive", label: "Inactive" },
               ],
-              filterMatch: (u, val) => (u.is_active ? "active" : "inactive") === val,
-              render: (u) => (
+              filterMatch: (r, val) => r.statusFilterValue === val,
+              render: (r) => (
                 <span
                   className="inline-flex items-center"
-                  title={!u.is_active && u.deactivation_note ? u.deactivation_note : undefined}
+                  title={!r.isActive && r.deactivationNote ? r.deactivationNote : undefined}
                 >
-                  <StatusBadge
-                    label={u.is_active ? "Active" : "Inactive"}
-                    variant={u.is_active ? "active" : "danger"}
-                  />
+                  <StatusBadge label={r.statusLabel} variant={r.statusVariant} />
                 </span>
               ),
             },
@@ -256,39 +314,53 @@ export function UsersPage() {
               align: "right",
               headerClassName: "w-64",
               cellClassName: "w-64 whitespace-nowrap",
-              render: (u) => (
-                <div className="flex items-center justify-end gap-2">
-                  <div className="w-32 text-left">
-                    <Select
-                      ariaLabel={`Change role for ${u.name}`}
-                      compact
-                      value={u.role}
-                      onChange={(val) => handleRoleChange(u, val)}
-                      options={ROLE_OPTIONS}
-                    />
+              render: (r) =>
+                r.staffUser ? (
+                  <div className="flex items-center justify-end gap-2">
+                    <div className="w-32 text-left">
+                      <Select
+                        ariaLabel={`Change role for ${r.staffUser.name}`}
+                        compact
+                        value={r.staffUser.role}
+                        onChange={(val) => handleRoleChange(r.staffUser!, val)}
+                        options={ROLE_OPTIONS}
+                      />
+                    </div>
+                    <button
+                      type="button"
+                      title={r.staffUser.is_active ? "Deactivate" : "Reactivate"}
+                      className={
+                        r.staffUser.is_active
+                          ? "btn-danger !h-control-sm !px-3"
+                          : "btn-soft !h-control-sm !px-3"
+                      }
+                      onClick={() => handleToggleActive(r.staffUser!)}
+                    >
+                      {r.staffUser.is_active ? (
+                        <>
+                          <UserX className="h-3.5 w-3.5" />
+                          Deactivate
+                        </>
+                      ) : (
+                        <>
+                          <UserCheck className="h-3.5 w-3.5" />
+                          Reactivate
+                        </>
+                      )}
+                    </button>
                   </div>
-                  <button
-                    type="button"
-                    title={u.is_active ? "Deactivate" : "Reactivate"}
-                    className={
-                      u.is_active ? "btn-danger !h-control-sm !px-3" : "btn-soft !h-control-sm !px-3"
-                    }
-                    onClick={() => handleToggleActive(u)}
-                  >
-                    {u.is_active ? (
-                      <>
-                        <UserX className="h-3.5 w-3.5" />
-                        Deactivate
-                      </>
-                    ) : (
-                      <>
-                        <UserCheck className="h-3.5 w-3.5" />
-                        Reactivate
-                      </>
-                    )}
-                  </button>
-                </div>
-              ),
+                ) : (
+                  <div className="flex items-center justify-end">
+                    <Link
+                      to={`/interns/${r.id}`}
+                      state={{ backgroundLocation: location }}
+                      className="btn-soft !h-control-sm !px-3"
+                    >
+                      <ExternalLink className="h-3.5 w-3.5" />
+                      Open profile
+                    </Link>
+                  </div>
+                ),
             },
           ]}
         />
@@ -315,7 +387,7 @@ export function UsersPage() {
           <>
             <button
               type="button"
-              className="btn-secondary px-3 py-1.5 text-xs"
+              className="btn-secondary"
               onClick={() => setDeactivateTarget(null)}
             >
               Cancel
@@ -327,11 +399,10 @@ export function UsersPage() {
                 !deactivateNote.trim() ||
                 assignedToReplace.some((a) => !repMap[`${a.intern_id}:${a.slot}`])
               }
-              className="inline-flex items-center justify-center rounded-lg bg-danger px-3.5 py-1.5 text-xs font-semibold text-white transition hover:bg-danger-ink disabled:cursor-not-allowed disabled:opacity-50"
+              className="inline-flex h-control-md items-center justify-center rounded-lg bg-danger px-3.5 text-xs font-semibold text-white transition hover:bg-danger-ink disabled:cursor-not-allowed disabled:opacity-50"
               onClick={async () => {
                 if (!deactivateTarget) return;
                 setDeactivating(true);
-                setError(null);
                 try {
                   await api.patch(`/people/users/${deactivateTarget.id}`, {
                     is_active: false,
@@ -342,10 +413,12 @@ export function UsersPage() {
                       replacement_mentor_id: Number(repMap[`${a.intern_id}:${a.slot}`]),
                     })),
                   });
+                  const name = deactivateTarget.name;
                   setDeactivateTarget(null);
+                  messages.success(`Replaced mentor and deactivated ${name}.`);
                   await loadUsers();
                 } catch (err) {
-                  setError(err instanceof ApiError ? err.message : "Failed to deactivate mentor.");
+                  messages.fromError(err, "Failed to deactivate mentor.");
                 } finally {
                   setDeactivating(false);
                 }
@@ -374,7 +447,7 @@ export function UsersPage() {
                 }}
                 options={[
                   { value: "", label: "Choose a mentor for all..." },
-                  ...users
+                  ...staffUsers
                     .filter((m) => m.role === "mentor" && m.is_active && m.id !== deactivateTarget.id)
                     .map((m) => ({ value: String(m.id), label: m.name })),
                 ]}
@@ -400,7 +473,7 @@ export function UsersPage() {
                         onChange={(val) => setRepMap((prev) => ({ ...prev, [key]: val }))}
                         options={[
                           { value: "", label: "Select mentor..." },
-                          ...users
+                          ...staffUsers
                             .filter(
                               (m) =>
                                 m.role === "mentor" &&

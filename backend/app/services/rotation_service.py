@@ -91,21 +91,29 @@ def preview_rotation(
     intern_by_id = {i.id: i for i in interns}
     mentor_by_id = {m.id: m for m in mentors}
 
-    # For phases > 1, avoid repeating any prior-phase mentor AND the intern's current primary
-    # mentor so Second Mentor never collides with First Mentor; fall back to excluding current
-    # primary mentor alone only if all active mentors were previously visited.
+    # Phase 1 hides previous-mentor constraints; Phase 2+ strictly forbids repeating
+    # any mentor the intern has previously had (from history or current primary/secondary).
     if phase > 1:
-        effective_exclusions: dict[int, set[int]] = {
-            i.id: set(prior_map.get(i.id, set())) | ({i.mentor_id} if i.mentor_id is not None else set())
-            for i in interns
-        }
-        current_only_exclusions: dict[int, set[int]] = {
-            i.id: ({i.mentor_id} if i.mentor_id is not None else set())
-            for i in interns
-        }
+        prior_map = RotationRepository(db).get_prior_mentor_map(exclude_phase=None)
+        effective_exclusions: dict[int, set[int]] = {}
+        for i in interns:
+            excl = set(prior_map.get(i.id, set()))
+            if i.mentor_id is not None:
+                excl.add(i.mentor_id)
+            if i.second_mentor_id is not None:
+                excl.add(i.second_mentor_id)
+            effective_exclusions[i.id] = excl
     else:
-        effective_exclusions = prior_map
-        current_only_exclusions = {}
+        prior_map = {}
+        effective_exclusions = {}
+
+    mentor_id_set = {m.id for m in mentors}
+    if phase > 1:
+        for i in interns:
+            if mentor_id_set and not (mentor_id_set - effective_exclusions.get(i.id, set())):
+                raise RotationInfeasibleError(
+                    f"No eligible mentor left for {i.name}: every active mentor in this batch has already mentored them."
+                )
 
     seed = shuffle_seed if shuffle_seed is not None else random.SystemRandom().randint(1, 2_147_483_647)
     try:
@@ -115,22 +123,26 @@ def preview_rotation(
             excluded_mentor_by_intern=effective_exclusions,
             rng=random.Random(seed),
         )
-    except RotationInfeasibleError:
-        if phase > 1 and current_only_exclusions:
-            pairs = compute_balanced_rotation(
-                intern_ids=[i.id for i in interns],
-                mentor_ids=[m.id for m in mentors],
-                excluded_mentor_by_intern=current_only_exclusions,
-                rng=random.Random(seed),
-            )
-        else:
-            raise
+    except RotationInfeasibleError as exc:
+        if phase > 1:
+            raise RotationInfeasibleError(
+                f"Cannot generate Phase {phase} shuffle without repeating a mentor an intern has had before. Add or assign another active mentor to this batch."
+            ) from exc
+        raise
 
     loads = Counter(mid for _, mid in pairs)
     preview_items = []
     for iid, mid in pairs:
-        prior_ids = sorted(prior_map.get(iid, set()))
-        prev_mid = intern_by_id[iid].mentor_id or (prior_ids[-1] if prior_ids else None)
+        if phase == 1:
+            prior_ids = []
+            prev_mid = None
+            prev_name = None
+            no_repeat = True
+        else:
+            prior_ids = sorted(effective_exclusions.get(iid, set()))
+            prev_mid = intern_by_id[iid].mentor_id or (prior_ids[-1] if prior_ids else None)
+            prev_name = all_users.get(prev_mid) if prev_mid else None
+            no_repeat = mid not in effective_exclusions.get(iid, set())
         preview_items.append(
             {
                 "intern_id": iid,
@@ -139,8 +151,8 @@ def preview_rotation(
                 "mentor_id": mid,
                 "mentor_name": mentor_by_id[mid].name,
                 "previous_mentor_id": prev_mid,
-                "previous_mentor_name": all_users.get(prev_mid) if prev_mid else None,
-                "no_repeated_mentor": (mid not in prior_map.get(iid, set())) and (mid != intern_by_id[iid].mentor_id or phase == 1),
+                "previous_mentor_name": prev_name,
+                "no_repeated_mentor": no_repeat,
                 "source": "shuffled",
                 "prior_mentor_ids": prior_ids,
             }
@@ -187,11 +199,27 @@ def approve_rotation(
     intern_repo = InternRepository(db)
     interns = intern_repo.list_active_in_period(p_start, p_end, batch_id=cohort_batch_id)
     mentors = UserRepository(db).list_active_mentors()
-    prior_map = RotationRepository(db).get_prior_mentor_map(exclude_phase=phase)
+    prior_map = (
+        RotationRepository(db).get_prior_mentor_map(exclude_phase=None) if phase > 1 else {}
+    )
+    intern_by_id = {i.id: i for i in interns}
+    pairs = [(a["intern_id"], a["mentor_id"]) for a in assignments]
+    if phase > 1:
+        for iid, mid in pairs:
+            intern_obj = intern_by_id.get(iid)
+            excluded = set(prior_map.get(iid, set()))
+            if intern_obj is not None:
+                if intern_obj.mentor_id is not None:
+                    excluded.add(intern_obj.mentor_id)
+                if intern_obj.second_mentor_id is not None:
+                    excluded.add(intern_obj.second_mentor_id)
+            if mid in excluded:
+                raise RotationInfeasibleError(
+                    f"Cannot assign Mentor #{mid} to {intern_obj.name if intern_obj else f'Intern #{iid}'} in Phase {phase}: they have already had this mentor before."
+                )
 
     active_intern_ids = {i.id for i in interns}
     active_mentor_ids = {m.id for m in mentors}
-    pairs = [(a["intern_id"], a["mentor_id"]) for a in assignments]
 
     warnings = validate_and_warn_assignments(
         pairs,
@@ -295,29 +323,65 @@ def update_intern_mentor_slot(
     else:
         intern.second_mentor_id = mentor_id
 
-    if record_history and mentor_id is not None and old_mentor_id != mentor_id:
-        batch_start = today_in_tz(settings.app_timezone)
-        if intern.batch_id:
-            cb = intern_repo.get_batch_by_id(intern.batch_id)
-            if cb:
-                batch_start = cb.start_date
-        RotationRepository(db).create_batch_with_assignments(
-            phase=1 if slot == "primary" else 2,
-            cohort_batch_id=intern.batch_id,
-            period_start=batch_start,
-            period_end=intern.end_date or (batch_start + timedelta(days=90)),
-            created_by=actor.id if actor else mentor_id,
-            confirmed_by=actor.id if actor else mentor_id,
-            assignments=[
-                {
-                    "intern_id": intern.id,
-                    "mentor_id": mentor_id,
-                    "mentor_role": slot,
-                    "source": "edited",
-                }
-            ],
-            commit=False,
+    if record_history and old_mentor_id != mentor_id:
+        change_date = today_in_tz(settings.app_timezone)
+        cb = intern_repo.get_batch_by_id(intern.batch_id) if intern.batch_id else None
+        initial_start = cb.start_date if cb else intern.start_date
+        default_end = intern.end_date or (
+            cb.end_date if cb and cb.end_date else change_date + timedelta(days=90)
         )
+        rot_repo = RotationRepository(db)
+
+        if old_mentor_id is not None:
+            closed = rot_repo.close_active_assignments_for_slot(
+                intern_id=intern.id,
+                mentor_role=slot,
+                mentor_id=old_mentor_id,
+                end_date=change_date,
+            )
+            if closed == 0:
+                hist_start = min(initial_start, change_date)
+                rot_repo.create_batch_with_assignments(
+                    phase=1 if slot == "primary" else 2,
+                    cohort_batch_id=intern.batch_id,
+                    period_start=hist_start,
+                    period_end=max(hist_start, change_date),
+                    created_by=actor.id if actor else old_mentor_id,
+                    confirmed_by=actor.id if actor else old_mentor_id,
+                    assignments=[
+                        {
+                            "intern_id": intern.id,
+                            "mentor_id": old_mentor_id,
+                            "mentor_role": slot,
+                            "source": "assigned",
+                            "period_start": hist_start,
+                            "period_end": max(hist_start, change_date),
+                        }
+                    ],
+                    commit=False,
+                )
+
+        if mentor_id is not None:
+            new_end = max(change_date, default_end)
+            rot_repo.create_batch_with_assignments(
+                phase=1 if slot == "primary" else 2,
+                cohort_batch_id=intern.batch_id,
+                period_start=change_date,
+                period_end=new_end,
+                created_by=actor.id if actor else mentor_id,
+                confirmed_by=actor.id if actor else mentor_id,
+                assignments=[
+                    {
+                        "intern_id": intern.id,
+                        "mentor_id": mentor_id,
+                        "mentor_role": slot,
+                        "source": "edited",
+                        "period_start": change_date,
+                        "period_end": new_end,
+                    }
+                ],
+                commit=False,
+            )
 
     old_label = f"{old_mentor.name} (#{old_mentor.id})" if old_mentor else "Unassigned"
     new_label = f"{new_mentor_user.name} (#{new_mentor_user.id})" if new_mentor_user else "Unassigned"
@@ -455,7 +519,7 @@ def get_batch_hierarchy(db: Session) -> list[dict]:
 
         for intern in group_interns:
             assign = latest_primary.get(intern.id)
-            eff_mentor_id = intern.mentor_id or (assign.mentor_id if assign else None)
+            eff_mentor_id = intern.mentor_id
             node = {
                 "intern_id": intern.id,
                 "intern_code": intern.intern_code,

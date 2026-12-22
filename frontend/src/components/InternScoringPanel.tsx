@@ -1,6 +1,6 @@
-import { Award, CheckCircle2, ClipboardCheck, Lock } from "lucide-react";
+import { Award, ClipboardCheck, Lock } from "lucide-react";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { useConfirm } from "./ConfirmDialog";
+import { useConfirm, useMessages } from "./ConfirmDialog";
 import { RoleFitBadge, StatusBadge } from "./StatusBadge";
 import { Chip } from "./ui";
 import { ApiError, api, formatIstDateTime } from "../lib/api";
@@ -31,12 +31,12 @@ export function InternScoringPanel({
   const role = user?.role ?? "mentor";
   const adminAccess = isHeadOrManager(role);
   const confirm = useConfirm();
+  const messages = useMessages();
 
   const [summary, setSummary] = useState<InternScoreSummary | null>(null);
   const [suitability, setSuitability] = useState<RoleSuitability | null>(null);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   const [initialScores, setInitialScores] = useState<Record<string, number | null>>({});
   const [initialComments, setInitialComments] = useState<Record<string, string>>({});
@@ -55,7 +55,7 @@ export function InternScoringPanel({
 
   const loadData = useCallback(async () => {
     setLoading(true);
-    setError(null);
+    setLoadError(null);
     try {
       const sum = await api.get<InternScoreSummary>(`/scoring/interns/${internId}`);
       setSummary(sum);
@@ -90,7 +90,7 @@ export function InternScoringPanel({
         setSuitability(null);
       }
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Failed to load scoring data.");
+      setLoadError(err instanceof ApiError ? err.message : "Failed to load scoring data.");
     } finally {
       setLoading(false);
     }
@@ -133,8 +133,6 @@ export function InternScoringPanel({
 
   async function handleSaveSubjectScores(e: React.FormEvent) {
     e.preventDefault();
-    setError(null);
-    setNotice(null);
 
     const payload = SUBJECTS.filter((subj) => editableSet.has(subj))
       .map((subj) => {
@@ -150,7 +148,11 @@ export function InternScoringPanel({
       .filter((x): x is NonNullable<typeof x> => x !== null);
 
     if (payload.length === 0) {
-      setError("Select at least one score (0 to 5) in a subject you own before saving.");
+      messages.error({
+        title: "No score selected",
+        reason: "Select at least one score (0 to 5) in a subject you own before saving.",
+        nextStep: "Choose a 0 to 5 rating for an editable subject, then click Save changes.",
+      });
       return;
     }
 
@@ -165,7 +167,6 @@ export function InternScoringPanel({
           intern_id: internId,
           scores: payload,
         });
-        setNotice(`Saved ${internName}: ${summaryText}.`);
         await loadData();
         onScoreSubmitted?.();
       },
@@ -174,8 +175,6 @@ export function InternScoringPanel({
 
   async function handleSaveSubtopicsForSubject(subj: (typeof SUBJECTS)[number]) {
     if (!summary || !editableSet.has(subj)) return;
-    setError(null);
-    setNotice(null);
 
     const items = summary.subtopic_scores.filter((s) => s.subject === subj);
     const payload = items
@@ -193,7 +192,11 @@ export function InternScoringPanel({
       .filter((x): x is NonNullable<typeof x> => x !== null);
 
     if (payload.length === 0) {
-      setError(`Choose at least one 0–5 score under ${subj} criteria before saving.`);
+      messages.error({
+        title: "No criterion score selected",
+        reason: `Choose at least one 0–5 score under ${subj} criteria before saving.`,
+        nextStep: "Select at least one score button under the criteria list, then click Save.",
+      });
       return;
     }
 
@@ -217,7 +220,6 @@ export function InternScoringPanel({
             comment: p.comment,
           })),
         });
-        setNotice(`Saved ${payload.length} ${subj} criterion score(s).`);
         await loadData();
         onScoreSubmitted?.();
       },
@@ -233,10 +235,10 @@ export function InternScoringPanel({
     );
   }
 
-  if (error && !summary) {
+  if (loadError && !summary) {
     return (
       <div className="rounded-xl border border-danger-border bg-danger-soft p-3 text-xs text-danger-ink">
-        {error}
+        {loadError}
       </div>
     );
   }
@@ -247,17 +249,6 @@ export function InternScoringPanel({
 
   return (
     <div className="space-y-4">
-      {error && (
-        <div className="rounded-lg border border-danger-border bg-danger-soft px-3 py-2 text-xs text-danger-ink">
-          {error}
-        </div>
-      )}
-      {notice && (
-        <div className="flex items-center gap-1.5 rounded-lg border border-primary-border bg-primary-soft px-3 py-2 text-xs text-primary-pressed">
-          <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
-          <span>{notice}</span>
-        </div>
-      )}
 
       {/* Header bar */}
       <div className="flex flex-wrap items-center justify-between gap-2">

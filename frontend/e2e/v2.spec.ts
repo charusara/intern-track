@@ -45,7 +45,7 @@ test.describe("InternTrack V2 E2E & Visual Flows", () => {
       }
     });
 
-    // 1. Desktop 1440x900 — Sign in as Manager
+    // 1. Desktop 1440x900 — Sign in as Manager & verify Profile Avatar initials (Task 8)
     await page.setViewportSize({ width: 1440, height: 900 });
     await signInDev(page, "manager.dev@example.com");
     await expect(page.getByText("Most leave taken")).toBeVisible();
@@ -53,12 +53,14 @@ test.describe("InternTrack V2 E2E & Visual Flows", () => {
     await expect(page.getByText("Top Scores")).toBeVisible();
     await expect(page.getByText("Mentors & Scoring Progress")).toBeVisible();
     await expect(page.locator(".recharts-wrapper, .recharts-surface")).toHaveCount(0);
+    const accessBtnText = await page.getByRole("button", { name: "My access" }).innerText();
+    expect(accessBtnText).not.toMatch(/^[A-Z]{2}\s+Manager\s+Manager$/);
     await assertNoHorizontalOverflow(page);
     await saveShot(page, "desktop_1440_dashboard.png");
 
     const nav = page.getByRole("navigation", { name: "Main navigation" });
 
-    // 2. Interns page — single Open button, no Export CSV / Quick Jump, Role Fit loads with 0 404s
+    // 2. Interns page — Section-wise edit, Attendance Task 1, Mentors History edit, Overview Notes spacing
     await nav.getByRole("link", { name: "Interns", exact: true }).click();
     await expect(page.getByRole("heading", { name: "Interns" })).toBeVisible();
     await expect(page.getByRole("button", { name: /Export CSV/i })).toHaveCount(0);
@@ -67,21 +69,36 @@ test.describe("InternTrack V2 E2E & Visual Flows", () => {
     await assertNoHorizontalOverflow(page);
 
     await page.getByRole("button", { name: "Open" }).first().click();
-    await expect(page.getByRole("dialog")).toBeVisible();
-    await expect(page.getByRole("button", { name: "Mentors History", exact: true })).toBeVisible();
-    await page.getByRole("button", { name: "Scores", exact: true }).click();
-    await expect(page.getByText("Role Fit")).toBeVisible();
-    await page.getByRole("button", { name: "Close modal" }).click();
+    const profileModal = page.getByRole("dialog");
+    await expect(profileModal).toBeVisible();
+    await expect(profileModal.getByRole("button", { name: "Edit Overview" })).toBeVisible();
+    await expect(profileModal.locator("div").filter({ hasText: /^Notes$/ }).first()).toBeVisible();
+    await profileModal.getByRole("button", { name: "Attendance", exact: true }).click();
+    await expect(profileModal.getByText(/Present .* working days/)).toBeVisible();
+    await expect(profileModal.getByRole("button", { name: /Edit/i })).toHaveCount(0);
+    await profileModal.getByRole("button", { name: "Mentors History", exact: true }).click();
+    await expect(profileModal.getByRole("button", { name: "Edit Mentors" })).toBeVisible();
+    await profileModal.getByRole("button", { name: "Edit Mentors" }).click();
+    await expect(profileModal.getByText("First Mentor (Excel & SQL)", { exact: true })).toBeVisible();
+    await profileModal.getByRole("button", { name: "Cancel" }).click();
+    await expect(profileModal.getByRole("button", { name: "Edit Mentors" })).toBeVisible();
+    await profileModal.getByRole("button", { name: "Scores", exact: true }).click();
+    await expect(profileModal.getByText("Role Fit")).toBeVisible();
+    await profileModal.getByRole("button", { name: "Close modal" }).click();
 
-    // 3. Laptop 1366x768 — Shuffle Modal stays within 85vh with Approve & Reshuffle visible without page scroll
+    // 3. Laptop 1366x768 — Shuffle Modal hides Previous Mentor in Phase 1 & enforces no-repeat in Phase 2
     await page.setViewportSize({ width: 1366, height: 768 });
     await page.getByRole("button", { name: "Shuffle / Allocation" }).click();
     const shuffleDialog = page.getByRole("dialog", { name: "Mentor Shuffle & Allocation" });
     await expect(shuffleDialog).toBeVisible();
+    await shuffleDialog.getByRole("button", { name: "Shuffle", exact: true }).click();
+    await expect(shuffleDialog.getByRole("columnheader", { name: "New Mentor" })).toBeVisible();
+    await expect(shuffleDialog.getByRole("columnheader", { name: "Previous Mentor" })).toHaveCount(0);
+    await expect(shuffleDialog.getByRole("columnheader", { name: "Check" })).toHaveCount(0);
     await shuffleDialog.getByRole("button", { name: "Phase 2" }).click();
     await shuffleDialog.getByRole("button", { name: "Shuffle", exact: true }).click();
-    await expect(shuffleDialog.getByText("Previous Mentor")).toBeVisible();
-    await expect(shuffleDialog.getByText("New Mentor")).toBeVisible();
+    await expect(shuffleDialog.getByRole("columnheader", { name: "Previous Mentor" })).toBeVisible();
+    await expect(shuffleDialog.getByRole("columnheader", { name: "New Mentor" })).toBeVisible();
     await expect(shuffleDialog.getByText("Repeated", { exact: true })).toHaveCount(0);
     const approveBtn = shuffleDialog.getByRole("button", { name: "Approve" });
     await expect(approveBtn).toBeVisible();
@@ -125,11 +142,13 @@ test.describe("InternTrack V2 E2E & Visual Flows", () => {
     await expect(page.getByText("Role fit is advisory only. The Manager decides.")).toBeVisible();
     await saveShot(page, "desktop_1440_scorecard.png");
 
-    // 6. Users page — "My access" -> Manage Users -> Deactivate ConfirmDialog mandatory note guard
+    // 6. Users page — No Batch column, batch year under Intern role only, Deactivate mandatory note guard
     await page.getByRole("button", { name: "My access" }).click();
     await expect(page.getByRole("dialog", { name: "My access" })).toBeVisible();
     await page.getByRole("link", { name: "Manage Users" }).click();
     await expect(page.getByRole("heading", { name: "Users" })).toBeVisible();
+    await expect(page.getByRole("columnheader", { name: /Batch/i })).toHaveCount(0);
+    await expect(page.locator("tbody").getByText(/^202[0-9]$/)).toHaveCount(0);
     const deactivateBtn = page
       .locator("tbody tr", { hasText: "head@example.com" })
       .getByRole("button", { name: "Deactivate", exact: true });
@@ -145,14 +164,34 @@ test.describe("InternTrack V2 E2E & Visual Flows", () => {
     await saveShot(page, "desktop_1440_confirm_deactivate.png");
     await deactivateDialog.getByRole("button", { name: "Cancel" }).click();
 
-    // 7. Learning page — Use Cases 3-step layout & technology switch
+    // 7. Learning page — Use Cases checkbox only (no On/Off text) & Input spacing verification (Task 3, 6)
     await nav.getByRole("link", { name: "Learning", exact: true }).click();
     await expect(page.getByRole("heading", { name: "Learning" })).toBeVisible();
     await page.getByRole("tab", { name: "Use Cases", exact: true }).click();
     await expect(page.getByRole("tab", { name: "Library", exact: true })).toBeVisible();
     await expect(page.getByRole("tab", { name: "Assign", exact: true })).toBeVisible();
     await expect(page.getByRole("tab", { name: "Confirmed", exact: true })).toBeVisible();
+    await expect(page.locator("tbody").getByText(/^On$|^Off$/)).toHaveCount(0);
     await saveShot(page, "desktop_1440_learning_usecases.png");
+
+    // Verify input/textarea spacing across forms (~12px vertical, ~16px horizontal)
+    await page.getByRole("button", { name: "AI Assistant" }).click();
+    const aiTextarea = page.getByPlaceholder(/Ask about intern performance/i);
+    await expect(aiTextarea).toBeVisible();
+    const pad = await aiTextarea.evaluate((el) => {
+      const s = window.getComputedStyle(el);
+      return {
+        pt: parseFloat(s.paddingTop),
+        pb: parseFloat(s.paddingBottom),
+        pl: parseFloat(s.paddingLeft),
+        pr: parseFloat(s.paddingRight),
+      };
+    });
+    expect(pad.pt).toBeGreaterThanOrEqual(11);
+    expect(pad.pb).toBeGreaterThanOrEqual(11);
+    expect(pad.pl).toBeGreaterThanOrEqual(15);
+    expect(pad.pr).toBeGreaterThanOrEqual(15);
+    await page.getByRole("button", { name: "Close panel" }).click();
 
     // 8. Mobile 390x844 — Zero horizontal overflow & slide-out navigation drawer
     await page.setViewportSize({ width: 390, height: 844 });

@@ -80,3 +80,65 @@ def test_dynamic_weekly_email_updates_per_week_with_descriptions_and_continuity(
     assert "Focus on partition tie-breakers." in body3
     assert "Builds on prior weeks covered: Week 1" in body3
     assert "Week 2" in body3
+
+
+def test_send_test_weekly_email_supports_custom_recipient_and_rejects_invalid_or_synthetic(
+    client: TestClient, db_session, fakes
+) -> None:
+    import pytest
+
+    from app.adapters.gmail import GmailAdapter
+    from app.models.user import User
+    from app.services import learning_plan_service
+
+    head_jwt = login_head(client)
+    h = auth_headers(head_jwt)
+
+    # 1. Custom recipient email, custom preview merge name, and attachment disabled
+    ok = client.post(
+        "/learning-plan/emails/send-test",
+        headers=h,
+        json={
+            "week_number": 1,
+            "recipient_email": "qa.reviewer@realdomain.org",
+            "preview_recipient_name": "Aarav Sharma",
+            "subject": "Week 1 Check",
+            "body": "Hi [Intern Name], test body.",
+            "attach_material": False,
+        },
+    )
+    assert ok.status_code == 200
+    assert ok.json()["sent_to"] == "qa.reviewer@realdomain.org"
+    assert len(fakes["gmail"].sent_messages) == 1
+    sent = fakes["gmail"].sent_messages[0]
+    assert sent["to_emails"] == ["qa.reviewer@realdomain.org"]
+    assert sent["subject"] == "[TEST] Week 1 Check"
+    assert "Hi Aarav Sharma, test body." in sent["body_text"]
+    assert sent["attachments"] == []
+
+    # 2. Invalid email format is rejected with HTTP 400
+    bad = client.post(
+        "/learning-plan/emails/send-test",
+        headers=h,
+        json={
+            "week_number": 1,
+            "recipient_email": "not-an-email",
+            "subject": "Week 1 Check",
+            "body": "Hi [Intern Name], test body.",
+        },
+    )
+    assert bad.status_code == 400
+
+    # 3. Synthetic @example.com address is rejected when using real GmailAdapter
+    actor = db_session.query(User).filter(User.email == "head@example.com").first()
+    assert actor is not None
+    with pytest.raises(ValueError, match="synthetic address"):
+        learning_plan_service.send_test_weekly_email(
+            db_session,
+            week_number=1,
+            actor=actor,
+            gmail_adapter=GmailAdapter(),
+            recipient_email="head@example.com",
+            subject="Week 1 Check",
+            body="Test body",
+        )

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { ApiError, formatErrorMessage, getFieldErrors } from "./api";
-import { translateHttpError } from "./errors";
+import { translateHttpError, formatEmailErrorReason, summarizeEmailError } from "./errors";
 
 describe("Centralized error translation (Group G)", () => {
   it("translates network, 401, 403, 404, 409, 422, 503, and 500 responses consistently", () => {
@@ -38,6 +38,14 @@ describe("Centralized error translation (Group G)", () => {
     });
     expect(unconfigured.message).toBe("Gmail integration requires credentials.");
 
+    const externalErr = translateHttpError(502, {
+      code: "external_service_error",
+      message: "Failed to refresh Gmail OAuth token: 401 unauthorized_client",
+      hint: "Verify credentials and retry the external request.",
+    });
+    expect(externalErr.message).toContain("Failed to refresh Gmail OAuth token");
+    expect(externalErr.hint).toContain("Verify credentials");
+
     const serverErr = translateHttpError(500, { request_id: "abc12345" });
     expect(serverErr.message).toContain("Something went wrong on our side");
     expect(serverErr.message).toContain("abc12345");
@@ -53,6 +61,18 @@ describe("Centralized error translation (Group G)", () => {
     expect(getFieldErrors(err)).toEqual({ name: "String should have at least 2 characters" });
     expect(formatErrorMessage(new TypeError("Failed to fetch"))).toBe(
       "Can't reach the server. Check your connection and try again."
+    );
+  });
+
+  it("condenses repeated Gmail OAuth JSON errors into clear concise messages", () => {
+    const noisy =
+      'aarav.sharma@example.com: Failed to refresh Gmail OAuth token: 400 { "error": "invalid_grant", "error_description": "Token has been expired or revoked." }; aditya.kulkarni@example.com: Failed to refresh Gmail OAuth token: 400 { "error": "invalid_grant", "error_description": "Token has been expired or revoked." }';
+    const summary = summarizeEmailError(noisy);
+    expect(summary).toContain("Gmail OAuth token expired or revoked");
+    expect(summary).not.toContain("aarav.sharma@example.com");
+    expect(summary).not.toContain("aditya.kulkarni@example.com");
+    expect(formatEmailErrorReason("[Errno 11001] getaddrinfo failed")).toContain(
+      "[Errno 11001] getaddrinfo failed"
     );
   });
 });

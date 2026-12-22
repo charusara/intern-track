@@ -260,9 +260,9 @@ export function Layout() {
                 aria-label="My access"
                 className="inline-flex h-control-md items-center gap-2 rounded-lg border border-border-subtle bg-surface px-1.5 text-xs transition hover:border-sapphire hover:bg-ice/60"
               >
-                <Avatar name={user?.name || "U"} size="sm" />
+                <Avatar name={user?.name} email={user?.email} size="sm" />
                 <span className="hidden max-w-28 truncate font-medium text-ink md:inline">
-                  {user?.name}
+                  {user?.name || user?.email}
                 </span>
                 <StatusBadge
                   label={formatRoleLabel(role)}

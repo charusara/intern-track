@@ -292,7 +292,7 @@ export function WorkbookSheetEditor({
               {addingSheet ? (
                 <form onSubmit={handleAddSheet} className="inline-flex items-center gap-1">
                   <input
-                    className="field-input !h-control-sm w-32 text-xs"
+                    className="field-input w-40 text-xs"
                     placeholder="Sheet name"
                     value={newSheetName}
                     onChange={(e) => setNewSheetName(e.target.value)}
@@ -325,11 +325,11 @@ export function WorkbookSheetEditor({
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
-              <div className="relative w-44">
-                <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ink-muted" />
+              <div className="relative w-52">
+                <Search className="pointer-events-none absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-muted" />
                 <input
                   type="search"
-                  className="field-input !h-control-sm pl-8 text-xs"
+                  className="field-input field-input-search text-xs"
                   placeholder="Filter rows..."
                   value={rowSearch}
                   onChange={(e) => setRowSearch(e.target.value)}
@@ -337,14 +337,14 @@ export function WorkbookSheetEditor({
               </div>
               <button
                 type="button"
-                className="btn-secondary !h-control-sm !px-3"
+                className="btn-secondary !h-control-lg !px-3.5"
                 onClick={handleAddRow}
               >
                 <Plus className="h-3.5 w-3.5" /> Add Row
               </button>
               <form onSubmit={handleAddColumn} className="inline-flex items-center gap-1.5">
                 <input
-                  className="field-input !h-control-sm w-32 text-xs"
+                  className="field-input w-40 text-xs"
                   placeholder="New column..."
                   value={newColName}
                   onChange={(e) => setNewColName(e.target.value)}
@@ -375,7 +375,7 @@ export function WorkbookSheetEditor({
                       >
                         {isEditingHeader ? (
                           <input
-                            className="field-input !h-control-sm w-32 text-xs"
+                            className="field-input w-36 text-xs"
                             value={editingColText}
                             onChange={(e) => setEditingColText(e.target.value)}
                             onBlur={() => handleCommitRenameColumn(colIdx)}
@@ -464,7 +464,7 @@ export function WorkbookSheetEditor({
                                   value={cellVal}
                                   onChange={(e) => handleCellChange(rowIdx, col, e.target.value)}
                                   title={invalidEmail ? "Invalid email address" : cellVal}
-                                  className={`h-control-sm w-full min-w-28 rounded border bg-transparent px-2 text-xs text-ink outline-none transition focus:bg-surface focus:ring-1 ${
+                                  className={`min-h-control-md w-full min-w-28 rounded border bg-transparent px-3 py-2 text-xs leading-5 text-ink outline-none transition focus:bg-surface focus:ring-1 ${
                                     invalidEmail
                                       ? "border-danger bg-danger-soft/40 text-danger-ink focus:border-danger focus:ring-danger"
                                       : "border-transparent hover:border-border-subtle focus:border-sapphire focus:ring-sapphire"

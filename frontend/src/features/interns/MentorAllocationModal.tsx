@@ -1,6 +1,6 @@
 import { CheckCircle2, Maximize2, Minimize2, Shuffle, X } from "lucide-react";
-import { useEffect, useState } from "react";
-import { useConfirm } from "../../components/ConfirmDialog";
+import { useEffect, useRef, useState } from "react";
+import { useConfirm, useMessages } from "../../components/ConfirmDialog";
 import { Select } from "../../components/Select";
 import { StatusBadge } from "../../components/StatusBadge";
 import { ApiError, api } from "../../lib/api";
@@ -20,6 +20,7 @@ export function MentorAllocationModal({
   const { user } = useAuth();
   const { batches, selectedBatchId } = useBatch();
   const confirm = useConfirm();
+  const messages = useMessages();
   const adminAccess = isHeadOrManager(user?.role);
 
   const [mentors, setMentors] = useState<User[]>([]);
@@ -31,27 +32,33 @@ export function MentorAllocationModal({
   const [editedAssignments, setEditedAssignments] = useState<PreviewAssignment[]>([]);
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const wasOpenRef = useRef(false);
 
   useEffect(() => {
-    if (!open) return;
-    setPreview(null);
-    setError(null);
-    setFullscreen(false);
-    const defaultBId =
-      selectedBatchId !== null
-        ? String(selectedBatchId)
-        : batches[0]
-        ? String(batches[0].id)
-        : "";
-    setBatchId(defaultBId);
-    if (adminAccess) {
-      api
-        .get<User[]>("/people/users?include_inactive=false&role=mentor")
-        .then((list) => setMentors(list))
-        .catch(() => {});
+    if (!open) {
+      wasOpenRef.current = false;
+      return;
     }
-  }, [open, adminAccess, selectedBatchId, batches]);
+    if (!wasOpenRef.current) {
+      wasOpenRef.current = true;
+      setPreview(null);
+      setEditedAssignments([]);
+      setFullscreen(false);
+      const defaultBId =
+        selectedBatchId !== null
+          ? String(selectedBatchId)
+          : batches[0]
+          ? String(batches[0].id)
+          : "";
+      setBatchId(defaultBId);
+      if (adminAccess) {
+        api
+          .get<User[]>("/people/users?include_inactive=false&role=mentor")
+          .then((list) => setMentors(list))
+          .catch((err) => messages.fromError(err, "Failed to load active mentors."));
+      }
+    }
+  }, [open, adminAccess, selectedBatchId, batches, messages]);
 
   useEffect(() => {
     if (!open) return;
@@ -66,7 +73,6 @@ export function MentorAllocationModal({
 
   async function runShufflePreview() {
     setLoading(true);
-    setError(null);
     try {
       const res = await api.post<RotationPreview>("/rotation/preview", {
         phase,
@@ -75,7 +81,19 @@ export function MentorAllocationModal({
       setPreview(res);
       setEditedAssignments(res.assignments);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Failed to generate shuffle preview.");
+      const msg =
+        err instanceof ApiError
+          ? err.message
+          : "No eligible non-repeated mentor is available for shuffle.";
+      setPreview(null);
+      setEditedAssignments([]);
+      await confirm({
+        title: `Cannot complete Phase ${phase} shuffle`,
+        description: msg,
+        confirmLabel: "OK",
+        hideCancel: true,
+        tone: "warning",
+      });
     } finally {
       setLoading(false);
     }
@@ -148,7 +166,9 @@ export function MentorAllocationModal({
           <div className="min-w-0">
             <h3 className="truncate text-base font-semibold text-ink">Mentor Shuffle &amp; Allocation</h3>
             <p className="truncate text-xs text-ink-muted">
-              No intern keeps the same mentor · Minimizes repeated pairings · Random seed saved
+              {phase === 1
+                ? "Initial balanced mentor allocation · Random seed saved"
+                : "Never repeats a previous mentor · Random seed saved"}
             </p>
           </div>
           <div className="flex items-center gap-1.5">
@@ -217,12 +237,6 @@ export function MentorAllocationModal({
 
         {/* Scrollable Middle Body */}
         <div className="min-h-0 flex-1 overflow-y-auto p-4 text-xs">
-          {error && (
-            <div className="mb-3 rounded-lg border border-danger-border bg-danger-soft px-3 py-2 text-danger-ink">
-              {error}
-            </div>
-          )}
-
           {!preview ? (
             <div className="rounded-xl border border-dashed border-border-strong bg-surface-subtle p-8 text-center">
               <p className="font-medium text-ink">
@@ -239,19 +253,28 @@ export function MentorAllocationModal({
                 <thead className="sticky top-0 h-table-head bg-table-head text-left text-[11px] font-semibold uppercase tracking-wider text-table-head-ink">
                   <tr>
                     <th className="px-3 py-0 align-middle">Intern</th>
-                    <th className="px-3 py-0 align-middle">Previous Mentor</th>
+                    {phase > 1 && (
+                      <th className="px-3 py-0 align-middle">Previous Mentor</th>
+                    )}
                     <th className="px-3 py-0 align-middle">New Mentor</th>
-                    <th className="w-24 px-3 py-0 text-center align-middle">Check</th>
+                    {phase > 1 && (
+                      <th className="w-24 px-3 py-0 text-center align-middle">Check</th>
+                    )}
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border-subtle bg-surface">
                   {editedAssignments.map((row) => {
+                    const excludedSet = new Set<number>(row.prior_mentor_ids);
+                    if (row.previous_mentor_id) excludedSet.add(row.previous_mentor_id);
+                    const eligibleMentors =
+                      phase === 1
+                        ? mentors
+                        : mentors.filter(
+                            (m) => !excludedSet.has(m.id) || m.id === row.mentor_id
+                          );
                     const isRepeated =
-                      row.no_repeated_mentor === false || row.prior_mentor_ids.includes(row.mentor_id);
-                    const isSameCurrent =
-                      !isRepeated &&
-                      row.previous_mentor_id !== null &&
-                      row.previous_mentor_id === row.mentor_id;
+                      phase > 1 &&
+                      (row.no_repeated_mentor === false || excludedSet.has(row.mentor_id));
                     return (
                       <tr key={row.intern_id} className="h-row-compact hover:bg-surface-hover">
                         <td className="px-3 py-0 align-middle font-medium text-ink">
@@ -262,21 +285,25 @@ export function MentorAllocationModal({
                             </span>
                           ) : null}
                         </td>
-                        <td className="px-3 py-2 text-ink-muted">
-                          {row.previous_mentor_name || "—"}
-                        </td>
+                        {phase > 1 && (
+                          <td className="px-3 py-2 text-ink-muted">
+                            {row.previous_mentor_name || "—"}
+                          </td>
+                        )}
                         <td className="px-3 py-2">
                           <div className="w-48">
                             <Select
                               ariaLabel={`Mentor for ${row.intern_name}`}
                               compact
                               value={String(row.mentor_id)}
-                              options={mentors.map((m) => ({
+                              options={eligibleMentors.map((m) => ({
                                 value: String(m.id),
                                 label: m.name,
+                                disabled: phase > 1 && excludedSet.has(m.id),
                               }))}
                               onChange={(newMidStr) => {
                                 const newMid = Number(newMidStr);
+                                if (phase > 1 && excludedSet.has(newMid)) return;
                                 const mName =
                                   mentors.find((m) => m.id === newMid)?.name || row.mentor_name;
                                 setEditedAssignments((prev) =>
@@ -288,7 +315,7 @@ export function MentorAllocationModal({
                                           mentor_name: mName,
                                           source: "edited",
                                           no_repeated_mentor:
-                                            !item.prior_mentor_ids.includes(newMid),
+                                            phase === 1 || !excludedSet.has(newMid),
                                         }
                                       : item
                                   )
@@ -297,18 +324,18 @@ export function MentorAllocationModal({
                             />
                           </div>
                         </td>
-                        <td className="px-3 py-2 whitespace-nowrap">
-                          {isRepeated ? (
-                            <StatusBadge label="Repeated" variant="warning" />
-                          ) : isSameCurrent ? (
-                            <StatusBadge label="Unchanged" variant="info" />
-                          ) : (
-                            <span className="inline-flex items-center gap-1 font-medium text-primary-pressed">
-                              <CheckCircle2 className="h-3.5 w-3.5 text-primary" />
-                              No repeat
-                            </span>
-                          )}
-                        </td>
+                        {phase > 1 && (
+                          <td className="px-3 py-2 whitespace-nowrap">
+                            {isRepeated ? (
+                              <StatusBadge label="Repeated" variant="warning" />
+                            ) : (
+                              <span className="inline-flex items-center gap-1 font-medium text-primary-pressed">
+                                <CheckCircle2 className="h-3.5 w-3.5 text-primary" />
+                                No repeat
+                              </span>
+                            )}
+                          </td>
+                        )}
                       </tr>
                     );
                   })}
@@ -324,13 +351,13 @@ export function MentorAllocationModal({
             {preview ? `${editedAssignments.length} intern(s) in preview` : "Ready to shuffle"}
           </div>
           <div className="flex items-center gap-2">
-            <button type="button" className="btn-secondary px-3 py-1.5 text-xs" onClick={onClose}>
+            <button type="button" className="btn-secondary" onClick={onClose}>
               Cancel
             </button>
             {adminAccess && (
               <button
                 type="button"
-                className="btn-secondary px-3 py-1.5 text-xs"
+                className="btn-secondary"
                 onClick={handleReshuffleClick}
                 disabled={loading || saving}
               >
@@ -341,7 +368,7 @@ export function MentorAllocationModal({
             {adminAccess && preview && (
               <button
                 type="button"
-                className="btn-primary-gradient px-4 py-1.5 text-xs"
+                className="btn-primary-gradient"
                 onClick={handleApprove}
                 disabled={saving}
               >

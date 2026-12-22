@@ -1,6 +1,6 @@
 import { Calendar, Edit3, FileText, GraduationCap, UserCheck, Users } from "lucide-react";
-import React, { useCallback, useEffect, useState } from "react";
-import { useConfirm } from "../../components/ConfirmDialog";
+import React, { useCallback, useEffect, useRef, useState } from "react";
+import { useConfirm, useMessages } from "../../components/ConfirmDialog";
 import { FormField } from "../../components/FormField";
 import { InternScoringPanel } from "../../components/InternScoringPanel";
 import { Modal } from "../../components/Modal";
@@ -15,7 +15,7 @@ import { Chip } from "../../components/ui";
 import { ApiError, api, formatIstDateTime } from "../../lib/api";
 import { isHeadOrManager, useAuth } from "../../lib/auth";
 import { useBatch } from "../../lib/batch";
-import { EXITED_LOCK_TOOLTIP, formatDate, formatDays, isExitedIntern } from "../../lib/format";
+import { EXITED_LOCK_TOOLTIP, cleanNumber, formatDate, formatDays, isExitedIntern } from "../../lib/format";
 import type { AllocatedDepartment, InternDetail, InternStatus } from "../../lib/types";
 
 const STATUS_OPTIONS: InternStatus[] = [
@@ -55,17 +55,17 @@ export function InternDetailModal({
   const { user } = useAuth();
   const { batches } = useBatch();
   const confirm = useConfirm();
+  const messages = useMessages();
   const role = user?.role ?? "mentor";
   const adminAccess = isHeadOrManager(role);
 
   const [detail, setDetail] = useState<InternDetail | null>(null);
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [tab, setTab] = useState<DetailTab>(() => normalizeTab(initialTab));
 
-  // Single Edit Mode inside Profile (all fields including start/end dates & status)
-  const [editing, setEditing] = useState(false);
+  // Section-wise edit state (each section edits only itself and stays on the same tab)
+  const [editingOverview, setEditingOverview] = useState(false);
   const [fName, setFName] = useState("");
   const [fEmail, setFEmail] = useState("");
   const [fBatchId, setFBatchId] = useState("");
@@ -75,11 +75,15 @@ export function InternDetailModal({
   const [fStatus, setFStatus] = useState<InternStatus>("selected");
   const [fNotes, setFNotes] = useState("");
 
+  // Mentors History section edit state
+  const [editingMentors, setEditingMentors] = useState(false);
+  const [availableMentors, setAvailableMentors] = useState<{ id: number; name: string }[]>([]);
+  const [editPrimaryMentorId, setEditPrimaryMentorId] = useState("");
+  const [editSecondaryMentorId, setEditSecondaryMentorId] = useState("");
+
   // Notes add state
   const [noteContent, setNoteContent] = useState("");
-  const [availableMentors, setAvailableMentors] = useState<{ id: number; name: string }[]>([]);
-  const [mentorPickerSlot, setMentorPickerSlot] = useState<"primary" | "secondary" | null>(null);
-  const [pickedMentorId, setPickedMentorId] = useState("");
+  const lastLoadedIdRef = useRef<number | null>(null);
 
   const syncFormFromDetail = useCallback((d: InternDetail) => {
     setFName(d.intern.name);
@@ -90,46 +94,56 @@ export function InternDetailModal({
     setFDept(d.intern.department_allocation || "");
     setFStatus(d.intern.status);
     setFNotes(d.intern.notes || "");
+    setEditPrimaryMentorId(d.intern.mentor_id ? String(d.intern.mentor_id) : "");
+    setEditSecondaryMentorId(d.intern.second_mentor_id ? String(d.intern.second_mentor_id) : "");
   }, []);
 
   const loadDetail = useCallback(
     async (id: number) => {
       setLoading(true);
-      setError(null);
+      setLoadError(null);
       try {
         const res = await api.get<InternDetail>(`/people/interns/${id}`);
         setDetail(res);
         syncFormFromDetail(res);
       } catch (err) {
-        setError(err instanceof ApiError ? err.message : "Failed to load intern profile.");
+        setLoadError(err instanceof ApiError ? err.message : "Failed to load intern profile.");
+        messages.fromError(err, "Failed to load intern profile.");
       } finally {
         setLoading(false);
       }
     },
-    [syncFormFromDetail]
+    [syncFormFromDetail, messages]
   );
 
   useEffect(() => {
     if (internId !== null) {
-      setTab(normalizeTab(initialTab));
-      setEditing(false);
-      setNotice(null);
-      setMentorPickerSlot(null);
-      loadDetail(internId);
-      if (adminAccess) {
-        api
-          .get<{ id: number; name: string }[]>("/people/mentors")
-          .then((list) => setAvailableMentors(list.map((m) => ({ id: m.id, name: m.name }))))
-          .catch(() => setAvailableMentors([]));
+      if (lastLoadedIdRef.current !== internId) {
+        lastLoadedIdRef.current = internId;
+        setTab(normalizeTab(initialTab));
+        setEditingOverview(false);
+        setEditingMentors(false);
+        loadDetail(internId);
+        if (adminAccess) {
+          api
+            .get<{ id: number; name: string }[]>("/people/mentors")
+            .then((list) => setAvailableMentors(list.map((m) => ({ id: m.id, name: m.name }))))
+            .catch(() => setAvailableMentors([]));
+        }
+      } else if (initialTab) {
+        setTab(normalizeTab(initialTab));
       }
     } else {
+      lastLoadedIdRef.current = null;
       setDetail(null);
+      setEditingOverview(false);
+      setEditingMentors(false);
     }
   }, [internId, initialTab, adminAccess, loadDetail]);
 
-  const isDirty =
+  const isOverviewDirty =
     !!detail &&
-    editing &&
+    editingOverview &&
     (fName !== detail.intern.name ||
       fEmail !== detail.intern.email ||
       fBatchId !== (detail.intern.batch_id ? String(detail.intern.batch_id) : "") ||
@@ -138,6 +152,15 @@ export function InternDetailModal({
       fDept !== (detail.intern.department_allocation || "") ||
       fStatus !== detail.intern.status ||
       fNotes !== (detail.intern.notes || ""));
+
+  const isMentorsDirty =
+    !!detail &&
+    editingMentors &&
+    (editPrimaryMentorId !== (detail.intern.mentor_id ? String(detail.intern.mentor_id) : "") ||
+      editSecondaryMentorId !==
+        (detail.intern.second_mentor_id ? String(detail.intern.second_mentor_id) : ""));
+
+  const isDirty = isOverviewDirty || isMentorsDirty;
 
   async function requestClose() {
     if (isDirty) {
@@ -149,14 +172,32 @@ export function InternDetailModal({
       });
       if (!res) return;
     }
-    setEditing(false);
+    setEditingOverview(false);
+    setEditingMentors(false);
     onClose();
   }
 
-  async function handleSaveEdit(e: React.FormEvent) {
+  async function handleTabSwitch(nextTab: DetailTab) {
+    if (nextTab === tab) return;
+    if (isDirty && detail) {
+      const ok = await confirm({
+        title: "Discard unsaved changes?",
+        description: "You have unsaved edits in the current section.",
+        confirmLabel: "Discard changes",
+        destructive: true,
+      });
+      if (!ok) return;
+      syncFormFromDetail(detail);
+    }
+    setEditingOverview(false);
+    setEditingMentors(false);
+    setTab(nextTab);
+    onTabChange?.(nextTab);
+  }
+
+  async function handleSaveOverviewEdit(e: React.FormEvent) {
     e.preventDefault();
     if (!detail) return;
-    setError(null);
 
     const statusChanged = fStatus !== detail.intern.status;
     const isExitStatus =
@@ -178,8 +219,7 @@ export function InternDetailModal({
         exit_date: statusChanged && isExitStatus ? extra.exitDate : undefined,
         exit_note: statusChanged && isExitStatus ? extra.note : undefined,
       });
-      setEditing(false);
-      setNotice("Profile updated.");
+      setEditingOverview(false);
       await loadDetail(detail.intern.id);
       await onUpdated();
     };
@@ -214,25 +254,106 @@ export function InternDetailModal({
 
     try {
       await performPatch({});
+      messages.success("Overview updated.");
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Failed to save profile.");
+      messages.fromError(err, "Failed to save profile.");
     }
   }
 
   async function handleAddNote(e: React.FormEvent) {
     e.preventDefault();
     if (!detail || !noteContent.trim()) return;
-    setError(null);
     try {
       await api.post(`/people/interns/${detail.intern.id}/notes`, {
         content: noteContent.trim(),
       });
       setNoteContent("");
-      setNotice("Note added.");
+      messages.success("Note added.");
       await loadDetail(detail.intern.id);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Failed to add note.");
+      messages.fromError(err, "Failed to add note.");
     }
+  }
+
+  async function handleSaveMentorsEdit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!detail) return;
+
+    const origPrimary = detail.intern.mentor_id ? String(detail.intern.mentor_id) : "";
+    const origSecondary = detail.intern.second_mentor_id
+      ? String(detail.intern.second_mentor_id)
+      : "";
+    const primaryChanged = editPrimaryMentorId !== origPrimary;
+    const secondaryChanged = editSecondaryMentorId !== origSecondary;
+
+    if (!primaryChanged && !secondaryChanged) {
+      setEditingMentors(false);
+      return;
+    }
+
+    const nextPrimaryId = editPrimaryMentorId ? Number(editPrimaryMentorId) : null;
+    const nextSecondaryId = editSecondaryMentorId ? Number(editSecondaryMentorId) : null;
+    const primaryName =
+      availableMentors.find((m) => m.id === nextPrimaryId)?.name || "Unassigned";
+    const secondaryName =
+      availableMentors.find((m) => m.id === nextSecondaryId)?.name || "Unassigned";
+
+    const changesSummary: string[] = [];
+    if (primaryChanged) {
+      changesSummary.push(
+        `First Mentor: ${detail.intern.mentor_name || "Unassigned"} → ${primaryName}`
+      );
+    }
+    if (secondaryChanged) {
+      changesSummary.push(
+        `Second Mentor: ${detail.intern.second_mentor_name || "Unassigned"} → ${secondaryName}`
+      );
+    }
+
+    await confirm({
+      title: `Save mentor changes for ${detail.intern.name}?`,
+      description: `${changesSummary.join(" · ")}. Existing mentor records remain in history with start and end dates.`,
+      confirmLabel: "Save mentors",
+      successMessage: "Mentor assignment updated.",
+      onConfirm: async (payload) => {
+        const noteText = payload.note || "";
+        const patchSlot = (slot: "primary" | "secondary", mentorId: number | null) =>
+          api.patch(`/people/interns/${detail.intern.id}/mentors`, {
+            slot,
+            mentor_id: mentorId,
+            note: noteText,
+          });
+
+        // Clear vacated slots or temporary conflicts first so moving/swapping mentors across slots never conflicts.
+        const isSwap =
+          primaryChanged &&
+          secondaryChanged &&
+          origSecondary !== "" &&
+          editPrimaryMentorId === origSecondary &&
+          origPrimary !== "" &&
+          editSecondaryMentorId === origPrimary;
+
+        if (isSwap) {
+          await patchSlot("secondary", null);
+          await patchSlot("primary", nextPrimaryId);
+          await patchSlot("secondary", nextSecondaryId);
+        } else if (secondaryChanged && nextSecondaryId === null) {
+          await patchSlot("secondary", null);
+          if (primaryChanged) await patchSlot("primary", nextPrimaryId);
+        } else if (primaryChanged && nextPrimaryId === null) {
+          await patchSlot("primary", null);
+          if (secondaryChanged) await patchSlot("secondary", nextSecondaryId);
+        } else {
+          if (primaryChanged) await patchSlot("primary", nextPrimaryId);
+          if (secondaryChanged) await patchSlot("secondary", nextSecondaryId);
+        }
+
+        setEditingMentors(false);
+        await loadDetail(detail.intern.id);
+        await onUpdated();
+        window.dispatchEvent(new CustomEvent("interntrack:intern-updated"));
+      },
+    });
   }
 
   return (
@@ -243,73 +364,20 @@ export function InternDetailModal({
         detail
           ? `${detail.intern.batch_name || "No batch"} · Current mentor: ${
               detail.intern.mentor_name || "Unassigned"
+            }${
+              detail.intern.second_mentor_name
+                ? ` · Second: ${detail.intern.second_mentor_name}`
+                : ""
             }`
           : undefined
       }
       onClose={requestClose}
       wide
-      footer={
-        adminAccess && detail ? (
-          editing ? (
-            <>
-              <button
-                type="button"
-                className="btn-secondary px-3 py-1.5 text-xs"
-                onClick={async () => {
-                  if (isDirty) {
-                    const ok = await confirm({
-                      title: "Discard unsaved changes?",
-                      description: "Revert edits back to saved profile values.",
-                      confirmLabel: "Discard changes",
-                      destructive: true,
-                    });
-                    if (!ok) return;
-                  }
-                  syncFormFromDetail(detail);
-                  setEditing(false);
-                }}
-              >
-                Cancel
-              </button>
-              <button
-                type="submit"
-                form="intern-inline-edit-form"
-                className="btn-primary-gradient px-4 py-1.5 text-xs"
-              >
-                Save Changes
-              </button>
-            </>
-          ) : (
-            <button
-              type="button"
-              className="btn-primary-gradient px-3.5 py-1.5 text-xs"
-              disabled={isExitedIntern(detail.intern.status)}
-              title={
-                isExitedIntern(detail.intern.status)
-                  ? EXITED_LOCK_TOOLTIP
-                  : "Edit intern details"
-              }
-              onClick={() => {
-                setTab("overview");
-                setEditing(true);
-              }}
-            >
-              <Edit3 className="h-3.5 w-3.5" />
-              Edit
-            </button>
-          )
-        ) : undefined
-      }
     >
       <div className="space-y-3 text-xs">
-        {error && (
+        {loadError && !detail && (
           <div className="rounded-lg border border-danger-border bg-danger-soft px-3 py-2 text-danger-ink">
-            {error}
-          </div>
-        )}
-        {notice && (
-          <div className="rounded-lg border border-primary-border bg-primary-soft px-3 py-2 text-primary-pressed">
-            {notice}
+            {loadError}
           </div>
         )}
         {loading && !detail && <p className="text-ink-muted">Loading intern profile...</p>}
@@ -344,11 +412,7 @@ export function InternDetailModal({
                     <button
                       key={t.id}
                       type="button"
-                      onClick={() => {
-                        const nextTab = t.id as DetailTab;
-                        setTab(nextTab);
-                        onTabChange?.(nextTab);
-                      }}
+                      onClick={() => handleTabSwitch(t.id as DetailTab)}
                       className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-medium transition ${
                         tab === t.id
                           ? "bg-surface text-primary-pressed shadow-sm font-semibold"
@@ -368,95 +432,146 @@ export function InternDetailModal({
               />
             </div>
 
-            {/* TAB: OVERVIEW (compact read-only OR single in-place edit form) */}
+            {/* TAB: OVERVIEW (compact read-only OR section-wise in-place edit form) */}
             {tab === "overview" &&
-              (editing ? (
+              (editingOverview ? (
                 <form
                   id="intern-inline-edit-form"
-                  onSubmit={handleSaveEdit}
-                  className="grid grid-cols-1 gap-3 rounded-xl border border-primary-border bg-surface-subtle p-3.5 sm:grid-cols-2"
+                  onSubmit={handleSaveOverviewEdit}
+                  className="space-y-3 rounded-xl border border-primary-border bg-surface-subtle p-3.5"
                 >
-                  <FormField label="Full Name" required>
-                    <input
-                      className="field-input"
-                      value={fName}
-                      onChange={(e) => setFName(e.target.value)}
-                      required
-                    />
-                  </FormField>
-                  <FormField label="Email" required>
-                    <input
-                      type="email"
-                      className="field-input"
-                      value={fEmail}
-                      onChange={(e) => setFEmail(e.target.value)}
-                      required
-                    />
-                  </FormField>
-                  <FormField label="Batch">
-                    <Select
-                      ariaLabel="Batch"
-                      value={fBatchId}
-                      onChange={setFBatchId}
-                      options={[
-                        { value: "", label: "Unassigned" },
-                        ...batches.map((b) => ({ value: String(b.id), label: b.name })),
-                      ]}
-                    />
-                  </FormField>
-                  <FormField label="Status" required>
-                    <Select
-                      ariaLabel="Intern status"
-                      value={fStatus}
-                      onChange={(v) => setFStatus(v as InternStatus)}
-                      options={STATUS_OPTIONS.map((s) => ({
-                        value: s,
-                        label: formatInternStatusLabel(s),
-                      }))}
-                    />
-                  </FormField>
-                  <FormField label="Start Date" required>
-                    <input
-                      type="date"
-                      className="field-input"
-                      value={fStartDate}
-                      onChange={(e) => setFStartDate(e.target.value)}
-                      required
-                    />
-                  </FormField>
-                  <FormField label="End Date">
-                    <input
-                      type="date"
-                      className="field-input"
-                      value={fEndDate}
-                      onChange={(e) => setFEndDate(e.target.value)}
-                    />
-                  </FormField>
-                  <FormField label="Department Allocation">
-                    <Select
-                      ariaLabel="Department allocation"
-                      value={fDept}
-                      onChange={setFDept}
-                      options={[
-                        { value: "", label: "Not allocated yet" },
-                        ...ALLOCATED_DEPTS.map((d) => ({ value: d, label: d })),
-                      ]}
-                    />
-                  </FormField>
-                  <div className="sm:col-span-2">
-                    <FormField label="Notes">
-                      <textarea
-                        rows={2}
+                  <div className="flex items-center justify-between border-b border-border-subtle pb-2">
+                    <span className="text-[11px] font-semibold uppercase tracking-wider text-sapphire">
+                      Edit Overview
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <FormField label="Full Name" required>
+                      <input
                         className="field-input"
-                        value={fNotes}
-                        onChange={(e) => setFNotes(e.target.value)}
+                        value={fName}
+                        onChange={(e) => setFName(e.target.value)}
+                        required
                       />
                     </FormField>
+                    <FormField label="Email" required>
+                      <input
+                        type="email"
+                        className="field-input"
+                        value={fEmail}
+                        onChange={(e) => setFEmail(e.target.value)}
+                        required
+                      />
+                    </FormField>
+                    <FormField label="Batch">
+                      <Select
+                        ariaLabel="Batch"
+                        value={fBatchId}
+                        onChange={setFBatchId}
+                        options={[
+                          { value: "", label: "Unassigned" },
+                          ...batches.map((b) => ({ value: String(b.id), label: b.name })),
+                        ]}
+                      />
+                    </FormField>
+                    <FormField label="Status" required>
+                      <Select
+                        ariaLabel="Intern status"
+                        value={fStatus}
+                        onChange={(v) => setFStatus(v as InternStatus)}
+                        options={STATUS_OPTIONS.map((s) => ({
+                          value: s,
+                          label: formatInternStatusLabel(s),
+                        }))}
+                      />
+                    </FormField>
+                    <FormField label="Start Date" required>
+                      <input
+                        type="date"
+                        className="field-input"
+                        value={fStartDate}
+                        onChange={(e) => setFStartDate(e.target.value)}
+                        required
+                      />
+                    </FormField>
+                    <FormField label="End Date">
+                      <input
+                        type="date"
+                        className="field-input"
+                        value={fEndDate}
+                        onChange={(e) => setFEndDate(e.target.value)}
+                      />
+                    </FormField>
+                    <FormField label="Department Allocation">
+                      <Select
+                        ariaLabel="Department allocation"
+                        value={fDept}
+                        onChange={setFDept}
+                        options={[
+                          { value: "", label: "Not allocated yet" },
+                          ...ALLOCATED_DEPTS.map((d) => ({ value: d, label: d })),
+                        ]}
+                      />
+                    </FormField>
+                    <div className="pt-1 sm:col-span-2">
+                      <FormField label="Notes">
+                        <textarea
+                          rows={3}
+                          className="field-input mt-1.5"
+                          placeholder="Add overview notes..."
+                          value={fNotes}
+                          onChange={(e) => setFNotes(e.target.value)}
+                        />
+                      </FormField>
+                    </div>
+                  </div>
+                  <div className="flex items-center justify-end gap-2 border-t border-border-subtle pt-3">
+                    <button
+                      type="button"
+                      className="btn-secondary !h-control-sm !px-3"
+                      onClick={async () => {
+                        if (isOverviewDirty) {
+                          const ok = await confirm({
+                            title: "Discard unsaved changes?",
+                            description: "Revert Overview edits back to saved profile values.",
+                            confirmLabel: "Discard changes",
+                            destructive: true,
+                          });
+                          if (!ok) return;
+                        }
+                        syncFormFromDetail(detail);
+                        setEditingOverview(false);
+                      }}
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="submit"
+                      className="btn-primary-gradient !h-control-sm !px-4"
+                    >
+                      Save Changes
+                    </button>
                   </div>
                 </form>
               ) : (
-                <div className="space-y-3">
-                  <div className="grid grid-cols-2 gap-3 rounded-xl border border-border-subtle bg-surface-subtle p-3.5 sm:grid-cols-3">
+                <div className="space-y-3 rounded-xl border border-border-subtle bg-surface-subtle p-3.5">
+                  <div className="flex items-center justify-between border-b border-border-subtle pb-2">
+                    <span className="text-[11px] font-semibold uppercase tracking-wider text-sapphire">
+                      Overview
+                    </span>
+                    {adminAccess && !isExitedIntern(detail.intern.status) && (
+                      <button
+                        type="button"
+                        aria-label="Edit Overview"
+                        className="btn-secondary !h-control-sm !px-3"
+                        onClick={() => setEditingOverview(true)}
+                      >
+                        <Edit3 className="h-3.5 w-3.5" />
+                        Edit
+                      </button>
+                    )}
+                  </div>
+                  <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
                     <div>
                       <div className="text-ink-muted">Email</div>
                       <strong className="break-all text-ink">{detail.intern.email}</strong>
@@ -468,7 +583,8 @@ export function InternDetailModal({
                     <div>
                       <div className="text-ink-muted">Dates</div>
                       <strong className="text-ink">
-                        {formatDate(detail.intern.start_date)} → {detail.intern.end_date ? formatDate(detail.intern.end_date) : "Ongoing"}
+                        {formatDate(detail.intern.start_date)} →{" "}
+                        {detail.intern.end_date ? formatDate(detail.intern.end_date) : "Ongoing"}
                       </strong>
                     </div>
                     {adminAccess && (
@@ -485,49 +601,15 @@ export function InternDetailModal({
                     )}
                     <div>
                       <div className="text-ink-muted">First Mentor (Excel &amp; SQL)</div>
-                      <div className="mt-0.5 flex flex-wrap items-center gap-1.5">
-                        <strong className="text-ink">
-                          {detail.intern.mentor_name || "Unassigned"}
-                        </strong>
-                        {adminAccess && !isExitedIntern(detail.intern.status) && (
-                          <button
-                            type="button"
-                            className="text-[11px] font-semibold text-link hover:underline"
-                            onClick={() => {
-                              setMentorPickerSlot("primary");
-                              setPickedMentorId(
-                                detail.intern.mentor_id ? String(detail.intern.mentor_id) : ""
-                              );
-                            }}
-                          >
-                            Change mentor
-                          </button>
-                        )}
-                      </div>
+                      <strong className="mt-0.5 block text-ink">
+                        {detail.intern.mentor_name || "Unassigned"}
+                      </strong>
                     </div>
                     <div>
                       <div className="text-ink-muted">Second Mentor (Python &amp; Fundamentals)</div>
-                      <div className="mt-0.5 flex flex-wrap items-center gap-1.5">
-                        <strong className="text-ink">
-                          {detail.intern.second_mentor_name || "Unassigned"}
-                        </strong>
-                        {adminAccess && !isExitedIntern(detail.intern.status) && (
-                          <button
-                            type="button"
-                            className="text-[11px] font-semibold text-link hover:underline"
-                            onClick={() => {
-                              setMentorPickerSlot("secondary");
-                              setPickedMentorId(
-                                detail.intern.second_mentor_id
-                                  ? String(detail.intern.second_mentor_id)
-                                  : ""
-                              );
-                            }}
-                          >
-                            Change mentor
-                          </button>
-                        )}
-                      </div>
+                      <strong className="mt-0.5 block text-ink">
+                        {detail.intern.second_mentor_name || "Unassigned"}
+                      </strong>
                     </div>
                     {detail.intern.exit_date && (
                       <div>
@@ -539,83 +621,111 @@ export function InternDetailModal({
                       </div>
                     )}
                   </div>
-
-                  {adminAccess && mentorPickerSlot && (
-                    <div className="flex flex-wrap items-end gap-2 rounded-xl border border-primary-border bg-primary-soft/40 p-3">
-                      <div className="min-w-48 flex-1">
-                        <FormField
-                          label={
-                            mentorPickerSlot === "primary"
-                              ? "Select First Mentor"
-                              : "Select Second Mentor"
-                          }
-                        >
-                          <Select
-                            ariaLabel="Select mentor"
-                            searchable
-                            value={pickedMentorId}
-                            onChange={setPickedMentorId}
-                            options={[
-                              { value: "", label: "Unassigned" },
-                              ...availableMentors
-                                .filter((m) => {
-                                  const other =
-                                    mentorPickerSlot === "primary"
-                                      ? detail.intern.second_mentor_id
-                                      : detail.intern.mentor_id;
-                                  return m.id !== other;
-                                })
-                                .map((m) => ({ value: String(m.id), label: m.name })),
-                            ]}
-                          />
-                        </FormField>
-                      </div>
-                      <button
-                        type="button"
-                        className="btn-secondary"
-                        onClick={() => setMentorPickerSlot(null)}
-                      >
-                        Cancel
-                      </button>
-                      <button
-                        type="button"
-                        className="btn-primary-gradient"
-                        onClick={async () => {
-                          const newMid = pickedMentorId ? Number(pickedMentorId) : null;
-                          const newName =
-                            availableMentors.find((m) => m.id === newMid)?.name || "Unassigned";
-                          const oldName =
-                            mentorPickerSlot === "primary"
-                              ? detail.intern.mentor_name || "Unassigned"
-                              : detail.intern.second_mentor_name || "Unassigned";
-                          await confirm({
-                            title: `Change ${mentorPickerSlot === "primary" ? "first" : "second"} mentor?`,
-                            description: `${detail.intern.name}: ${oldName} → ${newName}. Existing scores are preserved and this change is audit logged.`,
-                            confirmLabel: "Confirm change",
-                            successMessage: `Mentor updated to ${newName}.`,
-                            onConfirm: async (payload) => {
-                              await api.patch(`/people/interns/${detail.intern.id}/mentors`, {
-                                slot: mentorPickerSlot,
-                                mentor_id: newMid,
-                                note: payload.note || "",
-                              });
-                              setMentorPickerSlot(null);
-                              await loadDetail(detail.intern.id);
-                              await onUpdated();
-                            },
-                          });
-                        }}
-                      >
-                        Apply Mentor
-                      </button>
-                    </div>
-                  )}
+                  <div className="mt-2 border-t border-border-subtle pt-4">
+                    <div className="text-ink-muted">Notes</div>
+                    <p className="mt-2.5 whitespace-pre-wrap leading-relaxed text-ink">
+                      {detail.intern.notes || "No notes added."}
+                    </p>
+                  </div>
                 </div>
               ))}
 
             {/* TAB: MENTORS HISTORY */}
             {tab === "mentors" && (
-              <div className="rounded-xl border border-border-subtle bg-surface p-3">
+              <div className="space-y-3 rounded-xl border border-border-subtle bg-surface p-3.5">
+                <div className="flex items-center justify-between border-b border-border-subtle pb-2">
+                  <span className="text-[11px] font-semibold uppercase tracking-wider text-sapphire">
+                    Mentors History
+                  </span>
+                  {adminAccess && !isExitedIntern(detail.intern.status) && !editingMentors && (
+                    <button
+                      type="button"
+                      aria-label="Edit Mentors"
+                      className="btn-secondary !h-control-sm !px-3"
+                      onClick={() => {
+                        setEditPrimaryMentorId(
+                          detail.intern.mentor_id ? String(detail.intern.mentor_id) : ""
+                        );
+                        setEditSecondaryMentorId(
+                          detail.intern.second_mentor_id
+                            ? String(detail.intern.second_mentor_id)
+                            : ""
+                        );
+                        setEditingMentors(true);
+                      }}
+                    >
+                      <Edit3 className="h-3.5 w-3.5" />
+                      Edit
+                    </button>
+                  )}
+                </div>
+
+                {adminAccess && editingMentors && (
+                  <form
+                    onSubmit={handleSaveMentorsEdit}
+                    className="space-y-3 rounded-xl border border-primary-border bg-surface-subtle p-3"
+                  >
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                      <FormField label="First Mentor (Excel & SQL)">
+                        <Select
+                          ariaLabel="Select First Mentor"
+                          searchable
+                          value={editPrimaryMentorId}
+                          onChange={setEditPrimaryMentorId}
+                          options={[
+                            { value: "", label: "Unassigned" },
+                            ...availableMentors
+                              .filter(
+                                (m) =>
+                                  !editSecondaryMentorId || String(m.id) !== editSecondaryMentorId
+                              )
+                              .map((m) => ({ value: String(m.id), label: m.name })),
+                          ]}
+                        />
+                      </FormField>
+                      <FormField label="Second Mentor (Python & Fundamentals)">
+                        <Select
+                          ariaLabel="Select Second Mentor"
+                          searchable
+                          value={editSecondaryMentorId}
+                          onChange={setEditSecondaryMentorId}
+                          options={[
+                            { value: "", label: "Unassigned" },
+                            ...availableMentors
+                              .filter(
+                                (m) => !editPrimaryMentorId || String(m.id) !== editPrimaryMentorId
+                              )
+                              .map((m) => ({ value: String(m.id), label: m.name })),
+                          ]}
+                        />
+                      </FormField>
+                    </div>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <p className="text-[11px] text-ink-muted">
+                        First Mentor scores Excel &amp; SQL; Second Mentor scores Python &amp; Fundamentals. Select Unassigned to clear a slot.
+                      </p>
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          className="btn-secondary !h-control-sm !px-3"
+                          onClick={() => {
+                            syncFormFromDetail(detail);
+                            setEditingMentors(false);
+                          }}
+                        >
+                          Cancel
+                        </button>
+                        <button
+                          type="submit"
+                          className="btn-primary-gradient !h-control-sm !px-4"
+                        >
+                          Save
+                        </button>
+                      </div>
+                    </div>
+                  </form>
+                )}
+
                 {detail.mentor_history.length === 0 ? (
                   <p className="text-ink-muted">No mentor rotation history recorded yet.</p>
                 ) : (
@@ -623,24 +733,63 @@ export function InternDetailModal({
                     <thead className="h-table-head bg-table-head text-left text-[11px] font-semibold uppercase tracking-wider text-table-head-ink">
                       <tr>
                         <th className="px-3 py-0 align-middle">Mentor</th>
-                        <th className="px-3 py-0 align-middle">Phase</th>
+                        <th className="px-3 py-0 align-middle">Slot</th>
                         <th className="px-3 py-0 align-middle">Period</th>
                         <th className="px-3 py-0 align-middle">Confirmed</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-border-subtle">
-                      {detail.mentor_history.map((h) => (
-                        <tr key={`${h.batch_id}-${h.mentor_role}-${h.mentor_id}`} className="h-row-compact">
-                          <td className="px-3 py-0 align-middle font-medium text-ink">{h.mentor_name}</td>
-                          <td className="px-3 py-0 align-middle">Phase {h.phase}</td>
-                          <td className="px-3 py-0 align-middle text-ink-muted">
-                            {formatDate(h.period_start)} → {formatDate(h.period_end)}
-                          </td>
-                          <td className="px-3 py-0 align-middle text-ink-muted">
-                            {h.confirmed_at ? formatIstDateTime(h.confirmed_at) : "—"}
-                          </td>
-                        </tr>
-                      ))}
+                      {(() => {
+                        const firstPrimaryIdx = detail.mentor_history.findIndex(
+                          (item) =>
+                            item.mentor_role === "primary" &&
+                            detail.intern.mentor_id !== null &&
+                            item.mentor_id === detail.intern.mentor_id
+                        );
+                        const firstSecondaryIdx = detail.mentor_history.findIndex(
+                          (item) =>
+                            item.mentor_role === "secondary" &&
+                            detail.intern.second_mentor_id !== null &&
+                            item.mentor_id === detail.intern.second_mentor_id
+                        );
+                        const bothActive = firstPrimaryIdx >= 0 && firstSecondaryIdx >= 0;
+
+                        return detail.mentor_history.map((h, idx) => {
+                          const isCurrentPrimary = idx === firstPrimaryIdx;
+                          const isCurrentSecondary = idx === firstSecondaryIdx;
+                          const currentLabel = isCurrentPrimary
+                            ? bothActive
+                              ? "Current · First"
+                              : "Current"
+                            : isCurrentSecondary
+                            ? bothActive
+                              ? "Current · Second"
+                              : "Current"
+                            : null;
+                          return (
+                            <tr
+                              key={`${h.batch_id}-${h.mentor_role}-${h.mentor_id}-${idx}`}
+                              className="h-row-compact"
+                            >
+                              <td className="px-3 py-0 align-middle font-medium text-ink">
+                                <span className="inline-flex items-center gap-2">
+                                  <span>{h.mentor_name}</span>
+                                  {currentLabel && <StatusBadge label={currentLabel} variant="active" />}
+                                </span>
+                              </td>
+                              <td className="px-3 py-0 align-middle">
+                                {h.mentor_role === "secondary" ? "Second" : "First"} (Phase {h.phase})
+                              </td>
+                              <td className="px-3 py-0 align-middle tabular-nums text-ink-muted">
+                                {formatDate(h.period_start)} → {formatDate(h.period_end)}
+                              </td>
+                              <td className="px-3 py-0 align-middle text-ink-muted">
+                                {h.confirmed_at ? formatIstDateTime(h.confirmed_at) : "—"}
+                              </td>
+                            </tr>
+                          );
+                        });
+                      })()}
                     </tbody>
                   </table>
                 )}
@@ -651,201 +800,94 @@ export function InternDetailModal({
             {tab === "attendance" && (() => {
               const att = detail.attendance;
               const joiningDateStr = att.joining_date || detail.intern.start_date;
-              const totalDays = att.total_days_since_joining ?? 0;
               const workingDays = att.working_days_elapsed ?? 0;
-              const nonWorkingDays = att.non_working_days ?? Math.max(0, totalDays - workingDays);
               const leaveTaken = att.leave_days_taken ?? detail.leave_summary.total_days;
               const wfhTaken = att.wfh_days_taken ?? (att.wfh_records?.length ?? 0);
               const presentDays =
                 att.present_days_in_duration ?? Math.max(0, workingDays - leaveTaken);
-              const attPct = att.duration_attendance_percentage ?? att.attendance_percentage;
-              const workingPct =
-                totalDays > 0 ? ((workingDays / totalDays) * 100).toFixed(1) : null;
-              const nonWorkingPct =
-                totalDays > 0 ? ((nonWorkingDays / totalDays) * 100).toFixed(1) : null;
-              const presentPct =
-                workingDays > 0 ? ((presentDays / workingDays) * 100).toFixed(1) : null;
+              const attPct =
+                att.duration_attendance_percentage !== undefined
+                  ? att.duration_attendance_percentage
+                  : att.attendance_percentage;
 
               const combinedHistory = [
                 ...detail.leave_records.map((lr) => ({
                   key: `leave-${lr.id}`,
+                  rawId: lr.id,
                   kind: "leave" as const,
                   date: lr.date,
-                  days: lr.days,
-                  note: lr.reason || "—",
+                  note:
+                    lr.days === 0.5
+                      ? `Half day${lr.reason ? ` · ${lr.reason}` : ""}`
+                      : lr.reason || "—",
                 })),
                 ...(att.wfh_records || []).map((wr) => ({
                   key: `wfh-${wr.id}`,
+                  rawId: wr.id,
                   kind: "wfh" as const,
                   date: wr.date,
-                  days: 1,
                   note: wr.notes || "—",
                 })),
-              ].sort((a, b) => b.date.localeCompare(a.date));
+              ].sort((a, b) => b.date.localeCompare(a.date) || b.rawId - a.rawId);
 
               return (
                 <div className="space-y-3 rounded-xl border border-border-subtle bg-surface p-3.5 text-xs">
-                  <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
-                    <div className="rounded-lg border border-border-subtle bg-surface-subtle p-2.5">
-                      <div className="text-[11px] font-medium text-ink-muted">
-                        Total Duration (Joining → {isExitedIntern(detail.intern.status) ? "Exit" : "Today"})
+                  <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border-subtle bg-surface-subtle px-4 py-3">
+                    <div className="space-y-0.5">
+                      <div className="text-sm font-semibold tabular-nums text-ink">
+                        Present {cleanNumber(presentDays)} / {workingDays} working days (
+                        {attPct !== null ? `${cleanNumber(attPct)}%` : "N/A"})
                       </div>
-                      <strong className="mt-0.5 block text-base tabular-nums text-ink">
-                        {formatDays(totalDays)}
-                      </strong>
-                      <div className="text-[11px] text-ink-muted">
-                        {formatDate(joiningDateStr)} → {att.as_of_date ? formatDate(att.as_of_date) : "Today"}
-                      </div>
-                    </div>
-                    <div className="rounded-lg border border-border-subtle bg-surface-subtle p-2.5">
-                      <div className="text-[11px] font-medium text-ink-muted">Working Days</div>
-                      <strong className="mt-0.5 block text-base tabular-nums text-ink">
-                        {formatDays(workingDays)}
-                      </strong>
-                      <div className="text-[11px] text-ink-muted">
-                        {workingPct !== null ? `${workingPct}% of total duration` : "Excludes weekends & holidays"}
+                      <div className="text-[11px] tabular-nums text-ink-muted">
+                        {formatDate(joiningDateStr)} –{" "}
+                        {att.as_of_date ? formatDate(att.as_of_date) : "Today"}
                       </div>
                     </div>
-                    <div className="rounded-lg border border-border-subtle bg-surface-subtle p-2.5">
-                      <div className="text-[11px] font-medium text-ink-muted">Attendance</div>
-                      <strong className="mt-0.5 block text-base tabular-nums text-ink">
-                        {attPct !== null ? `${attPct}%` : "N/A"}
-                      </strong>
-                      <div className="text-[11px] text-ink-muted">
-                        {formatDays(presentDays)} present of {formatDays(workingDays)}
+                    <div className="flex flex-wrap items-center gap-3">
+                      <div className="flex items-center gap-1.5">
+                        <span className="text-[11px] font-medium text-ink-muted">Leave</span>
+                        <Chip kind="days">{formatDays(leaveTaken)}</Chip>
+                      </div>
+                      <div className="flex items-center gap-1.5">
+                        <span className="text-[11px] font-medium text-ink-muted">WFH</span>
+                        <Chip kind="days">{formatDays(wfhTaken)}</Chip>
                       </div>
                     </div>
-                  </div>
-
-                  <div className="overflow-x-auto rounded-lg border border-border-subtle">
-                    <table className="w-full border-collapse text-xs">
-                      <thead className="h-table-head bg-table-head text-[11px] font-semibold uppercase tracking-wider text-table-head-ink">
-                        <tr>
-                          <th className="px-3 py-0 text-left align-middle">Attendance Figure</th>
-                          <th className="w-28 px-3 py-0 text-right align-middle">Days</th>
-                          <th className="px-3 py-0 text-left align-middle">Share of Duration</th>
-                          <th className="px-3 py-0 text-left align-middle">Description</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-border-subtle bg-surface">
-                        <tr className="h-row-compact">
-                          <td className="px-3 py-0 align-middle font-semibold text-ink">
-                            Total Days Since Joining
-                          </td>
-                          <td className="w-28 px-3 py-0 text-right align-middle">
-                            <Chip kind="days">{formatDays(totalDays)}</Chip>
-                          </td>
-                          <td className="px-3 py-0 align-middle tabular-nums text-ink-muted">
-                            100% of total duration
-                          </td>
-                          <td className="px-3 py-0 align-middle text-ink-muted">
-                            Calendar days from joining date
-                          </td>
-                        </tr>
-                        <tr className="h-row-compact">
-                          <td className="px-3 py-0 align-middle font-semibold text-ink">
-                            Working Days
-                          </td>
-                          <td className="w-28 px-3 py-0 text-right align-middle">
-                            <Chip kind="days">{formatDays(workingDays)}</Chip>
-                          </td>
-                          <td className="px-3 py-0 align-middle tabular-nums text-ink-muted">
-                            {totalDays > 0
-                              ? `${formatDays(workingDays)} of ${formatDays(totalDays)} (${workingPct}%)`
-                              : "—"}
-                          </td>
-                          <td className="px-3 py-0 align-middle text-ink-muted">
-                            Scheduled weekdays excluding holidays
-                          </td>
-                        </tr>
-                        <tr className="h-row-compact">
-                          <td className="px-3 py-0 align-middle font-medium text-ink">
-                            Weekends &amp; Holidays
-                          </td>
-                          <td className="w-28 px-3 py-0 text-right align-middle tabular-nums text-ink-muted">
-                            {formatDays(nonWorkingDays)}
-                          </td>
-                          <td className="px-3 py-0 align-middle tabular-nums text-ink-muted">
-                            {totalDays > 0
-                              ? `${formatDays(nonWorkingDays)} of ${formatDays(totalDays)} (${nonWorkingPct}%)`
-                              : "—"}
-                          </td>
-                          <td className="px-3 py-0 align-middle text-ink-muted">
-                            Non-working calendar days
-                          </td>
-                        </tr>
-                        <tr className="h-row-compact">
-                          <td className="px-3 py-0 align-middle font-semibold text-ink">
-                            Days Present
-                          </td>
-                          <td className="w-28 px-3 py-0 text-right align-middle">
-                            <Chip kind="days">{formatDays(presentDays)}</Chip>
-                          </td>
-                          <td className="px-3 py-0 align-middle tabular-nums text-ink-muted">
-                            {workingDays > 0
-                              ? `${formatDays(presentDays)} of ${formatDays(workingDays)} working (${presentPct}%)`
-                              : "—"}
-                          </td>
-                          <td className="px-3 py-0 align-middle text-ink-muted">
-                            In-office &amp; WFH days worked
-                          </td>
-                        </tr>
-                        <tr className="h-row-compact">
-                          <td className="px-3 py-0 align-middle font-semibold text-ink">
-                            Leave Taken
-                          </td>
-                          <td className="w-28 px-3 py-0 text-right align-middle">
-                            <Chip kind="days">{formatDays(leaveTaken)}</Chip>
-                          </td>
-                          <td className="px-3 py-0 align-middle text-ink-muted">—</td>
-                          <td className="px-3 py-0 align-middle text-ink-muted">
-                            Total leave days taken
-                          </td>
-                        </tr>
-                        <tr className="h-row-compact">
-                          <td className="px-3 py-0 align-middle font-semibold text-ink">
-                            WFH Days
-                          </td>
-                          <td className="w-28 px-3 py-0 text-right align-middle">
-                            <Chip kind="days">{formatDays(wfhTaken)}</Chip>
-                          </td>
-                          <td className="px-3 py-0 align-middle text-ink-muted">—</td>
-                          <td className="px-3 py-0 align-middle text-ink-muted">
-                            Total work-from-home days taken
-                          </td>
-                        </tr>
-                      </tbody>
-                    </table>
                   </div>
 
                   {combinedHistory.length === 0 ? (
-                    <div className="rounded-lg border border-border-subtle bg-surface-subtle px-3 py-3 text-center text-ink-muted">
+                    <div className="rounded-lg border border-border-subtle bg-surface-subtle px-3 py-4 text-center text-ink-muted">
                       No leave or WFH entries recorded yet.
                     </div>
                   ) : (
-                    <div className="max-h-44 divide-y divide-border-subtle overflow-y-auto rounded-lg border border-border-subtle">
-                      {combinedHistory.map((item) => (
-                        <div
-                          key={item.key}
-                          className="flex flex-wrap items-center justify-between gap-2 px-3 py-1.5"
-                        >
-                          <div className="flex items-center gap-2">
-                            <strong className="tabular-nums text-ink">{formatDate(item.date)}</strong>
-                            <StatusBadge
-                              label={
-                                item.kind === "wfh"
-                                  ? "WFH"
-                                  : item.days === 0.5
-                                  ? "Leave (Half day)"
-                                  : "Leave"
-                              }
-                              variant={item.kind === "wfh" ? "info" : "warning"}
-                            />
-                            <span className="tabular-nums text-ink-muted">{formatDays(item.days)}</span>
-                          </div>
-                          <span className="truncate text-ink-muted">{item.note}</span>
-                        </div>
-                      ))}
+                    <div className="max-h-60 overflow-x-auto overflow-y-auto rounded-lg border border-border-subtle">
+                      <table className="w-full border-collapse text-xs">
+                        <thead className="sticky top-0 h-table-head bg-table-head text-[11px] font-semibold uppercase tracking-wider text-table-head-ink">
+                          <tr>
+                            <th className="w-28 px-3 py-0 text-left align-middle">Date</th>
+                            <th className="w-28 px-3 py-0 text-left align-middle">Type</th>
+                            <th className="px-3 py-0 text-left align-middle">Reason</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-border-subtle bg-surface">
+                          {combinedHistory.map((item) => (
+                            <tr key={item.key} className="h-row-compact">
+                              <td className="w-28 px-3 py-0 align-middle font-medium tabular-nums text-ink">
+                                {formatDate(item.date)}
+                              </td>
+                              <td className="w-28 px-3 py-0 align-middle">
+                                <StatusBadge
+                                  label={item.kind === "wfh" ? "WFH" : "Leave"}
+                                  variant={item.kind === "wfh" ? "info" : "warning"}
+                                />
+                              </td>
+                              <td className="px-3 py-2 align-middle text-ink-muted">
+                                {item.note}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
                     </div>
                   )}
                 </div>
@@ -866,7 +908,7 @@ export function InternDetailModal({
             {/* TAB: NOTES */}
             {tab === "notes" && (
               <div className="space-y-3">
-                <form onSubmit={handleAddNote} className="flex gap-2">
+                <form onSubmit={handleAddNote} className="flex items-center gap-2">
                   <input
                     className="field-input flex-1"
                     disabled={isExitedIntern(detail.intern.status)}
@@ -883,7 +925,7 @@ export function InternDetailModal({
                     type="submit"
                     disabled={isExitedIntern(detail.intern.status)}
                     title={isExitedIntern(detail.intern.status) ? EXITED_LOCK_TOOLTIP : undefined}
-                    className="btn-primary-gradient shrink-0"
+                    className="btn-primary-gradient !h-control-lg shrink-0"
                   >
                     Add Note
                   </button>

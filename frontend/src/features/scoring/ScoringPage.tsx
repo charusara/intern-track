@@ -4,13 +4,14 @@ import {
   ChevronLeft,
   ChevronRight,
   ClipboardCheck,
+  Edit3,
   HelpCircle,
   Search,
   Settings2,
 } from "lucide-react";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import { useConfirm } from "../../components/ConfirmDialog";
+import { useConfirm, useMessages } from "../../components/ConfirmDialog";
 import { EmptyState } from "../../components/EmptyState";
 import { InternScoringPanel } from "../../components/InternScoringPanel";
 import { ALLOCATED_DEPARTMENTS, RoleFitBadge, StatusBadge, roleFitBadgeClasses } from "../../components/StatusBadge";
@@ -29,6 +30,7 @@ export function ScoringPage() {
   const { selectedBatchId, selectedBatch } = useBatch();
   const adminAccess = isHeadOrManager(user?.role);
   const confirm = useConfirm();
+  const messages = useMessages();
   const [searchParams, setSearchParams] = useSearchParams();
 
   const initialTab =
@@ -69,6 +71,7 @@ export function ScoringPage() {
   const [departmentFilter, setDepartmentFilter] = useState<string>("");
   const [weightMin, setWeightMin] = useState<string>("");
   const [weightMax, setWeightMax] = useState<string>("");
+  const [editingWeights, setEditingWeights] = useState(false);
   const [weightDraft, setWeightDraft] = useState<Record<string, string>>({
     Excel: "0.2",
     SQL: "0.3",
@@ -86,10 +89,12 @@ export function ScoringPage() {
         `/scoring/interns?${params.toString()}`
       );
       setInterns(res.items);
+    } catch (err) {
+      messages.fromError(err, "Failed to load scoring intern list.");
     } finally {
       setLoadingList(false);
     }
-  }, [selectedBatchId, viewMode]);
+  }, [selectedBatchId, viewMode, messages]);
 
   const loadScorecard = useCallback(async () => {
     if (!adminAccess) return;
@@ -105,10 +110,12 @@ export function ScoringPage() {
         Python: String(sc.weights.Python ?? 0.3),
         "Data Fundamentals": String(sc.weights["Data Fundamentals"] ?? 0.2),
       });
+    } catch (err) {
+      messages.fromError(err, "Failed to load cohort scorecard.");
     } finally {
       setLoadingScorecard(false);
     }
-  }, [adminAccess, selectedBatchId]);
+  }, [adminAccess, selectedBatchId, messages]);
 
   useEffect(() => {
     loadInternList();
@@ -119,6 +126,17 @@ export function ScoringPage() {
       loadScorecard();
     }
   }, [adminAccess, tab, loadScorecard]);
+
+  useEffect(() => {
+    const onInternUpdated = () => {
+      loadInternList();
+      if (adminAccess && tab === "scorecard") {
+        loadScorecard();
+      }
+    };
+    window.addEventListener("interntrack:intern-updated", onInternUpdated);
+    return () => window.removeEventListener("interntrack:intern-updated", onInternUpdated);
+  }, [loadInternList, adminAccess, tab, loadScorecard]);
 
   const filteredInterns = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -173,6 +191,7 @@ export function ScoringPage() {
       successMessage: "Scoring weights updated.",
       onConfirm: async () => {
         await api.put("/scoring/weights", payload);
+        setEditingWeights(false);
         await loadScorecard();
       },
     });
@@ -242,10 +261,10 @@ export function ScoringPage() {
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
           <div className="surface-card space-y-3 lg:sticky lg:top-4 lg:col-span-4 lg:self-start">
             <div className="relative">
-              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-muted" />
+              <Search className="pointer-events-none absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-muted" />
               <input
                 type="search"
-                className="field-input pl-9"
+                className="field-input field-input-search"
                 placeholder="Search intern name or ID..."
                 value={search}
                 onChange={(e) => {
@@ -437,27 +456,73 @@ export function ScoringPage() {
                           Weighted total multiplies each scored subject by its weight above and divides by total entered weights; overall score is the plain average of subjects that have been entered (unscored subjects are ignored).
                         </div>
                       </details>
-                      <Button type="submit" variant="secondary" size="sm">
-                        Save weights
-                      </Button>
+                      {editingWeights ? (
+                        <>
+                          <Button
+                            type="button"
+                            variant="secondary"
+                            size="sm"
+                            onClick={() => {
+                              setWeightDraft({
+                                Excel: String(scorecard.weights.Excel ?? 0.2),
+                                SQL: String(scorecard.weights.SQL ?? 0.3),
+                                Python: String(scorecard.weights.Python ?? 0.3),
+                                "Data Fundamentals": String(
+                                  scorecard.weights["Data Fundamentals"] ?? 0.2
+                                ),
+                              });
+                              setEditingWeights(false);
+                            }}
+                          >
+                            Cancel
+                          </Button>
+                          <Button type="submit" variant="primary" size="sm">
+                            Save weights
+                          </Button>
+                        </>
+                      ) : (
+                        <Button
+                          type="button"
+                          variant="secondary"
+                          size="sm"
+                          onClick={() => setEditingWeights(true)}
+                        >
+                          <Edit3 className="h-3.5 w-3.5" />
+                          Edit
+                        </Button>
+                      )}
                     </div>
                   </div>
                   <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-                    {SUBJECT_LIST.map((subj) => (
-                      <label key={subj} className="space-y-1 text-[11px] font-medium text-ink-muted">
-                        <span className="block truncate">{subj}</span>
-                        <input
-                          type="number"
-                          step="0.05"
-                          min="0.05"
-                          className="field-input !h-control-sm py-1 text-xs tabular-nums"
-                          value={weightDraft[subj] ?? "0.25"}
-                          onChange={(e) =>
-                            setWeightDraft((prev) => ({ ...prev, [subj]: e.target.value }))
-                          }
-                        />
-                      </label>
-                    ))}
+                    {SUBJECT_LIST.map((subj) =>
+                      editingWeights ? (
+                        <label key={subj} className="space-y-1 text-[11px] font-medium text-ink-muted">
+                          <span className="block truncate">{subj}</span>
+                          <input
+                            type="number"
+                            step="0.05"
+                            min="0.05"
+                            className="field-input text-xs tabular-nums"
+                            value={weightDraft[subj] ?? "0.25"}
+                            onChange={(e) =>
+                              setWeightDraft((prev) => ({ ...prev, [subj]: e.target.value }))
+                            }
+                          />
+                        </label>
+                      ) : (
+                        <div
+                          key={subj}
+                          className="rounded-lg border border-border-subtle bg-surface-subtle p-2"
+                        >
+                          <span className="block truncate text-[11px] font-medium text-ink-muted">
+                            {subj}
+                          </span>
+                          <strong className="mt-0.5 block text-sm tabular-nums text-ink">
+                            {scorecard.weights[subj] ?? 0.25}
+                          </strong>
+                        </div>
+                      )
+                    )}
                   </div>
                 </form>
               </div>
@@ -479,11 +544,11 @@ export function ScoringPage() {
                 <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border-subtle bg-surface-subtle px-4 py-2.5 text-xs">
                   <div className="flex flex-wrap items-center gap-2.5">
                     <div className="relative w-56">
-                      <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ink-muted" />
+                      <Search className="pointer-events-none absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-muted" />
                       <input
                         type="search"
                         aria-label="Search scorecard interns"
-                        className="field-input h-control-sm pl-8 text-xs"
+                        className="field-input field-input-search text-xs"
                         placeholder="Search intern name or ID..."
                         value={scorecardSearch}
                         onChange={(e) => setScorecardSearch(e.target.value)}
@@ -532,7 +597,7 @@ export function ScoringPage() {
                       max="5"
                       aria-label="Minimum weightage"
                       placeholder="Min"
-                      className="field-input h-control-sm w-24 text-xs tabular-nums"
+                      className="field-input w-24 text-xs tabular-nums"
                       value={weightMin}
                       onChange={(e) => setWeightMin(e.target.value)}
                     />
@@ -544,7 +609,7 @@ export function ScoringPage() {
                       max="5"
                       aria-label="Maximum weightage"
                       placeholder="Max"
-                      className="field-input h-control-sm w-24 text-xs tabular-nums"
+                      className="field-input w-24 text-xs tabular-nums"
                       value={weightMax}
                       onChange={(e) => setWeightMax(e.target.value)}
                     />

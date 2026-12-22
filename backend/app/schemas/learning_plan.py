@@ -98,6 +98,8 @@ class EmailPreviewRequest(BaseModel):
 class EmailTestSendRequest(BaseModel):
     week_number: int | None = None
     batch_id: int | None = None
+    recipient_email: str | None = Field(default=None, max_length=255)
+    preview_recipient_name: str | None = Field(default=None, max_length=255)
     subject: str | None = None
     body: str | None = None
     attach_material: bool = True

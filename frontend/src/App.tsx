@@ -118,7 +118,11 @@ export function AppRoutes() {
   }
 
   if (!user) {
-    return <LoginPage />;
+    return (
+      <ConfirmProvider>
+        <LoginPage />
+      </ConfirmProvider>
+    );
   }
 
   return (

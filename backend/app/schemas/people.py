@@ -88,6 +88,7 @@ class UserResponse(BaseModel):
     deactivated_at: datetime | None = None
     deactivation_note: str | None = None
     batch_ids: list[int] = Field(default_factory=list)
+    batch_year: int | None = None
     created_at: datetime
 
     model_config = {"from_attributes": True}

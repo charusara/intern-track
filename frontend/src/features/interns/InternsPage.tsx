@@ -11,7 +11,7 @@ import {
 } from "lucide-react";
 import React, { useCallback, useEffect, useState } from "react";
 import { useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
-import { useConfirm } from "../../components/ConfirmDialog";
+import { useConfirm, useMessages } from "../../components/ConfirmDialog";
 import { DataTable } from "../../components/DataTable";
 import { FormField } from "../../components/FormField";
 import { Modal } from "../../components/Modal";
@@ -50,6 +50,7 @@ export function InternsPage() {
   const { user } = useAuth();
   const { batches, selectedBatchId, selectedBatch, refreshBatches } = useBatch();
   const confirm = useConfirm();
+  const messages = useMessages();
   const [searchParams, setSearchParams] = useSearchParams();
   const { internId: routeParamId } = useParams<{ internId?: string }>();
   const navigate = useNavigate();
@@ -78,8 +79,7 @@ export function InternsPage() {
   });
   const [loading, setLoading] = useState(false);
 
-  const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   const openFromParam = searchParams.get("open");
   const resolvedRouteId = routeParamId ? Number(routeParamId) : openFromParam ? Number(openFromParam) : null;
@@ -131,7 +131,7 @@ export function InternsPage() {
   const loadInterns = useCallback(
     async (targetPage = page, targetSize = pageSize) => {
       setLoading(true);
-      setError(null);
+      setLoadError(null);
       try {
         const params = new URLSearchParams({
           page: String(targetPage),
@@ -151,7 +151,8 @@ export function InternsPage() {
         const res = await api.get<PaginatedInterns>(`/people/interns/search?${params.toString()}`);
         setPaged(res);
       } catch (err) {
-        setError(err instanceof ApiError ? err.message : "Failed to load interns.");
+        setLoadError(err instanceof ApiError ? err.message : "Failed to load interns.");
+        messages.fromError(err, "Failed to load interns.");
       } finally {
         setLoading(false);
       }
@@ -181,6 +182,14 @@ export function InternsPage() {
   async function refreshAll() {
     await Promise.all([loadInterns(page, pageSize), loadMasterData()]);
   }
+
+  useEffect(() => {
+    const onInternUpdated = () => {
+      Promise.all([loadInterns(page, pageSize), loadMasterData()]).catch(() => {});
+    };
+    window.addEventListener("interntrack:intern-updated", onInternUpdated);
+    return () => window.removeEventListener("interntrack:intern-updated", onInternUpdated);
+  }, [loadInterns, loadMasterData, page, pageSize]);
 
   async function handleCreateBatch(e: React.FormEvent) {
     e.preventDefault();
@@ -315,17 +324,12 @@ export function InternsPage() {
           </div>
         )}
 
-      {error && (
+      {loadError && (
         <div
           role="alert"
           className="rounded-xl border border-danger-border bg-danger-soft px-4 py-2.5 text-xs text-danger-ink"
         >
-          {error}
-        </div>
-      )}
-      {notice && (
-        <div className="rounded-xl border border-primary-border bg-primary-soft px-4 py-2.5 text-xs text-primary-pressed">
-          {notice}
+          {loadError}
         </div>
       )}
 
@@ -333,10 +337,10 @@ export function InternsPage() {
       <div className="surface-card space-y-3">
         <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-12">
           <div className="relative lg:col-span-4">
-            <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-ink-muted" />
+            <Search className="pointer-events-none absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-muted" />
             <input
               type="search"
-              className="field-input pl-9 text-xs"
+              className="field-input field-input-search text-xs"
               placeholder="Search name, ID, email, mentor..."
               value={search}
               onChange={(e) => {
@@ -528,7 +532,6 @@ export function InternsPage() {
         defaultRole="intern"
         onClose={() => setAddPersonOpen(false)}
         onCreated={async () => {
-          setNotice("Person saved.");
           await refreshAll();
         }}
       />
@@ -537,7 +540,6 @@ export function InternsPage() {
         open={pasteOpen}
         onClose={() => setPasteOpen(false)}
         onImported={async () => {
-          setNotice("Imported pasted rows.");
           await refreshAll();
         }}
       />
@@ -610,8 +612,8 @@ export function InternsPage() {
                 <div className="flex items-center justify-between gap-2">
                   <div>
                     <strong className="text-ink">{b.name}</strong>
-                    <div className="text-[11px] text-ink-muted">
-                      {b.start_date} → {b.end_date || "Ongoing"}
+                    <div className="text-[11px] tabular-nums text-ink-muted">
+                      {formatDate(b.start_date)} → {b.end_date ? formatDate(b.end_date) : "Ongoing"}
                     </div>
                   </div>
                   <div className="flex items-center gap-2">

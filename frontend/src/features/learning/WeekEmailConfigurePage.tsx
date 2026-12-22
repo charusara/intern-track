@@ -27,18 +27,24 @@ import {
 } from "lucide-react";
 import React, { useEffect, useMemo, useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
-import { useConfirm } from "../../components/ConfirmDialog";
+import {
+  EmailDeliveryList,
+  useConfirm,
+  useMessages,
+} from "../../components/ConfirmDialog";
 import { Modal } from "../../components/Modal";
 import { Select } from "../../components/Select";
 import { StatusBadge } from "../../components/StatusBadge";
 import { Chip, PageHeader } from "../../components/ui";
 import {
-  ApiError,
   api,
   downloadScheduleAttachment,
   downloadWeekAttachment,
+  formatErrorMessage,
   formatIstDateTime,
 } from "../../lib/api";
+import { useAuth } from "../../lib/auth";
+import { formatEmailErrorReason, scheduleToDeliveryItems, summarizeEmailError } from "../../lib/errors";
 import { formatDate, formatFileSize } from "../../lib/format";
 import type {
   Batch,
@@ -185,12 +191,13 @@ export function WeekEmailConfigurePanel({
 }: WeekEmailConfigurePanelProps) {
   const navigate = useNavigate();
   const confirm = useConfirm();
+  const messages = useMessages();
+  const { user } = useAuth();
 
   const weekNum = Math.max(1, Number(propWeekNumber) || 1);
 
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   const [batches, setBatches] = useState<Batch[]>([]);
   const [selectedBatchId, setSelectedBatchId] = useState(propBatchId);
@@ -204,6 +211,11 @@ export function WeekEmailConfigurePanel({
   const [excelModalOpen, setExcelModalOpen] = useState(false);
   const [attachmentSheetIndex, setAttachmentSheetIndex] = useState(0);
   const [topicsModalOpen, setTopicsModalOpen] = useState(false);
+  const [statusModalOpen, setStatusModalOpen] = useState(false);
+  const [sendTestModalOpen, setSendTestModalOpen] = useState(false);
+  const [testEmailInput, setTestEmailInput] = useState("");
+  const [testPreviewEmail, setTestPreviewEmail] = useState("");
+  const [testAttachWorkbook, setTestAttachWorkbook] = useState(true);
 
   const [eligibleInterns, setEligibleInterns] = useState<
     { id: number; name: string; email: string; batch_id: number | null; batch_name: string | null }[]
@@ -218,7 +230,6 @@ export function WeekEmailConfigurePanel({
   const [addEmail, setAddEmail] = useState("");
   const [addType, setAddType] = useState<"intern" | "head" | "custom">("custom");
   const [addingRecipient, setAddingRecipient] = useState(false);
-  const [recipientErr, setRecipientErr] = useState<string | null>(null);
 
   const [editingRecipientId, setEditingRecipientId] = useState<number | null>(null);
   const [editRecName, setEditRecName] = useState("");
@@ -241,7 +252,7 @@ export function WeekEmailConfigurePanel({
 
   async function loadPageData(batchIdStr = selectedBatchId) {
     setLoading(true);
-    setError(null);
+    setLoadError(null);
     try {
       const bList = await api.get<Batch[]>("/people/batches?include_inactive=false");
       setBatches(bList);
@@ -314,7 +325,9 @@ export function WeekEmailConfigurePanel({
         setSchedTime(dt.time);
       }
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Failed to load week email configuration.");
+      const msg = formatErrorMessage(err, "Failed to load week email configuration.");
+      setLoadError(msg);
+      messages.fromError(err, "Failed to load week email configuration.");
     } finally {
       setLoading(false);
     }
@@ -425,10 +438,13 @@ export function WeekEmailConfigurePanel({
 
   async function handleAddRecipient(e: React.FormEvent) {
     e.preventDefault();
-    setRecipientErr(null);
     const cleanEmail = addEmail.trim().toLowerCase();
     if (!EMAIL_VALID_RE.test(cleanEmail)) {
-      setRecipientErr("Enter a valid email address.");
+      messages.error({
+        title: "Invalid email address",
+        reason: `"${addEmail.trim() || "(empty)"}" is not a valid email address.`,
+        nextStep: "Enter a valid email address (e.g. name@company.com) and click Add.",
+      });
       return;
     }
     setAddingRecipient(true);
@@ -445,19 +461,22 @@ export function WeekEmailConfigurePanel({
       if (!previewEmailTarget) setPreviewEmailTarget(cleanEmail);
       setAddName("");
       setAddEmail("");
-      setNotice(`Added recipient ${cleanEmail}.`);
+      messages.success(`Added recipient ${cleanEmail}.`);
     } catch (err) {
-      setRecipientErr(err instanceof ApiError ? err.message : "Failed to add recipient.");
+      messages.fromError(err, "Failed to add recipient.", "Check that the email is unique and try again.");
     } finally {
       setAddingRecipient(false);
     }
   }
 
   async function handleSaveRecipientEdit(recId: number, oldEmail: string) {
-    setRecipientErr(null);
     const cleanEmail = editRecEmail.trim().toLowerCase();
     if (!EMAIL_VALID_RE.test(cleanEmail)) {
-      setRecipientErr("Enter a valid email address.");
+      messages.error({
+        title: "Invalid email address",
+        reason: `"${editRecEmail.trim() || "(empty)"}" is not a valid email address.`,
+        nextStep: "Enter a valid email address and click Save.",
+      });
       return;
     }
     setSavingRecipientEdit(true);
@@ -472,9 +491,9 @@ export function WeekEmailConfigurePanel({
         setSelectedEmails((prev) => prev.map((em) => (em.toLowerCase() === oldEmail ? cleanEmail : em)));
       }
       setEditingRecipientId(null);
-      setNotice(`Updated recipient ${cleanEmail}.`);
+      messages.success(`Updated recipient ${cleanEmail}.`);
     } catch (err) {
-      setRecipientErr(err instanceof ApiError ? err.message : "Failed to update recipient.");
+      messages.fromError(err, "Failed to update recipient.", "Check the recipient details and try again.");
     } finally {
       setSavingRecipientEdit(false);
     }
@@ -492,10 +511,14 @@ export function WeekEmailConfigurePanel({
       destructive: true,
     });
     if (!ok) return;
-    await api.delete(`/learning-plan/recipients/${cand.savedId}`);
-    await refreshRecipientsList();
-    setSelectedEmails((prev) => prev.filter((em) => em.toLowerCase() !== cand.email));
-    setNotice(`Removed recipient ${cand.email}.`);
+    try {
+      await api.delete(`/learning-plan/recipients/${cand.savedId}`);
+      await refreshRecipientsList();
+      setSelectedEmails((prev) => prev.filter((em) => em.toLowerCase() !== cand.email));
+      messages.success(`Removed recipient ${cand.email}.`);
+    } catch (err) {
+      messages.fromError(err, "Failed to remove recipient.");
+    }
   }
 
   async function handleSaveOrSend(sendNow: boolean) {
@@ -508,7 +531,10 @@ export function WeekEmailConfigurePanel({
     const scheduledIso = `${schedDate}T${schedTime}:00+05:30`;
     const atts = attachWorkbook ? [attachmentPreview?.filename || "Learning_Material.xlsx"] : [];
 
-    await confirm({
+    let savedSchedule: EmailSchedule | null = null;
+    let sendError: unknown = null;
+
+    const confirmed = await confirm({
       title: sendNow
         ? `Send Week ${weekDetail.week_number} email now?`
         : isEdit
@@ -520,21 +546,27 @@ export function WeekEmailConfigurePanel({
       confirmLabel: sendNow ? "Send now" : isEdit ? "Save schedule" : "Schedule email",
       onConfirm: async () => {
         setSaving(true);
-        setError(null);
         try {
           if (isEdit && activeSchedule) {
-            await api.patch(`/learning-plan/emails/schedules/${activeSchedule.id}`, {
-              subject: emailSubject,
-              body: emailBody,
-              recipient_emails: selectedEmails,
-              scheduled_for: scheduledIso,
-              attachments: atts,
-            });
+            const patched = await api.patch<EmailSchedule>(
+              `/learning-plan/emails/schedules/${activeSchedule.id}`,
+              {
+                subject: emailSubject,
+                body: emailBody,
+                recipient_emails: selectedEmails,
+                scheduled_for: scheduledIso,
+                attachments: atts,
+              }
+            );
             if (sendNow) {
-              await api.post(`/learning-plan/emails/schedules/${activeSchedule.id}/send-now`);
+              savedSchedule = await api.post<EmailSchedule>(
+                `/learning-plan/emails/schedules/${activeSchedule.id}/send-now`
+              );
+            } else {
+              savedSchedule = patched;
             }
           } else {
-            await api.post("/learning-plan/emails/schedules", {
+            savedSchedule = await api.post<EmailSchedule>("/learning-plan/emails/schedules", {
               week_number: weekDetail.week_number,
               batch_id: selectedBatchId ? Number(selectedBatchId) : null,
               subject: emailSubject,
@@ -545,18 +577,47 @@ export function WeekEmailConfigurePanel({
               send_immediately: sendNow,
             });
           }
-          setNotice(
-            sendNow
-              ? `Week ${weekDetail.week_number} email dispatched.`
-              : `Week ${weekDetail.week_number} schedule and configuration saved.`
-          );
           await loadPageData(selectedBatchId);
           onSaved?.();
+        } catch (err) {
+          sendError = err;
+          throw err;
         } finally {
           setSaving(false);
         }
       },
     });
+
+    if (!confirmed || sendError) return;
+
+    const resSchedule = savedSchedule as EmailSchedule | null;
+    if (!sendNow) {
+      messages.success(`Week ${weekDetail.week_number} schedule and configuration saved.`);
+      return;
+    }
+
+    const items = scheduleToDeliveryItems(resSchedule);
+    const hasFailures =
+      resSchedule?.status === "failed" || items.some((entry) => entry.status === "failed");
+
+    if (hasFailures) {
+      messages.error({
+        title: `Week ${weekDetail.week_number} email delivery failed`,
+        reason: summarizeEmailError(resSchedule?.last_error),
+        nextStep:
+          "Review the failing recipients below, verify Gmail credentials and email addresses, and click Retry Send.",
+        emailResults: items,
+      });
+    } else {
+      const sentRecipients = items.filter((entry) => entry.status === "sent");
+      messages.success(
+        sentRecipients.length > 0
+          ? `Sent Week ${weekDetail.week_number} email to ${sentRecipients
+              .map((entry) => entry.recipient)
+              .join(", ")}.`
+          : `Week ${weekDetail.week_number} email sent.`
+      );
+    }
   }
 
   async function handleCancelSchedule(scheduleId: number) {
@@ -575,20 +636,64 @@ export function WeekEmailConfigurePanel({
     });
   }
 
-  async function handleSendTest() {
+  function openSendTestModal() {
     if (!weekDetail) return;
-    setError(null);
+    const userEmail = (user?.email || "").trim().toLowerCase();
+    const isReal = (em: string) => EMAIL_VALID_RE.test(em) && !em.endsWith("@example.com");
+    const realSelected = selectedEmails.map((e) => e.trim().toLowerCase()).find(isReal);
+    const realCandidate = candidates.map((c) => c.email.trim().toLowerCase()).find(isReal);
+    const defaultTarget = isReal(userEmail)
+      ? userEmail
+      : realSelected || realCandidate || "";
+    setTestEmailInput(defaultTarget);
+    setTestPreviewEmail(previewTarget.email);
+    setTestAttachWorkbook(attachWorkbook);
+    setSendTestModalOpen(true);
+  }
+
+  async function handleSendTest(e: React.FormEvent) {
+    e.preventDefault();
+    if (!weekDetail) return;
+    const target = testEmailInput.trim().toLowerCase();
+    if (!EMAIL_VALID_RE.test(target)) {
+      messages.error({
+        title: "Invalid test email address",
+        reason: `"${testEmailInput.trim() || "(empty)"}" is not a valid email address.`,
+        nextStep: "Enter a real inbox email address (for example, your.name@gmail.com) and click Send Test Email.",
+      });
+      return;
+    }
+    if (target.endsWith("@example.com")) {
+      messages.error({
+        title: "Test placeholder email cannot receive mail",
+        reason: `"${target}" is a sample @example.com address and cannot deliver real email.`,
+        nextStep: "Replace it with your real inbox email address and click Send Test Email.",
+      });
+      return;
+    }
+
+    const sampleCandidate = candidates.find((c) => c.email === testPreviewEmail.toLowerCase());
     setSendingTest(true);
     try {
       const res = await api.post<{ sent_to: string }>("/learning-plan/emails/send-test", {
         week_number: weekDetail.week_number,
         batch_id: selectedBatchId ? Number(selectedBatchId) : null,
+        recipient_email: target,
+        preview_recipient_name: sampleCandidate?.name || previewTarget.name || undefined,
         subject: emailSubject,
         body: emailBody,
+        attach_material: testAttachWorkbook,
       });
-      setNotice(`Test email sent to ${res.sent_to}.`);
+      setSendTestModalOpen(false);
+      messages.success(`Sent test email to ${res.sent_to}.`);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Failed to send test email.");
+      const reason = formatEmailErrorReason(formatErrorMessage(err, "Failed to send test email."));
+      messages.error({
+        title: "Test email failed",
+        reason,
+        nextStep:
+          "Verify your Gmail OAuth credentials in .env and make sure the backend has internet access, then try again.",
+      });
     } finally {
       setSendingTest(false);
     }
@@ -689,7 +794,7 @@ export function WeekEmailConfigurePanel({
                 onClick={() => {
                   setEmailSubject(defaultGenerated.subject);
                   setEmailBody(defaultGenerated.body);
-                  setNotice(`Synced email content with Week ${weekDetail.week_number} learning topics.`);
+                  messages.success(`Synced email content with Week ${weekDetail.week_number} learning topics.`);
                 }}
               >
                 <RefreshCw className="h-3.5 w-3.5" />
@@ -707,24 +812,15 @@ export function WeekEmailConfigurePanel({
         />
       )}
 
-      {error && (
+      {loadError && !weekDetail && (
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-danger-border bg-danger-soft px-4 py-2 text-xs text-danger-ink">
-          <span>{error}</span>
+          <span>{loadError}</span>
           <button
             type="button"
             className="btn-secondary !h-control-sm !px-2.5"
             onClick={() => loadPageData(selectedBatchId)}
           >
             Retry
-          </button>
-        </div>
-      )}
-
-      {notice && (
-        <div className="flex items-center justify-between gap-2 rounded-xl border border-ice-border bg-ice px-4 py-2 text-xs text-sapphire">
-          <span>{notice}</span>
-          <button type="button" className="font-semibold hover:underline" onClick={() => setNotice(null)}>
-            Dismiss
           </button>
         </div>
       )}
@@ -788,11 +884,11 @@ export function WeekEmailConfigurePanel({
               <div className="mt-3 space-y-2.5 rounded-xl border border-border-subtle bg-surface-subtle p-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="relative min-w-52 flex-1">
-                    <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ink-muted" />
+                    <Search className="pointer-events-none absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-muted" />
                     <input
                       type="search"
                       aria-label="Search recipients"
-                      className="field-input !h-control-sm pl-8 text-xs"
+                      className="field-input field-input-search text-xs"
                       placeholder="Filter recipients by name or email..."
                       value={recipientSearch}
                       onChange={(e) => setRecipientSearch(e.target.value)}
@@ -822,7 +918,7 @@ export function WeekEmailConfigurePanel({
                 >
                   <input
                     aria-label="New recipient name"
-                    className="field-input !h-control-sm sm:col-span-3 text-xs"
+                    className="field-input sm:col-span-3 text-xs"
                     placeholder="Name"
                     value={addName}
                     onChange={(e) => setAddName(e.target.value)}
@@ -830,7 +926,7 @@ export function WeekEmailConfigurePanel({
                   <input
                     aria-label="New recipient email"
                     type="email"
-                    className="field-input !h-control-sm sm:col-span-4 text-xs"
+                    className="field-input sm:col-span-4 text-xs"
                     placeholder="email@example.com *"
                     value={addEmail}
                     onChange={(e) => setAddEmail(e.target.value)}
@@ -860,8 +956,6 @@ export function WeekEmailConfigurePanel({
                   </button>
                 </form>
 
-                {recipientErr && <div className="text-danger-ink">{recipientErr}</div>}
-
                 <div className="scroll-thin max-h-48 divide-y divide-border-subtle overflow-y-auto rounded-lg border border-border-subtle bg-surface">
                   {filteredCandidates.length === 0 ? (
                     <p className="py-4 text-center text-ink-muted">No matching recipients.</p>
@@ -875,7 +969,7 @@ export function WeekEmailConfigurePanel({
                             <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-3">
                               <input
                                 aria-label="Edit recipient name"
-                                className="field-input !h-control-sm text-xs"
+                                className="field-input text-xs"
                                 value={editRecName}
                                 onChange={(e) => setEditRecName(e.target.value)}
                                 placeholder="Name"
@@ -883,7 +977,7 @@ export function WeekEmailConfigurePanel({
                               <input
                                 aria-label="Edit recipient email"
                                 type="email"
-                                className="field-input !h-control-sm text-xs"
+                                className="field-input text-xs"
                                 value={editRecEmail}
                                 onChange={(e) => setEditRecEmail(e.target.value)}
                                 placeholder="Email"
@@ -991,7 +1085,7 @@ export function WeekEmailConfigurePanel({
             <input
               id="week-email-subject"
               aria-label="Email subject"
-              className="w-full bg-transparent text-sm font-semibold text-ink outline-none placeholder:text-ink-muted"
+              className="field-input text-sm font-semibold"
               placeholder="Enter email subject..."
               value={emailSubject}
               onChange={(e) => setEmailSubject(e.target.value)}
@@ -1048,8 +1142,8 @@ export function WeekEmailConfigurePanel({
                 title="Download Excel attachment"
                 aria-label="Download Excel attachment"
                 className="btn-secondary !h-control-sm !px-2.5"
-                onClick={() =>
-                  activeSchedule?.has_attachment_blob
+                onClick={() => {
+                  const p = activeSchedule?.has_attachment_blob
                     ? downloadScheduleAttachment(
                         activeSchedule.id,
                         activeSchedule.attachment_filename || "Learning_Material.xlsx"
@@ -1058,14 +1152,15 @@ export function WeekEmailConfigurePanel({
                         weekDetail.week_number,
                         selectedBatchId ? Number(selectedBatchId) : null,
                         attachmentPreview?.filename || "Learning_Material.xlsx"
-                      )
-                }
+                      );
+                  p.catch((err) => messages.fromError(err, "Failed to download Excel attachment."));
+                }}
               >
                 <Download className="h-3.5 w-3.5" />
               </button>
             </div>
 
-            {/* Inline Schedule Timing OR Delivery Summary */}
+            {/* Compact Delivery Status OR Inline Schedule Timing */}
             {activeSchedule &&
             (activeSchedule.status === "sent" ||
               activeSchedule.status === "failed" ||
@@ -1076,8 +1171,30 @@ export function WeekEmailConfigurePanel({
                     ? `Sent · ${activeSchedule.sent_at ? formatIstDateTime(activeSchedule.sent_at) : "Confirmed"}`
                     : activeSchedule.status === "skipped"
                     ? `Skipped · ${activeSchedule.last_error || "No content"}`
-                    : `Failed · ${activeSchedule.last_error || "Check Gmail"}`}
+                    : `Delivery failed (${activeSchedule.recipient_emails.length} recipient(s))`}
                 </span>
+                {(activeSchedule.status === "sent" || activeSchedule.status === "failed") && (
+                  <button
+                    type="button"
+                    className="btn-soft !h-control-sm !px-2.5"
+                    onClick={() => {
+                      if (activeSchedule.status === "failed") {
+                        messages.error({
+                          title: `Week ${weekDetail.week_number} email delivery failed`,
+                          reason: summarizeEmailError(activeSchedule.last_error),
+                          nextStep:
+                            "Verify Gmail credentials and recipient addresses, then click Retry Send.",
+                          emailResults: scheduleToDeliveryItems(activeSchedule),
+                        });
+                      } else {
+                        setStatusModalOpen(true);
+                      }
+                    }}
+                  >
+                    <Eye className="h-3 w-3" />
+                    {activeSchedule.status === "failed" ? "View Error Details" : "View Status"}
+                  </button>
+                )}
                 {activeSchedule.status === "failed" && (
                   <button
                     type="button"
@@ -1095,14 +1212,14 @@ export function WeekEmailConfigurePanel({
                   type="date"
                   aria-label="Send Date"
                   min={new Date().toISOString().slice(0, 10)}
-                  className="field-input !h-control-sm w-36 text-xs"
+                  className="field-input w-44 text-xs"
                   value={schedDate}
                   onChange={(e) => setSchedDate(e.target.value)}
                 />
                 <input
                   type="time"
                   aria-label="Send Time"
-                  className="field-input !h-control-sm w-28 text-xs"
+                  className="field-input w-36 text-xs"
                   value={schedTime}
                   onChange={(e) => setSchedTime(e.target.value)}
                 />
@@ -1137,7 +1254,7 @@ export function WeekEmailConfigurePanel({
                 type="button"
                 disabled={sendingTest || !emailSubject.trim() || !emailBody.trim()}
                 className="btn-secondary !h-control-md !px-3.5"
-                onClick={handleSendTest}
+                onClick={openSendTestModal}
               >
                 <Send className="h-3.5 w-3.5" />
                 {sendingTest ? "Sending Test..." : "Send Test"}
@@ -1422,6 +1539,127 @@ export function WeekEmailConfigurePanel({
                 ))}
               </tbody>
             </table>
+          </div>
+        )}
+      </Modal>
+
+      {/* ON-DEMAND POPUP 4: Send Test Email Modal (Standard recipient chooser & preview options) */}
+      <Modal
+        open={sendTestModalOpen}
+        title="Send Test Email"
+        subtitle="Send a [TEST] copy to verify layout, placeholders, and attachment before emailing the cohort"
+        onClose={() => !sendingTest && setSendTestModalOpen(false)}
+        footer={
+          <>
+            <button
+              type="button"
+              disabled={sendingTest}
+              className="btn-secondary"
+              onClick={() => setSendTestModalOpen(false)}
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              form="send-test-email-form"
+              disabled={sendingTest || !testEmailInput.trim()}
+              className="btn-primary-gradient"
+            >
+              <Send className="h-3.5 w-3.5" />
+              {sendingTest ? "Sending Test..." : "Send Test Email"}
+            </button>
+          </>
+        }
+      >
+        <form id="send-test-email-form" noValidate onSubmit={handleSendTest} className="space-y-3 text-xs">
+          <div className="space-y-1">
+            <label htmlFor="send-test-recipient" className="block font-semibold text-ink">
+              Send test email to <span className="text-danger">*</span>
+            </label>
+            <input
+              id="send-test-recipient"
+              type="email"
+              required
+              disabled={sendingTest}
+              className="field-input"
+              placeholder="Enter a real inbox email (e.g. your.name@gmail.com)"
+              value={testEmailInput}
+              onChange={(e) => setTestEmailInput(e.target.value)}
+            />
+            {(user?.email || "").toLowerCase().endsWith("@example.com") && (
+              <p className="text-[11px] text-ink-muted">
+                You are signed in with dev account{" "}
+                <strong className="text-ink">{user?.email}</strong>, which cannot receive external mail. Enter a real email address above.
+              </p>
+            )}
+          </div>
+
+          <div className="space-y-1">
+            <label className="block font-semibold text-ink">
+              Fill [Intern Name] placeholder using
+            </label>
+            <Select
+              ariaLabel="Sample intern for placeholder merge"
+              compact
+              value={testPreviewEmail}
+              onChange={setTestPreviewEmail}
+              options={candidates.map((c) => ({
+                value: c.email,
+                label: `${c.name} (${c.email})`,
+              }))}
+            />
+          </div>
+
+          <label className="flex cursor-pointer items-center gap-2 rounded-lg border border-border-subtle bg-surface-subtle px-3 py-2">
+            <input
+              type="checkbox"
+              className="h-4 w-4 rounded border-border-strong accent-sapphire"
+              checked={testAttachWorkbook}
+              disabled={sendingTest}
+              onChange={(e) => setTestAttachWorkbook(e.target.checked)}
+            />
+            <Paperclip className="h-3.5 w-3.5 text-sapphire" />
+            <span className="font-medium text-ink">
+              Attach {attachmentPreview?.filename || "Learning_Material.xlsx"}
+            </span>
+          </label>
+
+          <div className="rounded-lg border border-border-subtle bg-ice/40 px-3 py-2 text-[11px] text-ink-muted">
+            <span className="font-semibold text-sapphire">Subject preview:</span>{" "}
+            <span className="font-medium text-ink">[TEST] {emailSubject}</span>
+          </div>
+        </form>
+      </Modal>
+
+      {/* ON-DEMAND POPUP 5: Sent Delivery Status Details */}
+      <Modal
+        open={statusModalOpen && activeSchedule !== null}
+        title={`Week ${weekDetail?.week_number ?? weekNum} Email Status`}
+        subtitle={
+          activeSchedule?.sent_at
+            ? `Sent on ${formatIstDateTime(activeSchedule.sent_at)}`
+            : "Delivery summary"
+        }
+        onClose={() => setStatusModalOpen(false)}
+        footer={
+          <button
+            type="button"
+            className="btn-primary-gradient"
+            onClick={() => setStatusModalOpen(false)}
+          >
+            Close
+          </button>
+        }
+      >
+        {activeSchedule && (
+          <div className="space-y-3 text-xs">
+            <div className="rounded-lg border border-success-border bg-success-soft px-3 py-2 text-success-ink">
+              Delivered to {activeSchedule.recipient_emails.length} recipient(s).
+            </div>
+            <div className="text-ink-muted">
+              <strong className="text-ink">Subject:</strong> {activeSchedule.subject}
+            </div>
+            <EmailDeliveryList items={scheduleToDeliveryItems(activeSchedule)} />
           </div>
         )}
       </Modal>

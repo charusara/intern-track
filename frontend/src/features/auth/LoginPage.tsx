@@ -1,5 +1,6 @@
-import { AlertCircle, Info, KeyRound } from "lucide-react";
+import { Info, KeyRound } from "lucide-react";
 import React, { useEffect, useRef, useState } from "react";
+import { useMessages } from "../../components/ConfirmDialog";
 import { FormField } from "../../components/FormField";
 import { formatRoleLabel } from "../../components/StatusBadge";
 import { formatErrorMessage } from "../../lib/api";
@@ -29,8 +30,8 @@ const FALLBACK_DEV_PRESETS = [
 
 export function LoginPage() {
   const { authConfig, sessionNotice, clearSessionNotice, loginWithGoogleToken, loginDev } = useAuth();
+  const messages = useMessages();
   const [devEmail, setDevEmail] = useState("");
-  const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const googleBtnRef = useRef<HTMLDivElement | null>(null);
   const prefilledRef = useRef(false);
@@ -63,13 +64,16 @@ export function LoginPage() {
       window.google.accounts.id.initialize({
         client_id: clientId,
         callback: async (response) => {
-          setError(null);
           setSubmitting(true);
           try {
             clearSessionNotice();
             await loginWithGoogleToken(response.credential);
           } catch (err) {
-            setError(formatErrorMessage(err, "Google sign-in failed."));
+            messages.fromError(
+              err,
+              "Google sign-in failed.",
+              "Verify your Google account is on the InternTrack allow-list or ask the Intern Head to add you."
+            );
           } finally {
             setSubmitting(false);
           }
@@ -98,9 +102,12 @@ export function LoginPage() {
 
   async function handleDevSubmit(e: React.FormEvent) {
     e.preventDefault();
-    setError(null);
     if (!devEmail.trim()) {
-      setError("Please enter an authorized email address.");
+      messages.error({
+        title: "Authorized email required",
+        reason: "Please enter an authorized email address.",
+        nextStep: "Type or pick one of the authorized emails below and click Sign in.",
+      });
       return;
     }
     setSubmitting(true);
@@ -108,12 +115,14 @@ export function LoginPage() {
     try {
       await loginDev(devEmail.trim());
     } catch (err) {
-      setError(
-        formatErrorMessage(
+      messages.error({
+        title: "Sign-in failed",
+        reason: formatErrorMessage(
           err,
           "Can't reach the server. Check your connection and try again."
-        )
-      );
+        ),
+        nextStep: "Check that the backend is running and use an allow-listed email address.",
+      });
     } finally {
       setSubmitting(false);
     }
@@ -144,13 +153,13 @@ export function LoginPage() {
           Sign in with an authorized account from the allow-list.
         </p>
 
-        {(error || sessionNotice) && (
+        {sessionNotice && (
           <div
             role="alert"
             className="mb-4 flex items-start gap-2 rounded-lg border border-danger-border border-l-4 border-l-danger bg-danger-soft px-3 py-2.5 text-xs text-danger-ink"
           >
-            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
-            <span>{error || sessionNotice}</span>
+            <Info className="mt-0.5 h-4 w-4 shrink-0" />
+            <span>{sessionNotice}</span>
           </div>
         )}
 
@@ -196,7 +205,6 @@ export function LoginPage() {
                   type="button"
                   onClick={() => {
                     setDevEmail(preset.email);
-                    setError(null);
                   }}
                   className="btn-secondary !h-control-sm !px-2.5"
                 >

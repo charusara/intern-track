@@ -14,7 +14,7 @@ import {
   Upload,
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { useConfirm } from "../../components/ConfirmDialog";
+import { EmailDeliveryList, useConfirm, useMessages } from "../../components/ConfirmDialog";
 import { DataTable } from "../../components/DataTable";
 import { FormField } from "../../components/FormField";
 import { Modal } from "../../components/Modal";
@@ -28,6 +28,7 @@ import {
   downloadWorkbookFile,
   formatIstDateTime,
 } from "../../lib/api";
+import { scheduleToDeliveryItems, summarizeEmailError } from "../../lib/errors";
 import { formatDate } from "../../lib/format";
 import type {
   Batch,
@@ -90,14 +91,17 @@ function renderEmailStatusBadge(status: string, reason?: string) {
 
 export function LearningCommunicationsPage() {
   const confirm = useConfirm();
+  const messages = useMessages();
 
   const [mainTab, setMainTab] = useState<"weekly" | "excel" | "use-cases">("weekly");
   const [configuringWeekNumber, setConfiguringWeekNumber] = useState<number | null>(null);
   const [viewingTopicsWeekNumber, setViewingTopicsWeekNumber] = useState<number | null>(null);
   const [viewingWeekDetail, setViewingWeekDetail] = useState<LearningWeekDetail | null>(null);
   const [loadingTopicsModal, setLoadingTopicsModal] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  const [statusPopupWeek, setStatusPopupWeek] = useState<LearningWeekSummary | null>(null);
+  const [statusPopupDetail, setStatusPopupDetail] = useState<LearningWeekDetail | null>(null);
+  const [loadingStatusPopup, setLoadingStatusPopup] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   const [batches, setBatches] = useState<Batch[]>([]);
   const [planBatchId, setPlanBatchId] = useState<string>("");
@@ -118,7 +122,7 @@ export function LearningCommunicationsPage() {
 
   async function loadBatchesAndWeeks(selectedBatchId = planBatchId) {
     setLoadingWeeks(true);
-    setError(null);
+    setLoadError(null);
     try {
       const bList = await api.get<Batch[]>("/people/batches?include_inactive=false");
       setBatches(bList);
@@ -139,7 +143,8 @@ export function LearningCommunicationsPage() {
       setWeeks(wList);
       if (wbMeta) setWorkbookInfo(wbMeta);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Unable to load learning plan.");
+      setLoadError(err instanceof ApiError ? err.message : "Unable to load learning plan.");
+      messages.fromError(err, "Unable to load learning plan.");
     } finally {
       setLoadingWeeks(false);
     }
@@ -147,7 +152,6 @@ export function LearningCommunicationsPage() {
 
   async function loadWorkbookGrid() {
     setLoadingGrid(true);
-    setError(null);
     try {
       const res = await api.get<WorkbookGridResponse>("/learning-plan/workbook/grid");
       setGridMeta(res);
@@ -155,7 +159,7 @@ export function LearningCommunicationsPage() {
       setGridDirty(false);
       setActiveSheetIndex((prev) => (prev < res.sheets.length ? prev : 0));
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Failed to load Excel workbook.");
+      messages.fromError(err, "Failed to load Excel workbook.");
     } finally {
       setLoadingGrid(false);
     }
@@ -196,7 +200,6 @@ export function LearningCommunicationsPage() {
           }
         );
         setWeeks(updated);
-        setNotice("Batch start date & weekly schedule updated.");
         await loadBatchesAndWeeks(planBatchId);
       },
     });
@@ -215,8 +218,6 @@ export function LearningCommunicationsPage() {
       return;
     }
     setUploadingWb(true);
-    setError(null);
-    setNotice(null);
     try {
       const buf = await file.arrayBuffer();
       const bytes = new Uint8Array(buf);
@@ -231,10 +232,10 @@ export function LearningCommunicationsPage() {
         content_base64: btoa(binary),
       });
       setWorkbookInfo(res);
-      setNotice(`Workbook replaced: ${res.filename}`);
+      messages.success(`Workbook replaced: ${res.filename}`);
       await loadWorkbookGrid();
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Failed to upload workbook.");
+      messages.fromError(err, "Failed to upload workbook.", "Ensure it is a valid .xlsx file and retry.");
     } finally {
       setUploadingWb(false);
       if (wbFileInputRef.current) wbFileInputRef.current.value = "";
@@ -249,7 +250,6 @@ export function LearningCommunicationsPage() {
     });
     if (!confirmed) return;
     setUploadingWb(true);
-    setError(null);
     try {
       const buf = await file.arrayBuffer();
       const bytes = new Uint8Array(buf);
@@ -264,11 +264,11 @@ export function LearningCommunicationsPage() {
         content_base64: btoa(binary),
       });
       setWorkbookInfo(res);
-      setNotice(`Excel workbook loaded: ${res.filename}`);
+      messages.success(`Excel workbook loaded: ${res.filename}`);
       await loadWorkbookGrid();
       await loadBatchesAndWeeks(planBatchId);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Failed to upload .xlsx file.");
+      messages.fromError(err, "Failed to upload .xlsx file.", "Ensure it is a valid .xlsx file and retry.");
     } finally {
       setUploadingWb(false);
     }
@@ -276,7 +276,6 @@ export function LearningCommunicationsPage() {
 
   async function handleSaveWorkbookGrid() {
     setSavingGrid(true);
-    setError(null);
     try {
       const res = await api.put<WorkbookGridResponse>("/learning-plan/workbook/grid", {
         filename: gridMeta?.filename || workbookInfo?.filename || "Learning_Material.xlsx",
@@ -289,10 +288,10 @@ export function LearningCommunicationsPage() {
       setGridMeta(res);
       setGridSheets(res.sheets);
       setGridDirty(false);
-      setNotice(`Saved Excel workbook "${res.filename}".`);
+      messages.success(`Saved Excel workbook "${res.filename}".`);
       await loadBatchesAndWeeks(planBatchId);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Failed to save Excel workbook.");
+      messages.fromError(err, "Failed to save Excel workbook.", "Check any invalid cells or sheet names and retry.");
     } finally {
       setSavingGrid(false);
     }
@@ -312,10 +311,34 @@ export function LearningCommunicationsPage() {
       const detail = await api.get<LearningWeekDetail>(`/learning-plan/weeks/${weekNumber}${qs}`);
       setViewingWeekDetail(detail);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Failed to load week topics.");
+      messages.fromError(err, "Failed to load week topics.");
       setViewingTopicsWeekNumber(null);
     } finally {
       setLoadingTopicsModal(false);
+    }
+  }
+
+  async function openStatusPopup(weekSummary: LearningWeekSummary) {
+    setStatusPopupWeek(weekSummary);
+    setStatusPopupDetail(null);
+    if (weekSummary.email_status === "not_scheduled") {
+      return;
+    }
+    setLoadingStatusPopup(true);
+    try {
+      const qs = planBatchId ? `?batch_id=${encodeURIComponent(planBatchId)}` : "";
+      const detail = await api.get<LearningWeekDetail>(
+        `/learning-plan/weeks/${weekSummary.week_number}${qs}`
+      );
+      setStatusPopupDetail(detail);
+    } catch (err) {
+      messages.fromError(
+        err,
+        `Failed to load Week ${weekSummary.week_number} delivery details.`
+      );
+      setStatusPopupWeek(null);
+    } finally {
+      setLoadingStatusPopup(false);
     }
   }
 
@@ -326,25 +349,19 @@ export function LearningCommunicationsPage() {
         subtitle="Select any week to review synced curriculum topics, edit recipients and content, preview, and schedule or send emails"
       />
 
-      {error && (
+      {loadError && (
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-danger-border bg-danger-soft px-3.5 py-2.5 text-xs text-danger-ink">
-          <span>{error}</span>
+          <span>{loadError}</span>
           <button
             type="button"
-            className="btn-secondary px-2.5 py-1 text-xs"
+            className="btn-secondary !h-control-sm !px-3"
             onClick={() => {
-              setError(null);
+              setLoadError(null);
               if (mainTab === "weekly") loadBatchesAndWeeks();
             }}
           >
             Retry
           </button>
-        </div>
-      )}
-
-      {notice && (
-        <div className="rounded-xl border border-ice-border bg-ice px-3.5 py-2.5 text-xs text-sapphire">
-          {notice}
         </div>
       )}
 
@@ -409,7 +426,11 @@ export function LearningCommunicationsPage() {
                 {workbookInfo && (
                   <button
                     type="button"
-                    onClick={() => downloadWorkbookFile(workbookInfo.filename)}
+                    onClick={() =>
+                      downloadWorkbookFile(workbookInfo.filename).catch((err) =>
+                        messages.fromError(err, "Failed to download workbook.")
+                      )
+                    }
                     className="inline-flex items-center gap-1 whitespace-nowrap text-xs text-primary hover:underline"
                     title="Download stored Week 1 workbook"
                   >
@@ -465,8 +486,23 @@ export function LearningCommunicationsPage() {
                   header: "Status",
                   sortValue: (w) => w.email_status,
                   cellClassName: "whitespace-nowrap",
-                  render: (w) =>
-                    renderEmailStatusBadge(w.email_status, w.email_status_reason || undefined),
+                  render: (w) => (
+                    <button
+                      type="button"
+                      title="Click to view email status details"
+                      aria-label={`View Week ${w.week_number} status details`}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        openStatusPopup(w);
+                      }}
+                      className="inline-flex cursor-pointer items-center rounded-md transition hover:opacity-85 focus:outline-none focus-visible:ring-2 focus-visible:ring-link"
+                    >
+                      {renderEmailStatusBadge(
+                        w.email_status,
+                        w.email_status_reason ? summarizeEmailError(w.email_status_reason) : undefined
+                      )}
+                    </button>
+                  ),
                 },
                 {
                   key: "action",
@@ -514,7 +550,9 @@ export function LearningCommunicationsPage() {
               onSaveWorkbook={handleSaveWorkbookGrid}
               onUploadWorkbook={uploadExcelFileFromEditor}
               onDownloadWorkbook={() =>
-                downloadWorkbookFile(gridMeta?.filename || workbookInfo?.filename || "Learning_Material.xlsx")
+                downloadWorkbookFile(
+                  gridMeta?.filename || workbookInfo?.filename || "Learning_Material.xlsx"
+                ).catch((err) => messages.fromError(err, "Failed to download workbook."))
               }
             />
           )}
@@ -525,8 +563,8 @@ export function LearningCommunicationsPage() {
         <UseCasesSection
           batches={batches}
           initialBatchId={planBatchId}
-          onError={setError}
-          onNotice={setNotice}
+          onError={(msg) => msg && messages.error({ reason: msg })}
+          onNotice={(msg) => msg && messages.success(msg)}
         />
       )}
 
@@ -559,7 +597,7 @@ export function LearningCommunicationsPage() {
                     viewingWeekDetail.week_number,
                     planBatchId ? Number(planBatchId) : null,
                     "Learning_Material.xlsx"
-                  )
+                  ).catch((err) => messages.fromError(err, "Failed to download week Excel attachment."))
                 }
               >
                 <Download className="h-3.5 w-3.5" />
@@ -637,6 +675,129 @@ export function LearningCommunicationsPage() {
               </table>
             </div>
           </div>
+        )}
+      </Modal>
+
+      <Modal
+        open={statusPopupWeek !== null}
+        title={
+          statusPopupWeek
+            ? `Week ${statusPopupWeek.week_number} Email Status`
+            : "Email Status"
+        }
+        subtitle={statusPopupWeek?.title}
+        maxWidthClass="max-w-lg"
+        onClose={() => setStatusPopupWeek(null)}
+        footer={
+          statusPopupWeek && (
+            <>
+              <button
+                type="button"
+                className="btn-secondary"
+                onClick={() => setStatusPopupWeek(null)}
+              >
+                Close
+              </button>
+              <button
+                type="button"
+                className="btn-primary-gradient"
+                onClick={() => {
+                  const wk = statusPopupWeek.week_number;
+                  setStatusPopupWeek(null);
+                  openConfigurePage(wk);
+                }}
+              >
+                <Mail className="h-3.5 w-3.5" />
+                {statusPopupWeek.email_status === "failed" ? "Configure & Retry" : "Configure Email"}
+              </button>
+            </>
+          )
+        }
+      >
+        {loadingStatusPopup ? (
+          <div className="h-28 animate-pulse rounded-xl border border-border-subtle bg-surface-subtle" />
+        ) : (
+          statusPopupWeek &&
+          (() => {
+            const sched = statusPopupDetail?.schedules?.[0] ?? null;
+            const status = sched?.status || statusPopupWeek.email_status;
+            const items = scheduleToDeliveryItems(sched);
+
+            if (status === "sent") {
+              const sentCount = items.filter((i) => i.status === "sent").length || sched?.recipient_emails.length || 0;
+              return (
+                <div className="space-y-3 text-xs">
+                  <div className="flex items-center justify-between gap-2 rounded-lg border border-success-border bg-success-soft px-3 py-2.5 text-success-ink">
+                    <span className="font-semibold">
+                      Sent to {sentCount} recipient(s)
+                    </span>
+                    <StatusBadge label="Sent" variant="success" showIcon={false} />
+                  </div>
+                  {sched?.sent_at && (
+                    <div className="text-ink-muted">
+                      <strong className="text-ink">Sent at:</strong> {formatIstDateTime(sched.sent_at)}
+                    </div>
+                  )}
+                  {sched?.subject && (
+                    <div className="text-ink-muted">
+                      <strong className="text-ink">Subject:</strong> {sched.subject}
+                    </div>
+                  )}
+                  <EmailDeliveryList items={items} />
+                </div>
+              );
+            }
+
+            if (status === "failed") {
+              const shortErr = summarizeEmailError(
+                sched?.last_error || statusPopupWeek.email_status_reason
+              );
+              return (
+                <div className="space-y-3 text-xs">
+                  <div className="rounded-lg border border-danger-border bg-danger-soft px-3 py-2.5 text-danger-ink">
+                    <div className="font-semibold">Email delivery failed</div>
+                    <p className="mt-1">{shortErr}</p>
+                  </div>
+                  <div className="rounded-lg border border-border-subtle bg-surface-subtle px-3 py-2 text-ink-muted">
+                    <strong className="text-sapphire">Next step:</strong> Verify Gmail credentials and recipient addresses, then click Configure &amp; Retry.
+                  </div>
+                  <EmailDeliveryList items={items} />
+                </div>
+              );
+            }
+
+            if (status === "scheduled") {
+              const when = sched?.scheduled_for || statusPopupWeek.scheduled_email_at;
+              return (
+                <div className="space-y-2 text-xs">
+                  <div className="rounded-lg border border-ice-border bg-ice/60 px-3 py-2.5 text-sapphire">
+                    Scheduled for{" "}
+                    <strong>{when ? formatIstDateTime(when) : "upcoming send window"}</strong>
+                    {sched ? ` · ${sched.recipient_emails.length} recipient(s)` : ""}.
+                  </div>
+                  {sched?.subject && (
+                    <div className="text-ink-muted">
+                      <strong className="text-ink">Subject:</strong> {sched.subject}
+                    </div>
+                  )}
+                </div>
+              );
+            }
+
+            if (status === "skipped") {
+              return (
+                <div className="rounded-lg border border-border-subtle bg-surface-subtle px-3 py-2.5 text-xs text-ink-muted">
+                  Skipped because Week {statusPopupWeek.week_number} had no curriculum topics mapped.
+                </div>
+              );
+            }
+
+            return (
+              <div className="rounded-lg border border-border-subtle bg-surface-subtle px-3 py-2.5 text-xs text-ink-muted">
+                No email has been scheduled for Week {statusPopupWeek.week_number} yet. Click Configure Email to set recipients and send time.
+              </div>
+            );
+          })()
         )}
       </Modal>
 

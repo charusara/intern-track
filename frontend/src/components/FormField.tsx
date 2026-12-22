@@ -17,7 +17,7 @@ export function FormField({
   children: React.ReactNode;
 }) {
   return (
-    <div className="flex flex-col gap-1">
+    <div className="flex flex-col gap-1.5">
       <label
         htmlFor={htmlFor}
         className="text-xs font-semibold text-ink flex items-center gap-0.5"

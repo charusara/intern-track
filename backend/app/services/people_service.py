@@ -44,9 +44,21 @@ from app.services.scoring_service import get_intern_score_summary
 
 # --- Users ---
 def _attach_user_batches(db: Session, users: list[User]) -> list[User]:
-    bmap = InternRepository(db).list_mentor_batches_map()
+    repo = InternRepository(db)
+    bmap = repo.list_mentor_batches_map()
+    intern_year_by_email: dict[str, int] = {}
+    if any(u.role == "intern" for u in users):
+        batches_year = {b.id: b.programme_year for b in repo.list_batches(include_inactive=True)}
+        for intern in repo.list_interns(include_inactive=True, include_exited=True):
+            if intern.batch_id and intern.batch_id in batches_year:
+                intern_year_by_email[intern.email.strip().lower()] = batches_year[intern.batch_id]
     for u in users:
         setattr(u, "batch_ids", bmap.get(u.id, []))
+        setattr(
+            u,
+            "batch_year",
+            intern_year_by_email.get(u.email.strip().lower()) if u.role == "intern" else None,
+        )
     return users
 
 
@@ -1052,11 +1064,12 @@ def get_intern_attendance_summary(
     stats = compute_intern_attendance_stats(recs, leave_recs, wfh_recs)
 
     today = today_in_tz(settings.app_timezone)
-    as_of_date = (
-        intern.exit_date
-        if is_exited_status(intern.status) and intern.exit_date and intern.exit_date < today
-        else today
-    )
+    cutoff_candidates = [today]
+    if intern.exit_date is not None:
+        cutoff_candidates.append(intern.exit_date)
+    elif intern.end_date is not None:
+        cutoff_candidates.append(intern.end_date)
+    as_of_date = min(cutoff_candidates)
     total_days_since_joining = (
         max(0, (as_of_date - intern.start_date).days + 1)
         if intern.start_date <= as_of_date
@@ -1070,8 +1083,17 @@ def get_intern_attendance_summary(
     non_working_days = max(0, total_days_since_joining - working_days_elapsed)
     leave_days_taken = round(sum(float(lr.days) for lr in leave_recs), 2)
     wfh_days_taken = round(float(len(wfh_recs)), 2)
+    # WFH counts as present, so working days with WFH never count against present days.
+    wfh_dates_in_duration = {
+        w.date for w in wfh_recs if intern.start_date <= w.date <= as_of_date
+    }
     leave_days_in_duration = round(
-        sum(float(lr.days) for lr in leave_recs if intern.start_date <= lr.date <= as_of_date),
+        sum(
+            float(lr.days)
+            for lr in leave_recs
+            if intern.start_date <= lr.date <= as_of_date
+            and lr.date not in wfh_dates_in_duration
+        ),
         2,
     )
     present_days_in_duration = round(max(0.0, working_days_elapsed - leave_days_in_duration), 2)
@@ -1244,8 +1266,8 @@ def get_intern_detail(db: Session, *, requesting_user: User, intern_id: int) -> 
             "mentor_name": users.get(assign.mentor_id, f"Mentor #{assign.mentor_id}"),
             "mentor_role": assign.mentor_role,
             "source": assign.source,
-            "period_start": batch.period_start,
-            "period_end": batch.period_end,
+            "period_start": assign.period_start or batch.period_start,
+            "period_end": assign.period_end or batch.period_end,
             "confirmed_by_name": users.get(batch.confirmed_by) if batch.confirmed_by else None,
             "confirmed_at": batch.confirmed_at,
         }

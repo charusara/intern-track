@@ -19,6 +19,7 @@ export interface User {
   deactivated_at?: string | null;
   deactivation_note?: string | null;
   batch_ids?: number[];
+  batch_year?: number | null;
   created_at?: string;
 }
 

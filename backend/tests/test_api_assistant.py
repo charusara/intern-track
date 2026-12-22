@@ -89,3 +89,39 @@ def test_ai_assistant_role_scoping_no_emails_and_exports(client, fakes):
     )
     assert docx_resp.status_code == 200
     assert docx_resp.content.startswith(b"PK")
+
+
+def test_gemini_adapter_falls_back_when_configured_model_returns_404(monkeypatch) -> None:
+    from types import SimpleNamespace
+
+    from app.adapters.gemini import GeminiAdapter
+    from app.config import settings
+
+    called_urls: list[str] = []
+
+    def fake_post(url: str, **kwargs):
+        called_urls.append(url)
+        if "gemini-2.5-flash:" in url:
+            return SimpleNamespace(status_code=404, text='{"error":{"code":404,"status":"NOT_FOUND"}}')
+        return SimpleNamespace(
+            status_code=200,
+            json=lambda: {
+                "candidates": [{"content": {"parts": [{"text": "Top intern is Aarav."}]}}]
+            },
+        )
+
+    monkeypatch.setattr(settings, "gemini_api_key", "test-key")
+    monkeypatch.setattr(settings, "gemini_model", "gemini-2.5-flash")
+    monkeypatch.setattr("app.adapters.gemini.httpx.post", fake_post)
+
+    answer, tools = GeminiAdapter().generate_with_tools(
+        system_instruction="sys",
+        user_prompt="hi",
+        tool_declarations=[],
+        tool_executor=lambda name, args: {},
+    )
+    assert answer == "Top intern is Aarav."
+    assert tools == []
+    assert len(called_urls) == 2
+    assert "gemini-2.5-flash:generateContent" in called_urls[0]
+    assert "gemini-3.1-flash-lite:generateContent" in called_urls[1]

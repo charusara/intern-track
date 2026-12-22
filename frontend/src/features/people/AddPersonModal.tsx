@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useMessages } from "../../components/ConfirmDialog";
 import { FormField } from "../../components/FormField";
 import { Modal } from "../../components/Modal";
 import { Select } from "../../components/Select";
@@ -30,6 +31,7 @@ export function AddPersonModal({
   onCreated: () => Promise<void> | void;
 }) {
   const { batches, selectedBatchId } = useBatch();
+  const messages = useMessages();
 
   const [role, setRole] = useState<PersonCreateRole>(defaultRole);
   const [name, setName] = useState("");
@@ -41,9 +43,7 @@ export function AddPersonModal({
   const [status, setStatus] = useState<InternStatus>("selected");
 
   const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
-  const [notice, setNotice] = useState<string | null>(null);
 
   useEffect(() => {
     if (!open) return;
@@ -51,9 +51,7 @@ export function AddPersonModal({
     setName("");
     setEmail("");
     setStatus("selected");
-    setError(null);
     setFieldErrors({});
-    setNotice(null);
 
     const defId =
       selectedBatchId !== null
@@ -70,9 +68,7 @@ export function AddPersonModal({
   }, [open, defaultRole, selectedBatchId, batches]);
 
   async function submitPerson(keepOpen: boolean) {
-    setError(null);
     setFieldErrors({});
-    setNotice(null);
     const localErrors: Record<string, string> = {};
     if (!name.trim()) localErrors.name = "Full name is required.";
     if (!email.trim()) localErrors.email = "Email is required.";
@@ -81,7 +77,11 @@ export function AddPersonModal({
     }
     if (Object.keys(localErrors).length > 0) {
       setFieldErrors(localErrors);
-      setError(Object.values(localErrors)[0]);
+      messages.error({
+        title: "Check required fields",
+        reason: Object.values(localErrors)[0],
+        nextStep: "Fix the highlighted fields and save again.",
+      });
       return;
     }
     setSaving(true);
@@ -97,8 +97,8 @@ export function AddPersonModal({
         status: role === "intern" ? status : "selected",
       });
       await onCreated();
+      messages.success(`Added ${name.trim()} (${role}).`);
       if (keepOpen) {
-        setNotice(`Added ${name.trim()} (${role}). Ready for the next person.`);
         setName("");
         setEmail("");
       } else {
@@ -106,7 +106,11 @@ export function AddPersonModal({
       }
     } catch (err) {
       setFieldErrors(getFieldErrors(err));
-      setError(formatErrorMessage(err, "Failed to save person."));
+      messages.error({
+        title: "Could not save person",
+        reason: formatErrorMessage(err, "Failed to save person."),
+        nextStep: "Check the highlighted details and ensure the email is unique, then retry.",
+      });
     } finally {
       setSaving(false);
     }
@@ -120,12 +124,12 @@ export function AddPersonModal({
       subtitle="Add an intern, mentor, manager, or intern head"
       footer={
         <>
-          <button type="button" className="btn-secondary px-3 py-1.5 text-xs" onClick={onClose}>
+          <button type="button" className="btn-secondary" onClick={onClose}>
             Cancel
           </button>
           <button
             type="button"
-            className="btn-secondary px-3 py-1.5 text-xs"
+            className="btn-secondary"
             disabled={saving}
             onClick={() => submitPerson(true)}
           >
@@ -134,7 +138,7 @@ export function AddPersonModal({
           <button
             type="submit"
             form="add-person-form"
-            className="btn-primary-gradient px-4 py-1.5 text-xs"
+            className="btn-primary-gradient"
             disabled={saving}
           >
             {saving ? "Saving..." : "Save"}
@@ -150,17 +154,6 @@ export function AddPersonModal({
         }}
         className="space-y-3"
       >
-        {error && (
-          <div className="rounded-lg border border-danger-border bg-danger-soft px-3 py-2 text-xs text-danger-ink">
-            {error}
-          </div>
-        )}
-        {notice && (
-          <div className="rounded-lg border border-primary-border bg-primary-soft px-3 py-2 text-xs text-primary-pressed">
-            {notice}
-          </div>
-        )}
-
         <FormField label="Role" required>
           <Select
             ariaLabel="Person role"

@@ -1,8 +1,8 @@
 import { AlertCircle, CheckCircle2, FileSpreadsheet } from "lucide-react";
 import { useState } from "react";
-import { useConfirm } from "../../components/ConfirmDialog";
+import { useConfirm, useMessages } from "../../components/ConfirmDialog";
 import { Modal } from "../../components/Modal";
-import { ApiError, api } from "../../lib/api";
+import { api } from "../../lib/api";
 import { useBatch } from "../../lib/batch";
 import type { PastePeoplePreviewResponse } from "../../lib/types";
 
@@ -17,19 +17,22 @@ export function PastePeopleModal({
 }) {
   const { selectedBatchId } = useBatch();
   const confirm = useConfirm();
+  const messages = useMessages();
 
   const [rawText, setRawText] = useState("");
   const [preview, setPreview] = useState<PastePeoplePreviewResponse | null>(null);
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
 
   async function handlePreview() {
     if (!rawText.trim()) {
-      setError("Paste rows from Excel (columns: name, email, role, batch) first.");
+      messages.error({
+        title: "No rows to preview",
+        reason: "Paste rows from Excel (columns: name, email, role, batch) first.",
+        nextStep: "Copy rows from Excel or Sheets and paste them into the box below.",
+      });
       return;
     }
     setLoading(true);
-    setError(null);
     try {
       const res = await api.post<PastePeoplePreviewResponse>("/people/import/preview", {
         raw_text: rawText,
@@ -37,7 +40,7 @@ export function PastePeopleModal({
       });
       setPreview(res);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Failed to parse pasted rows.");
+      messages.fromError(err, "Failed to parse pasted rows.");
     } finally {
       setLoading(false);
     }
@@ -80,12 +83,12 @@ export function PastePeopleModal({
       wide
       footer={
         <>
-          <button type="button" className="btn-secondary px-3 py-1.5 text-xs" onClick={onClose}>
+          <button type="button" className="btn-secondary" onClick={onClose}>
             Cancel
           </button>
           <button
             type="button"
-            className="btn-secondary px-3 py-1.5 text-xs"
+            className="btn-secondary"
             onClick={handlePreview}
             disabled={loading}
           >
@@ -94,7 +97,7 @@ export function PastePeopleModal({
           {preview && preview.valid_rows.length > 0 && (
             <button
               type="button"
-              className="btn-primary-gradient px-4 py-1.5 text-xs"
+              className="btn-primary-gradient"
               onClick={handleConfirmImport}
             >
               Import {preview.valid_rows.length} valid
@@ -104,12 +107,6 @@ export function PastePeopleModal({
       }
     >
       <div className="space-y-3 text-xs">
-        {error && (
-          <div className="rounded-lg border border-danger-border bg-danger-soft px-3 py-2 text-danger-ink">
-            {error}
-          </div>
-        )}
-
         <div className="space-y-1">
           <div className="flex items-center gap-1.5 font-semibold text-ink">
             <FileSpreadsheet className="h-4 w-4 text-primary" />

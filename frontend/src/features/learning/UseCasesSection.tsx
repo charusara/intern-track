@@ -9,14 +9,15 @@ import {
   Shuffle,
 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
-import { useConfirm } from "../../components/ConfirmDialog";
+import { useConfirm, useMessages } from "../../components/ConfirmDialog";
 import { DataTable } from "../../components/DataTable";
 import { FormField } from "../../components/FormField";
 import { Modal } from "../../components/Modal";
 import { Select } from "../../components/Select";
 import { StatusBadge } from "../../components/StatusBadge";
 import { RankBadge, SegmentedControl } from "../../components/ui";
-import { ApiError, api, downloadUseCasesCsv } from "../../lib/api";
+import { api, downloadUseCasesCsv } from "../../lib/api";
+import { formatDate } from "../../lib/format";
 import type { Batch, UseCaseAssignmentItem, UseCaseItem } from "../../lib/types";
 
 type TechType = "Excel" | "SQL" | "Python";
@@ -32,10 +33,9 @@ interface UseCasesSectionProps {
 export function UseCasesSection({
   batches,
   initialBatchId,
-  onError,
-  onNotice,
 }: UseCasesSectionProps) {
   const confirm = useConfirm();
+  const messages = useMessages();
   const [ucStep, setUcStep] = useState<1 | 2 | 3>(1);
   const [ucBatchId, setUcBatchId] = useState(initialBatchId);
   const [ucTech, setUcTech] = useState<TechType>("Excel");
@@ -94,7 +94,7 @@ export function UseCasesSection({
 
   useEffect(() => {
     loadUseCases(ucBatchId, ucTech).catch((e) =>
-      onError(e instanceof ApiError ? e.message : e.message)
+      messages.fromError(e, "Failed to load use cases.")
     );
   }, [ucBatchId, ucTech]);
 
@@ -108,8 +108,6 @@ export function UseCasesSection({
 
   async function handleSaveUseCase(e: React.FormEvent) {
     e.preventDefault();
-    onError(null);
-    onNotice(null);
     try {
       if (editingUc) {
         await api.patch(`/learning-plan/use-cases/${editingUc.id}`, {
@@ -117,7 +115,7 @@ export function UseCasesSection({
           requirements: ucFormRequirements,
           problem_statement: ucFormProblem,
         });
-        onNotice(`Updated ${editingUc.code}.`);
+        messages.success(`Updated ${editingUc.code}.`);
       } else {
         const created = await api.post<UseCaseItem>("/learning-plan/use-cases", {
           batch_id: ucBatchId ? Number(ucBatchId) : null,
@@ -127,18 +125,17 @@ export function UseCasesSection({
           problem_statement: ucFormProblem,
           is_active: true,
         });
-        onNotice(`Added ${created.code} to ${ucFormTech} library.`);
+        messages.success(`Added ${created.code} to ${ucFormTech} library.`);
         if (ucFormTech !== ucTech) setUcTech(ucFormTech);
       }
       setUcModalOpen(false);
       await loadUseCases(ucBatchId, ucFormTech);
     } catch (err) {
-      onError(err instanceof ApiError ? err.message : "Failed to save use case.");
+      messages.fromError(err, "Failed to save use case.");
     }
   }
 
   async function handleToggleUcActive(uc: UseCaseItem) {
-    onError(null);
     try {
       await api.patch(`/learning-plan/use-cases/${uc.id}`, {
         is_active: !uc.is_active,
@@ -146,23 +143,22 @@ export function UseCasesSection({
       setUseCases((prev) =>
         prev.map((item) => (item.id === uc.id ? { ...item, is_active: !uc.is_active } : item))
       );
+      messages.success(`${uc.code} ${uc.is_active ? "excluded" : "included"}.`);
     } catch (err) {
-      onError(err instanceof ApiError ? err.message : "Failed to update include status.");
+      messages.fromError(err, "Failed to update include status.");
     }
   }
 
   async function handleGenerateMissingUseCases() {
-    onError(null);
-    onNotice(null);
     try {
       await api.post("/learning-plan/use-cases/generate", {
         batch_id: ucBatchId ? Number(ucBatchId) : null,
         technology: ucTech,
       });
-      onNotice(`Prepared ${ucTech} use-case library.`);
+      messages.success(`Prepared ${ucTech} use-case library.`);
       await loadUseCases();
     } catch (err) {
-      onError(err instanceof ApiError ? err.message : "Failed to prepare use cases.");
+      messages.fromError(err, "Failed to prepare use cases.");
     }
   }
 
@@ -175,8 +171,6 @@ export function UseCasesSection({
       });
       if (!ok) return;
     }
-    onError(null);
-    onNotice(null);
     try {
       const res = await api.post<{
         included_count: number;
@@ -199,7 +193,7 @@ export function UseCasesSection({
       setShuffleWarning(res.warning);
       await loadUseCases(ucBatchId, ucTech, true);
     } catch (err) {
-      onError(err instanceof ApiError ? err.message : "Failed to shuffle use cases.");
+      messages.fromError(err, "Failed to shuffle use cases.");
     }
   }
 
@@ -219,7 +213,6 @@ export function UseCasesSection({
             source: d.source,
           })),
         });
-        onNotice(`Confirmed ${shuffleDrafts.length} ${ucTech} assignments.`);
         setShuffleDrafts([]);
         setSpareUseCases([]);
         setShuffleWarning(null);
@@ -230,7 +223,6 @@ export function UseCasesSection({
   }
 
   async function handleOpenUcEmailPreview() {
-    onError(null);
     try {
       const res = await api.post<{
         previews: {
@@ -249,28 +241,54 @@ export function UseCasesSection({
       setUcEmailPreviews(res.previews);
       setUcEmailModalOpen(true);
     } catch (err) {
-      onError(err instanceof ApiError ? err.message : "Failed to preview assignment emails.");
+      messages.fromError(err, "Failed to preview assignment emails.");
     }
   }
 
   async function handleSendUcEmails() {
-    await confirm({
+    let sendResult: {
+      status: string;
+      sent_count: number;
+      failed_count: number;
+      errors?: string[];
+      delivery_logs?: { recipient_email: string; status: string; error_detail?: string }[];
+    } | null = null;
+    const confirmed = await confirm({
       title: `Send ${ucEmailPreviews.length} ${ucTech} assignment email(s)?`,
       description: "Dispatches personalized practical use-case emails to the confirmed interns.",
       confirmLabel: "Send emails",
       onConfirm: async () => {
-        const res = await api.post<{ sent_count: number; failed_count: number }>(
-          "/learning-plan/use-cases/send-emails",
-          {
-            batch_id: ucBatchId ? Number(ucBatchId) : null,
-            technology: ucTech,
-            confirm_send: true,
-          }
-        );
+        sendResult = await api.post("/learning-plan/use-cases/send-emails", {
+          batch_id: ucBatchId ? Number(ucBatchId) : null,
+          technology: ucTech,
+          confirm_send: true,
+        });
         setUcEmailModalOpen(false);
-        onNotice(`Sent ${res.sent_count} ${ucTech} email(s) (${res.failed_count} failed).`);
       },
     });
+    if (!confirmed || !sendResult) return;
+
+    const result = sendResult as {
+      sent_count: number;
+      failed_count: number;
+      errors?: string[];
+      delivery_logs?: { recipient_email: string; status: string; error_detail?: string }[];
+    };
+    const items = (result.delivery_logs || []).map((l) => ({
+      recipient: l.recipient_email,
+      status: (l.status === "sent" ? "sent" : "failed") as "sent" | "failed",
+      reason: l.error_detail || null,
+    }));
+    if (result.failed_count > 0) {
+      messages.error({
+        title: `${ucTech} assignment email delivery failed`,
+        reason: `${result.failed_count} of ${result.sent_count + result.failed_count} email(s) failed to deliver.`,
+        nextStep: "Verify Gmail credentials and intern email addresses, then retry sending.",
+        emailResults: items,
+      });
+    } else {
+      messages.success(`Sent ${result.sent_count} ${ucTech} assignment email(s).`);
+    }
   }
 
   return (
@@ -324,7 +342,7 @@ export function UseCasesSection({
               {useCases.length === 0 && (
                 <button
                   type="button"
-                  className="btn-secondary px-3 py-1.5 text-xs"
+                  className="btn-secondary !h-control-sm !px-3"
                   onClick={handleGenerateMissingUseCases}
                 >
                   <Layers className="h-3.5 w-3.5" /> Prepare Bank
@@ -332,7 +350,7 @@ export function UseCasesSection({
               )}
               <button
                 type="button"
-                className="btn-primary-gradient px-3 py-1.5 text-xs"
+                className="btn-primary-gradient !h-control-sm !px-3"
                 onClick={() => {
                   setEditingUc(null);
                   setUcFormTitle("");
@@ -358,17 +376,17 @@ export function UseCasesSection({
                 {
                   key: "is_active",
                   header: "Include",
-                  cellClassName: "whitespace-nowrap w-20",
+                  align: "center",
+                  headerClassName: "w-20",
+                  cellClassName: "whitespace-nowrap w-20 text-center",
                   render: (u) => (
-                    <label className="inline-flex cursor-pointer items-center gap-1.5">
-                      <input
-                        type="checkbox"
-                        checked={u.is_active}
-                        onChange={() => handleToggleUcActive(u)}
-                        className="h-4 w-4 rounded accent-primary"
-                      />
-                      <span className="text-xs text-ink-muted">{u.is_active ? "On" : "Off"}</span>
-                    </label>
+                    <input
+                      type="checkbox"
+                      aria-label={`Include ${u.title}`}
+                      checked={u.is_active}
+                      onChange={() => handleToggleUcActive(u)}
+                      className="h-4 w-4 cursor-pointer rounded accent-primary"
+                    />
                   ),
                 },
                 {
@@ -434,7 +452,7 @@ export function UseCasesSection({
             <div className="flex flex-wrap gap-2">
               <button
                 type="button"
-                className="btn-primary-gradient px-3 py-1.5 text-xs"
+                className="btn-primary-gradient !h-control-sm !px-3"
                 onClick={handleShuffleUseCases}
               >
                 <Shuffle className="h-3.5 w-3.5" /> Shuffle
@@ -443,7 +461,7 @@ export function UseCasesSection({
                 <>
                   <button
                     type="button"
-                    className="btn-secondary px-3 py-1.5 text-xs"
+                    className="btn-secondary !h-control-sm !px-3"
                     onClick={() => {
                       setShuffleDrafts([]);
                       setSpareUseCases([]);
@@ -454,7 +472,7 @@ export function UseCasesSection({
                   </button>
                   <button
                     type="button"
-                    className="btn-primary-gradient px-3 py-1.5 text-xs"
+                    className="btn-primary-gradient !h-control-sm !px-3"
                     onClick={handleConfirmUseCases}
                   >
                     Confirm Assignments
@@ -554,21 +572,29 @@ export function UseCasesSection({
             <div className="flex flex-wrap gap-2">
               <button
                 type="button"
-                className="btn-secondary px-2.5 py-1 text-xs"
-                onClick={() => downloadUseCasesCsv(ucBatchId ? Number(ucBatchId) : null, ucTech)}
+                className="btn-secondary !h-control-sm !px-3"
+                onClick={() =>
+                  downloadUseCasesCsv(ucBatchId ? Number(ucBatchId) : null, ucTech).catch((err) =>
+                    messages.fromError(err, `Failed to download ${ucTech} CSV.`)
+                  )
+                }
               >
                 <Download className="h-3.5 w-3.5" /> {ucTech} CSV
               </button>
               <button
                 type="button"
-                className="btn-secondary px-2.5 py-1 text-xs"
-                onClick={() => downloadUseCasesCsv(ucBatchId ? Number(ucBatchId) : null, "ALL")}
+                className="btn-secondary !h-control-sm !px-3"
+                onClick={() =>
+                  downloadUseCasesCsv(ucBatchId ? Number(ucBatchId) : null, "ALL").catch((err) =>
+                    messages.fromError(err, "Failed to download combined CSV.")
+                  )
+                }
               >
                 <Download className="h-3.5 w-3.5" /> Combined CSV
               </button>
               <button
                 type="button"
-                className="btn-primary-gradient px-3 py-1.5 text-xs"
+                className="btn-primary-gradient !h-control-sm !px-3"
                 disabled={ucAssignments.length === 0}
                 onClick={handleOpenUcEmailPreview}
               >
@@ -610,8 +636,8 @@ export function UseCasesSection({
                 {
                   key: "assignment_date",
                   header: "Date",
-                  cellClassName: "whitespace-nowrap",
-                  render: (a) => a.assignment_date,
+                  cellClassName: "whitespace-nowrap tabular-nums",
+                  render: (a) => formatDate(a.assignment_date),
                 },
               ]}
             />

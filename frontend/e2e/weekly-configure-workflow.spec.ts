@@ -36,10 +36,14 @@ test.describe("Refined Attendance, Role Fit Colours & Single-Page Week Configure
     await expect(page.getByRole("button", { name: "Mentors History", exact: true })).toBeVisible();
     await expect(page.getByText("Status History")).toHaveCount(0);
     await page.screenshot({ path: path.join(SCREENSHOT_DIR, "00_intern_overview.png") });
+    await expect(page.getByRole("button", { name: /^Attendance$/i })).toBeVisible();
     await page.getByRole("button", { name: /^Attendance$/i }).click();
-    await expect(page.getByText("Total Days Since Joining")).toBeVisible();
-    await expect(page.getByRole("cell", { name: "Leave Taken", exact: true })).toBeVisible();
-    await expect(page.getByRole("cell", { name: "WFH Days", exact: true })).toBeVisible();
+    await expect(page.getByText(/Present .* working days/)).toBeVisible();
+    await expect(page.getByRole("columnheader", { name: "Date", exact: true })).toBeVisible();
+    await expect(page.getByRole("columnheader", { name: "Type", exact: true })).toBeVisible();
+    await expect(page.getByRole("columnheader", { name: "Reason", exact: true })).toBeVisible();
+    await expect(page.getByText("Total Days Since Joining")).toHaveCount(0);
+    await expect(page.getByText("Share of Duration")).toHaveCount(0);
     await page.screenshot({ path: path.join(SCREENSHOT_DIR, "00b_intern_attendance.png") });
     await page.getByRole("button", { name: "Close modal" }).click();
 
@@ -72,6 +76,14 @@ test.describe("Refined Attendance, Role Fit Colours & Single-Page Week Configure
     await page.screenshot({ path: path.join(SCREENSHOT_DIR, "02b_excel_workbook_tab.png") });
     await page.getByRole("tab", { name: "Weekly Plan" }).click();
     await page.screenshot({ path: path.join(SCREENSHOT_DIR, "02d_weekly_plan_table.png") });
+
+    // Clicking the Status badge on Weekly Plan opens a short status/delivery popup
+    await page.getByRole("button", { name: "View Week 1 status details" }).click();
+    const statusPopup = page.getByRole("dialog", { name: /Week 1 Email Status/i });
+    await expect(statusPopup).toBeVisible();
+    await expect(statusPopup.getByText(/Sent to \d+ recipient\(s\)|No email has been scheduled/i)).toBeVisible();
+    await page.screenshot({ path: path.join(SCREENSHOT_DIR, "02e_weekly_status_popup.png") });
+    await statusPopup.getByRole("button", { name: "Close", exact: true }).click();
 
     // Clicking a week row shows the topics covered under that week first
     await page.getByText("Week 1", { exact: true }).first().click();
@@ -122,6 +134,20 @@ test.describe("Refined Attendance, Role Fit Colours & Single-Page Week Configure
     await expect(excelPopup.getByText(/Window Functions|Null handling/i).first()).toBeVisible();
     await page.screenshot({ path: path.join(SCREENSHOT_DIR, "03b_week2_excel_sheets_modal.png") });
     await excelPopup.getByRole("button", { name: "Close modal" }).click();
+
+    // Standard Send Test Email modal prompt & centered error popup check
+    await modal.getByRole("button", { name: /^Send Test$/i }).click();
+    const sendTestPopup = page.getByRole("dialog", { name: "Send Test Email" });
+    await expect(sendTestPopup).toBeVisible();
+    await sendTestPopup.getByLabel(/Send test email to/i).fill("head@example.com");
+    await page.screenshot({ path: path.join(SCREENSHOT_DIR, "03d_send_test_modal.png") });
+    await sendTestPopup.getByRole("button", { name: "Send Test Email" }).click();
+    const errPopup = page.getByRole("alertdialog");
+    await expect(errPopup).toBeVisible();
+    await expect(errPopup.getByText("Test placeholder email cannot receive mail")).toBeVisible();
+    await page.screenshot({ path: path.join(SCREENSHOT_DIR, "03e_send_test_error_popup.png") });
+    await errPopup.getByRole("button", { name: "Close", exact: true }).click();
+    await sendTestPopup.getByRole("button", { name: "Cancel" }).click();
 
     for (const [label, w, h] of [
       ["768", 768, 1024],

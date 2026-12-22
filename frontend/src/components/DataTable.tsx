@@ -260,21 +260,21 @@ export function DataTable<T>({
         <div className="flex flex-wrap items-center justify-between gap-2">
           {searchable ? (
             <div className="relative w-full sm:max-w-xs">
-              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-muted" />
+              <Search className="pointer-events-none absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-muted" />
               <input
                 type="text"
                 value={activeSearch}
                 onChange={(e) => handleSearchUpdate(e.target.value)}
                 placeholder={searchPlaceholder}
                 aria-label={searchPlaceholder}
-                className="field-input pl-9 pr-8"
+                className="field-input field-input-search-clear"
               />
               {activeSearch && (
                 <button
                   type="button"
                   onClick={() => handleSearchUpdate("")}
                   aria-label="Clear search"
-                  className="absolute right-2 top-1/2 -translate-y-1/2 text-ink-muted hover:text-ink"
+                  className="absolute right-3.5 top-1/2 -translate-y-1/2 text-ink-muted hover:text-ink"
                 >
                   <X className="h-3.5 w-3.5" />
                 </button>

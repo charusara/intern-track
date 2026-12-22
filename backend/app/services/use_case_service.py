@@ -732,6 +732,7 @@ def send_use_case_assignment_emails(
     sent_count = 0
     failed_count = 0
     errors: list[str] = []
+    delivery_logs: list[dict[str, str]] = []
 
     for item in previews:
         body_html = (
@@ -759,6 +760,13 @@ def send_use_case_assignment_emails(
                     provider_message_id=msg_id,
                 )
             )
+            delivery_logs.append(
+                {
+                    "recipient_email": item["intern_email"],
+                    "status": "sent",
+                    "error_detail": "",
+                }
+            )
             sent_count += 1
         except Exception as exc:
             failed_count += 1
@@ -771,6 +779,13 @@ def send_use_case_assignment_emails(
                     status="failed",
                     error_detail=err_msg,
                 )
+            )
+            delivery_logs.append(
+                {
+                    "recipient_email": item["intern_email"],
+                    "status": "failed",
+                    "error_detail": err_msg,
+                }
             )
 
     schedule.status = "sent" if failed_count == 0 else "failed"
@@ -800,4 +815,5 @@ def send_use_case_assignment_emails(
         "sent_count": sent_count,
         "failed_count": failed_count,
         "errors": errors,
+        "delivery_logs": delivery_logs,
     }

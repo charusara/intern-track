@@ -338,6 +338,8 @@ def send_test_weekly_email(
         week_number=body.week_number,
         actor=actor,
         gmail_adapter=gmail_adapter,
+        recipient_email=body.recipient_email,
+        preview_recipient_name=body.preview_recipient_name,
         subject=body.subject,
         body=body.body,
         batch_id=body.batch_id,

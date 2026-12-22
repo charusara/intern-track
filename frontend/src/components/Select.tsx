@@ -115,7 +115,7 @@ export function Select({
 
   useEffect(() => {
     if (!open || highlightedIndex < 0) return;
-    optionRefs.current[highlightedIndex]?.scrollIntoView({ block: "nearest" });
+    optionRefs.current[highlightedIndex]?.scrollIntoView?.({ block: "nearest" });
   }, [open, highlightedIndex]);
 
   function selectOption(opt: SelectOption) {
@@ -208,14 +208,14 @@ export function Select({
         aria-controls={listboxId}
         aria-activedescendant={activeDescendantId}
         onClick={() => !disabled && setOpen((prev) => !prev)}
-        className={`flex w-full items-center justify-between gap-2 rounded-lg border bg-surface text-left text-xs text-ink transition duration-150 ease-out focus:outline-none focus:ring-2 focus:ring-link/30 disabled:cursor-not-allowed disabled:bg-surface-subtle disabled:opacity-60 ${
+        className={`flex w-full items-center justify-between gap-2 rounded-lg border bg-surface text-left text-xs leading-5 text-ink transition duration-150 ease-out focus:outline-none focus:ring-2 focus:ring-link/30 disabled:cursor-not-allowed disabled:bg-surface-subtle disabled:opacity-60 ${
           multiple
             ? compact
-              ? "min-h-control-sm px-2.5 py-1"
-              : "min-h-control-md px-3 py-1"
+              ? "min-h-control-md px-3.5 py-2"
+              : "min-h-control-lg px-4 py-3"
             : compact
-            ? "h-control-sm px-2.5"
-            : "h-control-md px-3"
+            ? "min-h-control-md px-3.5 py-2"
+            : "min-h-control-lg px-4 py-3"
         } ${open ? "border-link ring-2 ring-link/25" : "border-border-strong hover:border-sapphire"}`}
       >
         <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1">
@@ -265,20 +265,25 @@ export function Select({
       {open && (
         <div className="absolute left-0 right-0 top-[calc(100%+4px)] z-50 min-w-[210px] overflow-hidden rounded-lg border border-border-strong bg-surface shadow-modal">
           {searchable && (
-            <div className="flex items-center gap-2 border-b border-border-subtle bg-surface-subtle px-2.5 py-2">
-              <Search className="h-3.5 w-3.5 shrink-0 text-ink-muted" aria-hidden="true" />
-              <input
-                ref={searchInputRef}
-                type="text"
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                placeholder={searchPlaceholder}
-                aria-label={searchPlaceholder}
-                aria-autocomplete="list"
-                aria-controls={listboxId}
-                aria-activedescendant={activeDescendantId}
-                className="w-full rounded border border-border-strong bg-surface px-2 py-1 text-xs text-ink placeholder:text-ink-muted focus:border-link focus:outline-none focus:ring-2 focus:ring-link/20"
-              />
+            <div className="border-b border-border-subtle bg-surface-subtle p-2.5">
+              <div className="relative">
+                <Search
+                  className="pointer-events-none absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-muted"
+                  aria-hidden="true"
+                />
+                <input
+                  ref={searchInputRef}
+                  type="text"
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  placeholder={searchPlaceholder}
+                  aria-label={searchPlaceholder}
+                  aria-autocomplete="list"
+                  aria-controls={listboxId}
+                  aria-activedescendant={activeDescendantId}
+                  className="w-full rounded-lg border border-border-strong bg-surface py-2.5 pl-11 pr-4 text-xs leading-5 text-ink placeholder:text-ink-muted focus:border-link focus:outline-none focus:ring-2 focus:ring-link/20"
+                />
+              </div>
             </div>
           )}
 

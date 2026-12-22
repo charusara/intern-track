@@ -8,7 +8,7 @@ import {
   Trash2,
 } from "lucide-react";
 import React, { useCallback, useEffect, useState } from "react";
-import { useConfirm } from "../../components/ConfirmDialog";
+import { useConfirm, useMessages } from "../../components/ConfirmDialog";
 import { DataTable } from "../../components/DataTable";
 import { FormField } from "../../components/FormField";
 import { Modal } from "../../components/Modal";
@@ -65,6 +65,7 @@ export function AttendancePage() {
   const { selectedBatchId, selectedBatch } = useBatch();
   const adminAccess = isHeadOrManager(user?.role);
   const confirm = useConfirm();
+  const messages = useMessages();
 
   const [data, setData] = useState<AttendanceSummaryPageResponse | null>(null);
   const [internOptions, setInternOptions] = useState<Intern[]>([]);
@@ -73,8 +74,7 @@ export function AttendancePage() {
   const [viewMode, setViewMode] = useState<"current" | "exited">("current");
   const [loading, setLoading] = useState(true);
   const [syncing, setSyncing] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   // Detail Drawer
   const [drawerInternId, setDrawerInternId] = useState<number | null>(null);
@@ -93,7 +93,7 @@ export function AttendancePage() {
 
   const loadSummary = useCallback(async () => {
     setLoading(true);
-    setError(null);
+    setLoadError(null);
     try {
       const params = new URLSearchParams();
       if (selectedBatchId !== null) params.set("batch_id", String(selectedBatchId));
@@ -108,14 +108,23 @@ export function AttendancePage() {
       );
       setData(res);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Failed to load attendance summary.");
+      setLoadError(err instanceof ApiError ? err.message : "Failed to load attendance summary.");
+      messages.fromError(err, "Failed to load attendance summary.");
     } finally {
       setLoading(false);
     }
-  }, [selectedBatchId, search, statusFilter, viewMode]);
+  }, [selectedBatchId, search, statusFilter, viewMode, messages]);
 
   useEffect(() => {
     loadSummary();
+  }, [loadSummary]);
+
+  useEffect(() => {
+    const onInternUpdated = () => {
+      loadSummary();
+    };
+    window.addEventListener("interntrack:intern-updated", onInternUpdated);
+    return () => window.removeEventListener("interntrack:intern-updated", onInternUpdated);
   }, [loadSummary]);
 
   useEffect(() => {
@@ -140,24 +149,22 @@ export function AttendancePage() {
         );
         setDrawerData(res);
       } catch (err) {
-        setError(err instanceof ApiError ? err.message : "Failed to load intern entries.");
+        messages.fromError(err, "Failed to load intern entries.");
       } finally {
         setDrawerLoading(false);
       }
     },
-    []
+    [messages]
   );
 
   async function handleSyncNow() {
     setSyncing(true);
-    setError(null);
-    setNotice(null);
     try {
       const [leaveRes, wfhRes] = await Promise.all([
         api.post<{ created: number; updated: number }>("/attendance/sync-leave"),
         api.post<{ created: number; updated: number }>("/attendance/sync-wfh"),
       ]);
-      setNotice(
+      messages.success(
         `Synced Google Sheets: ${leaveRes.created + leaveRes.updated} leave row(s), ${
           wfhRes.created + wfhRes.updated
         } WFH row(s).`
@@ -165,7 +172,7 @@ export function AttendancePage() {
       await loadSummary();
       if (drawerInternId) await openDrawer(drawerInternId);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Sync failed.");
+      messages.fromError(err, "Google Sheets sync failed.", "Verify sheet configuration in .env and try again.");
     } finally {
       setSyncing(false);
     }
@@ -175,7 +182,6 @@ export function AttendancePage() {
     e.preventDefault();
     if (!formInternId) return;
     setSavingEntry(true);
-    setError(null);
     try {
       if (addKind === "leave") {
         await api.post("/attendance/leave", {
@@ -185,14 +191,14 @@ export function AttendancePage() {
           half_day: formHalfDay,
           reason: formNotes.trim(),
         });
-        setNotice("Leave entry saved.");
+        messages.success("Leave entry saved.");
       } else if (addKind === "wfh") {
         await api.post("/attendance/wfh", {
           intern_id: Number(formInternId),
           date: formDate,
           notes: formNotes.trim(),
         });
-        setNotice("WFH entry saved.");
+        messages.success("WFH entry saved.");
       }
       setAddKind(null);
       setFormNotes("");
@@ -202,7 +208,7 @@ export function AttendancePage() {
         await openDrawer(drawerInternId);
       }
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Failed to save entry.");
+      messages.fromError(err, "Failed to save entry.");
     } finally {
       setSavingEntry(false);
     }
@@ -259,12 +265,7 @@ export function AttendancePage() {
         }
       />
 
-      {error && <ErrorState message={error} onRetry={loadSummary} />}
-      {notice && (
-        <div className="rounded-xl border border-primary-border bg-primary-soft px-4 py-2.5 text-xs text-primary-pressed">
-          {notice}
-        </div>
-      )}
+      {loadError && !data && <ErrorState message={loadError} onRetry={loadSummary} />}
 
       {/* Two small cards: On leave today & WFH today */}
       <div className="grid grid-cols-1 items-stretch gap-4 sm:grid-cols-2">
@@ -333,10 +334,10 @@ export function AttendancePage() {
       <div className="surface-card space-y-3">
         <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
           <div className="relative sm:col-span-2">
-            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-muted" strokeWidth={1.75} />
+            <Search className="pointer-events-none absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-muted" strokeWidth={1.75} />
             <input
               type="search"
-              className="field-input pl-9"
+              className="field-input field-input-search"
               placeholder="Search intern name, ID, or email..."
               value={search}
               onChange={(e) => setSearch(e.target.value)}
