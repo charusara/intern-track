@@ -1,6 +1,7 @@
 import { AlertTriangle, Download, Sparkles, Target } from "lucide-react";
 import React, { useEffect, useState } from "react";
 import { useMessages } from "../../components/ConfirmDialog";
+import { MarkdownContent } from "../../components/MarkdownContent";
 import { Select } from "../../components/Select";
 import { RoleFitBadge, StatusBadge } from "../../components/StatusBadge";
 import { Button, Drawer, SegmentedControl } from "../../components/ui";
@@ -198,8 +199,8 @@ export function AiAssistantDrawer({
                       </Button>
                     </div>
                   </div>
-                  <div className="whitespace-pre-wrap rounded-lg border border-border-subtle bg-surface-subtle p-3.5 text-sm leading-relaxed text-ink">
-                    {answer.answer}
+                  <div className="rounded-lg border border-border-subtle bg-surface-subtle p-3.5 text-ink">
+                    <MarkdownContent content={answer.answer} />
                   </div>
                 </div>
               )}
